@@ -19,6 +19,7 @@ import {
   say,
   section,
   stack,
+  stands,
   text,
 } from '@ferrohealth/site';
 
@@ -46,6 +47,20 @@ const command = `curl -fsSLO \\
 ${REPO}/releases/latest/download/compose.yaml
 docker compose up --wait`;
 
+// Each speed figure: what it measures, its badge and the record of its run.
+const SPEED = [
+  ['Activating a plan, 99 of 100 within', 'bench-activation', 'definition'],
+  ['Writing one step to the history, one writer, 99 of 100 within', 'bench-history', 'history'],
+  ['Noticing a change through FerroEHR’s change feed, 99 of 100 within', 'bench-feed-lag', 'change'],
+  [
+    'How late a deadline fires when 5,000 fall in one second, 99 of 100 within',
+    'bench-timer-lag',
+    'core',
+  ],
+  ['Deadlines handled in that second', 'bench-timer-claims', 'core'],
+  ['Storage of a plan just started, without indexes', 'bench-execution-bytes', 'definition'],
+];
+
 const data = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareSourceCode',
@@ -68,16 +83,29 @@ export default async ({ figures, record }) => {
   const rest = await badge('spec-its-rest');
   const hooks = await badge('spec-cds-hooks');
   const release = figures.release('FerroTASK');
+  // A speed figure is shown with the day it was measured on, which its record names as `day`; one
+  // whose record names none is left out.
+  const speeds = [];
+  const days = [];
+  for (const [what, name, run] of SPEED) {
+    const path = `conformance/bench/${run}.json`;
+    const measured = (await record(`../../${path}`)).day;
+    if (measured) {
+      days.push(measured);
+      speeds.push([what, await badge(name), file(path)]);
+    }
+  }
+  days.sort();
 
   return {
     title: 'FerroTASK: what has to happen next, and who does it',
     description:
-      'FerroTASK is a server that runs care plans. It reads the patient’s record, shows which tasks are due and writes the results back.',
+      'FerroTASK is a server that runs care plans. It reads the patient’s record, tells your application which tasks are due and writes the results back.',
     data,
     main: [
       opening({
         title: 'What has to happen next, and who does it',
-        lead: 'FerroTASK is a server that runs care plans. It reads the patient’s record, shows which tasks are due and writes the results back.',
+        lead: 'FerroTASK is a server that runs care plans. It reads the patient’s record, tells your application which tasks are due and writes the results back.',
         actions: [
           ['Run it', '#run'],
           ['Read the documentation', DOCS],
@@ -91,50 +119,26 @@ export default async ({ figures, record }) => {
           ['Runs what clinicians wrote', 'A plan is a file. It runs after a clinical approver has approved it.'],
           ['Gives advice', 'Rules read the record, and their advice can appear in the record system itself.'],
           ['Watches the clock', 'It keeps deadlines, repeats and pauses.'],
-          ['Leaves people in charge', 'Writing to the record without a person is switched off until you allow it.'],
-          ['Keeps a history', 'Every step is kept, in a form that shows a later change.'],
+          ['Leaves people in charge', 'A score or a task priority goes into the record without a person only where you allow it. Results of system steps are written in the server’s own name.'],
+          ['Keeps a history', 'Every step is kept, for three years unless you set it otherwise, in a form that shows a later change.'],
         ]),
       }),
       section({
         title: 'Measured',
         id: 'measured',
         body: [
-          text('Test cases for the rules of the two drafts, and how fast FerroTASK runs plans.'),
+          text(
+            `Test cases we wrote for the rules of our own two drafts${speeds.length > 0 ? ', and how fast FerroTASK runs plans' : ''}.`,
+          ),
           list([
             ['Cases for care plans', await cases('tp-cases'), file('conformance/tp-cases/pass-list.txt')],
             ['Cases for decision rules', await cases('cds-cases'), file('conformance/cds-cases/pass-list.txt')],
           ]),
-          heading('Speed'),
-          list([
-            [
-              'Starting a plan, 99 of 100 within',
-              await badge('bench-activation'),
-              file('conformance/bench/definition.json'),
-            ],
-            [
-              'Writing one step to the history, 99 of 100 within',
-              await badge('bench-history'),
-              file('conformance/bench/history.json'),
-            ],
-            [
-              'Noticing a change in the record, 99 of 100 within',
-              await badge('bench-feed-lag'),
-              file('conformance/bench/change.json'),
-            ],
-            [
-              'A deadline that fires late, 99 of 100 within',
-              await badge('bench-timer-lag'),
-              file('conformance/bench/core.json'),
-            ],
-            ['Deadlines handled', await badge('bench-timer-claims'), file('conformance/bench/core.json')],
-            [
-              'Storage per running plan',
-              await badge('bench-execution-bytes'),
-              file('conformance/bench/definition.json'),
-            ],
-          ]),
+          ...(speeds.length > 0 ? [heading('Speed'), list(speeds)] : []),
           note(
-            'Self-tested. “At 50k” says how many plans, steps or deadlines were stored during the test. Each figure links to its record.',
+            speeds.length > 0
+              ? `Self-tested, in the database code and not over the REST API, on GitHub’s shared machines between ${day(days[0])} and ${day(days.at(-1))}. “At 50k” says how many plans, steps, deadlines or record entries were stored. Each figure links to its record.`
+              : 'Self-tested. Each figure links to its record.',
           ),
         ].join('\n'),
       }),
@@ -155,7 +159,7 @@ export default async ({ figures, record }) => {
           ['Advice in the record system', `HL7 CDS Hooks ${hooks}, at <code>/cds-services</code>.`],
           [
             'The record',
-            'Read with stored AQL, followed through the record’s change feed, and every result written back as a contribution.',
+            'Read with stored AQL, and every result written back as a contribution. FerroTASK asks for changes once a minute, or follows FerroEHR’s change feed where you switch that on.',
             [['The grants it needs', file('docs/deployment.md')]],
           ],
           [
@@ -164,7 +168,7 @@ export default async ({ figures, record }) => {
           ],
           [
             'REST API',
-            'Under <code>/ferrotask/rest/openehr/v1</code>, checked as a SMART App Launch 2.2.0 server.',
+            'Under <code>/ferrotask/rest/openehr/v1</code>, with the caller’s token checked by SMART App Launch 2.2.0.',
             [['OpenAPI', file('app/ferrotask-server/openapi.json')]],
           ],
           [
@@ -174,7 +178,7 @@ export default async ({ figures, record }) => {
           ],
           [
             'History',
-            'Every step in a signed chain, so a later change shows. Changes to settings and plans go into a journal outside the database.',
+            'Every step is chained to the one before, so a later change shows. A job that you schedule signs the chain. Changes to settings and plans go into a journal outside the database.',
             [['Architecture', file('docs/architecture.md')]],
           ],
           [
@@ -188,7 +192,7 @@ export default async ({ figures, record }) => {
           ],
           [
             'Encryption',
-            `Safe against quantum computers in ${safe} of ${uses} uses that a standard covers.`,
+            `Counted as safe against quantum computers: ${safe} of the ${uses} uses that a standard covers. The list says how each use is counted.`,
             [['Every use', file('docs/post-quantum.md')]],
           ],
         ]),
@@ -207,13 +211,13 @@ export default async ({ figures, record }) => {
           text('With Docker, on your own machine:'),
           code(command),
           note(
-            `Between the two, make the secret files that the first lines of <code>compose.yaml</code> list. The <a href="${REPO}#quick-start">quick start</a> goes on from there.`,
+            `This starts a server that runs and admits nobody until you connect a sign-in. Between the two commands, make the secret files that the first lines of <code>compose.yaml</code> list. The <a href="${REPO}#quick-start">quick start</a> goes on from there.`,
           ),
           heading('Other ways'),
           facts([
             [
               'Docker Compose',
-              'The command above, with PostgreSQL. The <code>family</code> profile adds the console, FerroSMART, a sign-in server and FerroEHR.',
+              'The command above, with PostgreSQL and a server that keeps the audit log. The <code>family</code> profile adds the console, FerroSMART, a sign-in server and FerroEHR.',
               [
                 ['Quick start', `${REPO}#quick-start`],
                 ['over HTTPS', file('docs/https.md')],
@@ -231,7 +235,7 @@ export default async ({ figures, record }) => {
             ],
             [
               'It needs',
-              'PostgreSQL 18 or 19, an openEHR server, a SMART authorization server, a FHIR terminology server for some rules, and a place outside the database for its journal.',
+              'PostgreSQL 18 or 19, FerroEHR, a SMART authorization server, a FHIR terminology server for some rules, and a place outside the database for its journal.',
               [
                 ['Deployment', file('docs/deployment.md')],
                 ['backup and restore', file('docs/backup-and-restore.md')],
@@ -245,7 +249,7 @@ export default async ({ figures, record }) => {
         id: 'family',
         body:
           text(
-            'FerroTASK reads and writes in <a href="https://ferroehr.eu/">FerroEHR</a> or another openEHR server, asks <a href="https://ferroterm.eu/">FerroTERM</a> what a code means and checks the access <a href="https://ferrosmart.eu/">FerroSMART</a> gives.',
+            'FerroTASK reads and writes in <a href="https://ferroehr.eu/">FerroEHR</a> and asks <a href="https://ferroterm.eu/">FerroTERM</a> whether a code belongs to a group. It checks the access <a href="https://ferrosmart.eu/">FerroSMART</a> gives.',
           ) + text('<a href="https://ferrohealth.eu/">All seven products on ferrohealth.eu</a>'),
       }),
       section({
@@ -304,9 +308,13 @@ export default async ({ figures, record }) => {
         title: 'Where it stands',
         id: 'status',
         deep: true,
-        body: `${say(`Release ${release.version}, <span class="whole">${day(release.published)}</span>.`)}
-<div class="stands"><p>FerroTASK is not certified and has no CE marking. The test results we publish are our own.</p>
-<p>Free to test, and free for non-commercial use. A hospital that runs it for its patients, or a company in its business, needs a <a href="https://ferrohealth.eu/licence/">commercial licence</a>.</p></div>`,
+        body: [
+          say(`Release ${release.version}, <span class="whole">${day(release.published)}</span>.`),
+          stands([
+            'FerroTASK is not certified and has no CE marking. The test results we publish are our own.',
+            'Free to test, and free for non-commercial use. A hospital that runs it for its patients, or a company in its business, needs a <a href="https://ferrohealth.eu/licence/">commercial licence</a>.',
+          ]),
+        ].join('\n'),
       }),
     ].join('\n'),
   };

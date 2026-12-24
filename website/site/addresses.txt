@@ -15,4 +15,5 @@
 /404.html
 /favicon.ico
 /robots.txt
+/.well-known/security.txt
 /sitemap.xml

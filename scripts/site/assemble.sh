@@ -51,7 +51,7 @@ fi
 "$TOOL" build "$SITE" "$out"
 
 mkdir -p "$out/assets/brand"
-cp assets/brand/favicon.svg assets/brand/ferrotask-icon-dark.svg "$out/assets/brand/"
+cp assets/brand/favicon.svg assets/brand/ferrotask-icon.svg "$out/assets/brand/"
 # A browser asks for this address whatever a page names.
 cp assets/brand/favicon.ico "$out/favicon.ico"
 

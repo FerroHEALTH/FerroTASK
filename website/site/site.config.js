@@ -6,7 +6,7 @@ export default {
   brand: 'ferrotask',
   name: 'FerroTASK',
   url: 'https://ferrotask.eu',
-  mark: '/assets/brand/ferrotask-icon-dark.svg',
+  mark: '/assets/brand/ferrotask-icon.svg',
   favicon: '/assets/brand/favicon.svg',
   nav: [
     ['Documentation', 'https://github.com/FerroHEALTH/FerroTASK/tree/main/docs'],
