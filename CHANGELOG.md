@@ -12,6 +12,60 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.10] - 2026-12-24
+
+### Added
+
+- `compose.caddy.yaml` and its `Caddyfile`, attached to every release, serve
+  the quickstart's console, API and sign-in over HTTPS on one host name, with
+  Caddy as the only service that publishes a port (`docs/https.md`) (#1403).
+
+### Changed
+
+- **Breaking:** with more than one SMART issuer FerroTASK refuses to start until
+  `[auth] described_issuer` names the one that
+  `/.well-known/smart-configuration` describes (#1409). An issuer whose key set
+  is a `jwks_file` does not count, and with one issuer nothing changes.
+- **Breaking:** the console logs through the same log as the server. A line
+  names the template of a route and no longer the path, and the log goes to
+  standard output, as JSON in the image. `LOG_CHANNEL` and the framework's
+  other channels are no longer read, and the `OTEL_*` variables no longer
+  export traces from the console, whose spans named the path. `LOG_LEVEL`,
+  `RUST_LOG` and `LOG_FORMAT` keep their meaning (#1404).
+- FerroTASK builds on rustls 0.23.49 (#1396). A rustls server from that
+  release picks the key exchange group by its own rank, whatever order the
+  client lists: a post-quantum group first, then P-384, then X25519 and
+  P-256. FerroTASK's listeners agree on X25519MLKEM768 with every client
+  that offers it. Its clients still offer X25519MLKEM768 first, then X25519,
+  P-256 and P-384, and agree on X25519MLKEM768 with every peer that supports
+  it. With a classical peer the group is the peer's choice, P-384 from a
+  rustls peer that supports it. `docs/post-quantum.md` states both.
+- The console runs on laravel-rust 0.5.0 (#1404).
+- The console's pages load only the components they draw (#1413). The first
+  visit to the sign-in page loads 300 kB instead of 448 kB (zstd).
+- FerroTASK takes `ferrobridge-term` 0.38.1 (#1385). What a terminology query
+  sends does not change.
+
+### Fixed
+
+- A form the console refuses goes back to its own page and shows its errors
+  there, with several tabs open too (#1399). It could go to another page.
+- Behind a proxy that ends TLS, a refused form in the console goes back to its
+  own page over `https`. Name the proxy in the console's new `[server]
+  trusted_proxies`. It is empty by default, and a forwarded header from any
+  other address is ignored (#1403).
+- A sign-out from the quickstart's console works. It never did: the console's
+  sign-out address was registered wrong at FerroSMART, and Keycloak did not
+  know the way back to FerroSMART. After Log out you confirm at both and come
+  back to the console's own page. A quickstart you already run keeps the old
+  registration, so apply the console's client again and start Keycloak anew (#1405).
+- FerroTASK serves `/.well-known/smart-configuration` below `[auth] public_url`
+  (#1409). The console reads it on an EHR launch, which could not succeed
+  without it. The document names the endpoints of the authorization server
+  `[auth]` trusts and FerroTASK's scope capabilities.
+- A long dialog or side sheet of the console keeps its title and its buttons in
+  sight on a small screen (#1413).
+
 ## [0.0.9] - 2026-12-21
 
 ### Added
