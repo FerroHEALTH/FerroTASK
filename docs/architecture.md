@@ -4202,11 +4202,11 @@ flowchart LR
     F --> G["v0.0.7<br/>console definitions area:<br/>launch, authoring, plan graph"]
     G --> I["v0.0.8<br/>console rebuild:<br/>Overview, executions, queues"]
     I --> K["v0.0.9<br/>console definitions:<br/>lists, a definition's page"]
-    K --> J["v0.0.10<br/>console redesign:<br/>notation, graph authoring, tests"]
+    K --> L["v0.0.10<br/>HTTPS overlay,<br/>EHR launch, first visit"] --> J["v0.0.11<br/>console redesign:<br/>notation, graph authoring, tests"]
     J --> H["v0.1.0<br/>first stable release"]
 ```
 
-- **v0.0.1 to v0.0.9, released.** The discipline, CI and release lanes, the
+- **v0.0.1 to v0.0.10, released.** The discipline, CI and release lanes, the
   store with its hash-chained history, journal, anchors, retention and
   erasure, the server on the `ferrohealth-*` crates, the CDR and terminology
   ports, the automation policy, the decision record, both drafts' engines
@@ -4214,8 +4214,8 @@ flowchart LR
   document, SMART, CDS Hooks with cards and feedback, the worklist,
   explanations and the audit lanes; the console's operator API and image,
   SMART launch, authoring, signed publication and the plan graph; then the
-  console on Laravel for Rust: Overview, executions, queues, definitions.
-- **v0.0.10, the console redesign.** Section 12's pages marked planned:
+  console on Laravel for Rust and its HTTPS overlay.
+- **v0.0.11, the console redesign.** Section 12's pages marked planned:
   definition moves, publication, operations, an execution's run graph, graph
   authoring, decision modules, test cases, compare, settings, the audit
   trail and the plan notation in the PROC draft.
