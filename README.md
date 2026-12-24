@@ -206,8 +206,8 @@ FerroTASK works with any openEHR CDR that speaks ITS-REST.
   [post-quantum inventory](docs/post-quantum.md)
 - [Releases](docs/release.md), the [changelog](CHANGELOG.md) and the
   [GitHub releases](https://github.com/FerroHEALTH/FerroTASK/releases)
-- The [FerroHEALTH book](https://ferrohealth.eu/docs/) for what the family
-  shares; the FerroTASK book is planned at <https://ferrotask.eu/>
+- The site, <https://ferrotask.eu/>, and the
+  [FerroHEALTH book](https://ferrohealth.eu/docs/) for what the family shares
 
 ## Support and contributing
 

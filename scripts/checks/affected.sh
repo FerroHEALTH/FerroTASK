@@ -80,6 +80,8 @@ classify() {
     docs/*.md) echo inert ;;
     # The console's screenshots and the script that copies them in.
     docs/screenshots/* | scripts/site/*) echo inert ;;
+    # The site, which docs.yml builds.
+    website/*) echo inert ;;
     CHANGELOG.md | CLAUDE.md | CODE_OF_CONDUCT.md | CONTRIBUTING.md | GOVERNANCE.md) echo inert ;;
     MAINTAINERS.md | README.md | SECURITY.md | SUPPORT.md | LICENSE | NOTICE) echo inert ;;
     .gitattributes | .gitignore | sonar-project.properties | changelog.d/*) echo inert ;;

@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+
+# Docs: build the site and publish it to GitHub Pages, served at
+# https://ferrotask.eu/ (no specification governs this: our own design, the
+# FerroHEALTH family's).
+#
+# `build` puts the site together and uploads it as a Pages artifact, and
+# `deploy` publishes that artifact to the github-pages environment. `build`
+# runs on a pull request that changes the site or what it reads, so a site
+# that does not hold fails there; only `main` deploys. The page names the
+# newest release, which no push announces, so the schedule publishes it again
+# four times a day. The domain is a setting of the repository's Pages site,
+# which a deployment keeps, so the site carries no CNAME file.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "website/**"
+      - "scripts/site/assemble.sh"
+      - "assets/brand/**"
+      - "conformance/badges/**"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths: *paths
+  schedule:
+    # Off the hour, when GitHub drops the fewest scheduled runs.
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# Every run on main shares one group, so one deployment ends before the next
+# begins, and none is cut off. A pull request only builds, in a group of its
+# own per ref.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: app/ferrotask-console/.node-version
+          package-manager-cache: false
+      # @ferrohealth/site, one file of a FerroUI release, held to the checksum in
+      # website/package-lock.json.
+      - name: Install the site's package
+        run: npm ci --prefix website --ignore-scripts --no-audit --no-fund
+      # It ends with the package's own check, website/site/addresses.txt included.
+      - name: Assemble and check the site
+        env:
+          # Reads the newest release of this public repository.
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/site/assemble.sh _site
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  # A pull request ends at the build, and so does a dispatch on another branch.
+  deploy:
+    name: deploy
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -80,6 +80,7 @@ readonly REPEATED_ROWS=(
   "Quickstart PostgreSQL image"
   "Laravel for Rust"
   "FerroUI console package"
+  "FerroUI site package"
   "Node.js"
   "Playwright"
 )

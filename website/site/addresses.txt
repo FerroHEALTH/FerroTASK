@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Cadasto B.V.
+# SPDX-License-Identifier: BUSL-1.1
+# Every address this site has answered at. The build fails when one is gone, so an address is added
+# here with its page and is never taken away.
+/
+/#main
+/#does
+/#measured
+/#covers
+/#standards
+/#run
+/#family
+/#documentation
+/#status
+/404.html
+/favicon.ico
+/robots.txt
+/sitemap.xml
