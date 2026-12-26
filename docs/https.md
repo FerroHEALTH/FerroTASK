@@ -65,7 +65,8 @@ to do the same:
 - Pass the `Host` header on unchanged. The console refuses a host that is
   not the one of `APP_URL`.
 - Set `X-Forwarded-For` and `X-Forwarded-Proto`, and drop what the client
-  sent under those names.
+  sent under those names. The console reads no other
+  forwarded header.
 - Be the only way in. The hop behind the proxy is plain HTTP and carries
   session cookies.
 - Keep the address of a request out of its log.

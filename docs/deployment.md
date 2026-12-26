@@ -454,8 +454,9 @@ then every `FERROTASK_CONSOLE__<SECTION>__<KEY>` variable.
 `ferrotask-console config check` validates them and `ferrotask-console`
 runs it:
 
-- `[server]`: `trusted_proxies`, the proxies whose `X-Forwarded-*` headers
-  the console believes, none by default ([`https.md`](https.md));
+- `[server]`: `trusted_proxies`, the proxies whose `X-Forwarded-For`
+  and `X-Forwarded-Proto` headers the console believes, none by default
+  ([`https.md`](https.md));
 - `[site]`: `organisation`, the name the sidebar shows, `profile_url`, the
   person's profile page at the authorization server, `time_zone` (default
   `UTC`) and `products`, the other FerroHEALTH consoles the site runs;

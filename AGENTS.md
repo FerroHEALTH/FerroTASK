@@ -10,7 +10,7 @@ from FerroUI's agent kit.
 ## The console (`app/ferrotask-console`)
 
 The console is a Laravel for Rust application (`laravel-rust`, pinned
-`=0.4.0` in its `Cargo.toml`) with Inertia v3, React 19, `@ferrohealth/ui`
+`=0.6.0` in its `Cargo.toml`) with Inertia v3, React 19, `@ferrohealth/ui`
 and shadcn on Base UI, Tailwind 4 and Vite Plus. It reaches the product
 only over FerroTASK's operator API and REST API. The playbook is
 `.claude/rules/console-laravel.md`.
@@ -21,7 +21,7 @@ only over FerroTASK's operator API and REST API. The playbook is
   and read `<docs>/documentation.md` and the guide for the feature before
   writing code. Never guess an API from Laravel PHP or another Rust
   framework.
-- **Skills.** The eight Laravel for Rust skills live in `.agents/skills/`,
+- **Skills.** The Laravel for Rust skills live in `.agents/skills/`,
   verbatim at the pinned version and symlinked into `.claude/skills/`; a
   console uses `writing-laravel-rust-apps`, `validation-and-input`,
   `auth-and-authorization` (pages and request guards),
