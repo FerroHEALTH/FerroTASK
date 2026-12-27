@@ -44,7 +44,7 @@ attribute() {
 }
 
 if [[ "$way" == out ]]; then
-  # NOTE: laravel-rust 0.5 csrf.md: a same-origin post carries Sec-Fetch-Site.
+  # NOTE: laravel-rust 0.6 csrf.md: a same-origin post carries Sec-Fetch-Site.
   location="$(redirect -X POST -H 'Sec-Fetch-Site: same-origin' "$console/logout")"
   [[ "$location" == "$issuer/logout"* ]] || failed "the console sent the browser to ${location%%\?*}"
   # NOTE: OpenID Connect RP-Initiated Logout 1.0 §2: a provider asks the person to confirm.
