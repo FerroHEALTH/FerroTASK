@@ -149,8 +149,8 @@ same way before a reference here names it.
 |---|---|---|
 | PostgreSQL test image | `ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | PostgreSQL 18 test image | `ghcr.io/ferrohealth/mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc10@sha256:a9b64f698b9673c88971cf860e0acf88ff131ae9369d87f365f0bc875cc01cbc` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
-| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
+| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc18@sha256:7475d82f8aca7e7fe467d2b4610a8e6feaee6051bd758c9f7832d3f3267e71a6` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
+| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc18@sha256:cbda8aaa2f2bcc715ec3692cfdadaa2e72cfb729c2f4aea06a165ce301b48ef1` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
 | EHRbase image | `ghcr.io/ferrohealth/mirror/ehrbase/ehrbase:2.40.0@sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | EHRbase database image | `ghcr.io/ferrohealth/mirror/ehrbase/ehrbase-v2-postgres:16.2@sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | Object store test image | `ghcr.io/ferrohealth/mirror/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158` | `tools/ferrotask-testkit/src/containers/mod.rs` |
@@ -228,7 +228,7 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `ehds-logging` | `0.50.0` | FerroAUDIT |
 | `ihe-atna` | `0.50.0` | FerroAUDIT |
 | `fhir-types` | `0.10.0` | FerroBRIDGE |
-| `ferrobridge-term` | `0.38.1` | FerroBRIDGE |
+| `ferrobridge-term` | `0.39.1` | FerroBRIDGE |
 | `ferrobridge-fhirpath` | `0.13.0` | FerroBRIDGE |
 
 ## Contracts
