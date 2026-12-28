@@ -643,6 +643,11 @@ jobs:
           # it does not list fails here instead of falling back to
           # cargo-binstall (taiki-e/install-action README, "Supported tools").
           fallback: none
+      # The engine's boundary case reads the dependency tree of every target with
+      # `cargo tree --offline`, and a build downloads the crates of its own target
+      # alone.
+      - name: Fetch every crate of the lock file
+        run: cargo fetch --locked
       # The CDS allocation ceilings run in the step below, in the shipped
       # server's feature set, so the workspace runs leave that binary out.
       - if: github.event_name != 'merge_group'
