@@ -46,9 +46,10 @@
 # http://localhost:3000, FerroSMART, the family's authorization server, at
 # https://localhost:8081, the issuer whose tokens the server and the CDR
 # take, Keycloak at http://localhost:8180, where a person signs in, and
-# FerroEHR, the reference CDR (THE CDR below). Make the profile's secrets
-# beside the ones above, register the console and the server at FerroSMART,
-# start it, and grant the server's service identity at the CDR:
+# FerroEHR, the reference CDR (THE CDR below). FerroSMART's own console, at
+# http://localhost:8085, draws the pages a person decides on. Make the
+# profile's secrets beside the ones above, register the two consoles and the
+# server at FerroSMART, start it, and grant the server's service identity at the CDR:
 #
 #   openssl rand -hex 16 > secrets/ferrosmart-password
 #   printf 'postgresql://ferrosmart:%s@postgres:5432/ferrosmart?%s' \
@@ -60,7 +61,7 @@
 #   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/ferrosmart-rs256-key
 #   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/ferrosmart-upstream-key
 #   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/secrets:/secrets" \
-#     ghcr.io/ferrohealth/ferrosmart:0.13.0@sha256:848e5c42ba8134a89cb48c38ebf6d709147173caf4abea5a1331a4839354683b \
+#     ghcr.io/ferrohealth/ferrosmart:0.26.1@sha256:ddd9b5e46038d941b38e0ca747c52001c3e48afe7ee688f0ed1bf67f799f2154 \
 #     key generate --algorithm ML-DSA-65 --out /secrets/ferrosmart-ml-dsa-key
 #   openssl rand -hex 16 | tr -d '\n' > secrets/keycloak-operator-password
 #   chmod 0644 secrets/ferrosmart-rs256-key secrets/ferrosmart-upstream-key secrets/ferrosmart-ml-dsa-key
@@ -74,6 +75,17 @@
 #     '"grant_types": ["client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"],' \
 #     '"resources": ["http://localhost:8080/", "https://localhost:8082/ferroehr/rest/openehr/v1"]}' \
 #     > secrets/ferrotask-service-client
+#   docker run --rm --entrypoint openssl "$openssl_ml_dsa" genpkey -algorithm ML-DSA-65 \
+#     > secrets/ferrosmart-console-key
+#   public="$(docker run --rm -i --entrypoint openssl "$openssl_ml_dsa" pkey -pubout -outform DER \
+#     < secrets/ferrosmart-console-key | tail -c 1952 | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+#   printf '%s\n' '{"client_id": "ferrosmart-console", "client_name": "FerroSMART console",' \
+#     '"token_endpoint_auth_method": "private_key_jwt",' \
+#     '"jwks": {"keys": [{"kty": "AKP", "kid": "console", "alg": "ML-DSA-65", "use": "sig",' \
+#     "\"pub\": \"$public\"}]}," \
+#     '"scope": "system/interaction", "grant_types": ["client_credentials"]}' \
+#     > secrets/ferrosmart-console-client
+#   printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/ferrosmart-console.env
 #   docker compose --profile family run --rm -T ferrosmart-client
 #   docker compose --profile family run --rm -T ferrosmart-client client secret ferrotask-console \
 #     > secrets/ferrotask-console-client-secret
@@ -107,13 +119,16 @@
 # client `ferrotask` (secrets/ferrotask-service-client), which authenticates
 # with a JWT its ML-DSA-65 key signs (private_key_jwt) for its own token at
 # the CDR and for the token exchange of a person's call to the CDR (RFC
-# 8693). The `ferrosmart-client` service applies both; its `client secret`
-# issues the console's secret and prints it once. FerroSMART, the console,
-# Keycloak, the CDR, the audit record repository and the server share the
-# server's network namespace, so each reaches the others at localhost, the
-# one name the browser uses too, and their published ports are on the
-# `ferrotask` service. Without the profile no issuer answers, and the API
-# refuses every caller.
+# 8693). FerroSMART's console draws the consent, the logout and every other
+# page a person decides on, and calls FerroSMART as the client
+# `ferrosmart-console` with an ML-DSA-65 key of its own. The
+# `ferrosmart-client` service applies all three; its `client secret` issues
+# the FerroTASK console's secret and prints it once. FerroSMART, both
+# consoles, Keycloak, the CDR, the audit record repository and the server
+# share the server's network namespace, so each reaches the others at
+# localhost, the one name the browser uses too, and their published ports are
+# on the `ferrotask` service. Without the profile no issuer answers, and the
+# API refuses every caller.
 #
 # THE SERVER'S CREDENTIALS. `[credentials.service_cdr]` is the server's
 # service identity at the CDR, the client `ferrotask` with the key in
@@ -452,11 +467,12 @@ services:
       - ferrotask-state:/home/nonroot/state
     ports:
       - "127.0.0.1:${FERROTASK_PORT:-8080}:8080"
-      # The console, FerroSMART and Keycloak share this service's network
+      # The consoles, FerroSMART and Keycloak share this service's network
       # namespace under the `family` profile (AUTHORIZATION above), so their
       # ports are published here, at the fixed numbers their URLs name.
       - "127.0.0.1:3000:3000"
       - "127.0.0.1:8081:8081"
+      - "127.0.0.1:8085:8085"
       - "127.0.0.1:8180:8180"
     read_only: true
     tmpfs:
@@ -521,6 +537,8 @@ services:
       ferrotask:
         condition: service_healthy
       ferrosmart:
+        condition: service_healthy
+      ferrosmart-console:
         condition: service_healthy
     env_file:
       - path: ./secrets/console.env
@@ -814,7 +832,7 @@ services:
   # Pulled from GHCR by digest (docs/VERSIONS.md); its configuration is its
   # own (FerroSMART's docs/architecture.md section 13.10).
   ferrosmart:
-    image: ghcr.io/ferrohealth/ferrosmart:0.13.0@sha256:848e5c42ba8134a89cb48c38ebf6d709147173caf4abea5a1331a4839354683b
+    image: ghcr.io/ferrohealth/ferrosmart:0.26.1@sha256:ddd9b5e46038d941b38e0ca747c52001c3e48afe7ee688f0ed1bf67f799f2154
     profiles: [family]
     restart: unless-stopped
     network_mode: service:ferrotask
@@ -831,6 +849,10 @@ services:
       FERROSMART__SERVER__TLS__CERTIFICATE_FILE: /etc/ferrosmart-tls/server.pem
       FERROSMART__SERVER__TLS__KEY_FILE: /etc/ferrosmart-tls/server-key.pem
       FERROSMART__FERROSMART__ISSUER: https://localhost:8081
+      # The console that draws the pages a person decides on, by the URL the
+      # browser takes too.
+      FERROSMART__FERROSMART__INTERACTION__URL: http://localhost:8085/interaction
+      FERROSMART__FERROSMART__INTERACTION__CLIENT_ID: ferrosmart-console
       # The RS256 key OpenID Connect requires and the ML-DSA-65 key the
       # server's tokens are signed with, under `post_quantum_only`.
       FERROSMART__FERROSMART__KEYS__PRIVATE_KEY_FILES: /run/secrets/ferrosmart-rs256-key,/run/secrets/ferrosmart-ml-dsa-key
@@ -892,15 +914,81 @@ services:
       start_period: 60s
       retries: 3
 
+  # FerroSMART's console: the consent, the logout and every other page
+  # FerroSMART sends a person to (AUTHORIZATION above), over its interaction
+  # API (FerroSMART's docs/architecture.md section 13.34). It verifies
+  # FerroSMART under the development CA, and no operator signs in to it here.
+  # Pulled from GHCR by digest (docs/VERSIONS.md), at FerroSMART's release.
+  ferrosmart-console:
+    image: ghcr.io/ferrohealth/ferrosmart-console:0.26.1@sha256:cb04c5b55e94e0e69454ded479aa48a1dee452d7ebd89364f0d610bf9c04a211
+    profiles: [family]
+    restart: unless-stopped
+    network_mode: service:ferrotask
+    depends_on:
+      ferrosmart:
+        condition: service_healthy
+      ferrosmart-console-ssr:
+        condition: service_started
+    environment:
+      APP_URL: http://localhost:8085
+      SERVER_PORT: "8085"
+      SSL_CERT_FILE: /etc/dev-ca/ca.pem
+      FERROSMART_CONSOLE__FERROSMART__ISSUER: https://localhost:8081
+      FERROSMART_CONSOLE__FERROSMART__OAUTH__TOKEN_ENDPOINT: https://localhost:8081/token
+      FERROSMART_CONSOLE__FERROSMART__OAUTH__CLIENT_ID: ferrosmart-console
+      FERROSMART_CONSOLE__FERROSMART__OAUTH__CLIENT_AUTH: private_key_jwt
+      FERROSMART_CONSOLE__FERROSMART__OAUTH__PRIVATE_KEY_FILE: /run/secrets/ferrosmart-console-key
+      FERROSMART_CONSOLE__FERROSMART__OAUTH__KID: console
+      FERROSMART_CONSOLE__FERROSMART__OAUTH__SCOPE: system/interaction
+      FERROSMART_CONSOLE__FERROSMART__OAUTH__RESOURCE: https://localhost:8081
+    secrets:
+      - ferrosmart-console-key
+      # The console reads APP_KEY, the key it seals its cookies with, from the
+      # .env file in its working directory, so the secret is that file.
+      - source: ferrosmart-console-env
+        target: /app/.env
+    volumes:
+      - dev-ca:/etc/dev-ca:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # The image's HEALTHCHECK, repeated for Podman (HEALTH above).
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/ferrosmart-console", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  # Renders the pages of FerroSMART's console, on 127.0.0.1:13714 in the
+  # shared namespace, so a browser that runs no script can decide on them.
+  # The same image, running Node; its healthcheck asks for the console.
+  ferrosmart-console-ssr:
+    image: ghcr.io/ferrohealth/ferrosmart-console:0.26.1@sha256:cb04c5b55e94e0e69454ded479aa48a1dee452d7ebd89364f0d610bf9c04a211
+    profiles: [family]
+    restart: unless-stopped
+    network_mode: service:ferrotask
+    depends_on:
+      ferrotask:
+        condition: service_healthy
+    entrypoint: ["/usr/bin/node", "/app/bootstrap/ssr/app.js"]
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
   # FerroSMART's client jobs (THE FAMILY STACK above), run by hand with
-  # `docker compose run`, never by `up`: `client apply` of the console's
-  # document and the server's, its default command, and `client secret`.
+  # `docker compose run`, never by `up`: `client apply` of both
+  # consoles' documents and the server's, its default command, and `client secret`.
   # Compose writes the inlined document into the container, so its root is
   # writable, unlike the server's.
   ferrosmart-client:
-    image: ghcr.io/ferrohealth/ferrosmart:0.13.0@sha256:848e5c42ba8134a89cb48c38ebf6d709147173caf4abea5a1331a4839354683b
+    image: ghcr.io/ferrohealth/ferrosmart:0.26.1@sha256:ddd9b5e46038d941b38e0ca747c52001c3e48afe7ee688f0ed1bf67f799f2154
     profiles: [ferrosmart-client]
-    command: ["client", "apply", "/etc/ferrosmart/ferrotask-console.json", "/run/secrets/ferrotask-service-client"]
+    command: ["client", "apply", "/etc/ferrosmart/ferrotask-console.json", "/run/secrets/ferrotask-service-client", "/run/secrets/ferrosmart-console-client"]
     depends_on:
       ferrosmart-db:
         condition: service_completed_successfully
@@ -911,6 +999,7 @@ services:
       - ferrosmart-ml-dsa-key
       - ferrosmart-upstream-key
       - ferrotask-service-client
+      - ferrosmart-console-client
     configs:
       - source: ferrotask-console-client
         target: /etc/ferrosmart/ferrotask-console.json
@@ -952,6 +1041,12 @@ secrets:
     file: ./secrets/ferrosmart-rs256-key
   ferrosmart-ml-dsa-key:
     file: ./secrets/ferrosmart-ml-dsa-key
+  ferrosmart-console-key:
+    file: ./secrets/ferrosmart-console-key
+  ferrosmart-console-client:
+    file: ./secrets/ferrosmart-console-client
+  ferrosmart-console-env:
+    file: ./secrets/ferrosmart-console.env
   ferrotask-console-client-secret:
     file: ./secrets/ferrotask-console-client-secret
   ferrosmart-upstream-key:
