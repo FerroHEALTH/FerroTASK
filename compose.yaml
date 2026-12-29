@@ -963,7 +963,8 @@ services:
 
   # Renders the pages of FerroSMART's console, on 127.0.0.1:13714 in the
   # shared namespace, so a browser that runs no script can decide on them.
-  # The same image, running Node; its healthcheck asks for the console.
+  # The same image, running Node. The image's HEALTHCHECK asks for the console,
+  # so this one asks the renderer's own /health.
   ferrosmart-console-ssr:
     image: ghcr.io/ferrohealth/ferrosmart-console:0.26.1@sha256:cb04c5b55e94e0e69454ded479aa48a1dee452d7ebd89364f0d610bf9c04a211
     profiles: [family]
@@ -974,7 +975,11 @@ services:
         condition: service_healthy
     entrypoint: ["/usr/bin/node", "/app/bootstrap/ssr/app.js"]
     healthcheck:
-      disable: true
+      test: ["CMD", "/usr/bin/node", "-e", "fetch('http://127.0.0.1:13714/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
     read_only: true
     cap_drop: [ALL]
     security_opt:
