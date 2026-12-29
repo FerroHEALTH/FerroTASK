@@ -486,9 +486,11 @@ probes itself with `ferrotask-console healthcheck` (`GET /up`); set
 `FERROTASK_CONSOLE__<SECTION>__<KEY>` variables. The
 quickstart `compose.yaml` runs it beside the server under the `family`
 profile (`docker compose --profile family up --wait`), at
-`http://localhost:3000`, beside FerroSMART 0.13.0 at
+`http://localhost:3000`, beside FerroSMART 0.26.1 at
 `https://localhost:8081` as the authorization server of the console, the
-server and FerroEHR, the CDR. The console is registered there as the
+server and FerroEHR, the CDR. FerroSMART's own console, at
+`http://localhost:8085`, draws the pages a person decides on, such as the
+confirmation of a logout. The console is registered there as the
 confidential client above, with the scopes above, and the server as the
 client `ferrotask` of its service identity and token exchange. A person
 signs in at Keycloak, FerroSMART's upstream login at

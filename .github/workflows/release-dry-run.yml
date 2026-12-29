@@ -263,10 +263,24 @@ jobs:
             '"resources": ["http://localhost:8080/", "https://localhost:8082/ferroehr/rest/openehr/v1"]}' \
             > secrets/ferrotask-service-client
           jq -e '.jwks.keys[0].pub | length > 2000' secrets/ferrotask-service-client > /dev/null
+          # FerroSMART's own console: its key, its client document and the key it
+          # seals its cookies with, as the header gives them.
+          docker run --rm --entrypoint openssl "$openssl_ml_dsa" genpkey -algorithm ML-DSA-65 \
+            > secrets/ferrosmart-console-key
+          public="$(docker run --rm -i --entrypoint openssl "$openssl_ml_dsa" pkey -pubout -outform DER \
+            < secrets/ferrosmart-console-key | tail -c 1952 | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+          printf '%s\n' '{"client_id": "ferrosmart-console", "client_name": "FerroSMART console",' \
+            '"token_endpoint_auth_method": "private_key_jwt",' \
+            '"jwks": {"keys": [{"kty": "AKP", "kid": "console", "alg": "ML-DSA-65", "use": "sig",' \
+            "\"pub\": \"$public\"}]}," \
+            '"scope": "system/interaction", "grant_types": ["client_credentials"]}' \
+            > secrets/ferrosmart-console-client
+          jq -e '.jwks.keys[0].pub | length > 2000' secrets/ferrosmart-console-client > /dev/null
+          printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/ferrosmart-console.env
           # The key the console seals its cookies with, as the header gives it.
           printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)" > secrets/console.env
           docker compose --profile family config --quiet
-          # The console's and the server's registration at FerroSMART, as the
+          # The consoles' and the server's registration at FerroSMART, as the
           # header gives it.
           if ! docker compose --profile family run --rm -T ferrosmart-client > /dev/null \
             || ! docker compose --profile family run --rm -T ferrosmart-client client secret ferrotask-console \
@@ -313,8 +327,8 @@ jobs:
           # A sign-in at the console as a browser without script takes it.
           jar="$RUNNER_TEMP/sign-in.cookies"
           if ! bash scripts/release/quickstart-sign-in.sh in http://localhost:3000 https://localhost:8081 \
-            http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
-            docker compose --profile family logs keycloak ferrosmart console
+            http://localhost:8085 http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
+            docker compose --profile family logs keycloak ferrosmart ferrosmart-console console
             exit 1
           fi
           # The console's Overview loads against the operator API under the
@@ -333,8 +347,8 @@ jobs:
           echo "the console's Overview read the operator API under the operator's token"
           # Log out goes through FerroSMART and ends on the console's own page.
           if ! bash scripts/release/quickstart-sign-in.sh out http://localhost:3000 https://localhost:8081 \
-            http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
-            docker compose --profile family logs ferrosmart console
+            http://localhost:8085 http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
+            docker compose --profile family logs ferrosmart ferrosmart-console console
             exit 1
           fi
           # The audit record repository answers, and holds what the server

@@ -18,7 +18,8 @@
 # against that manifest's checksum; a pin the manifest does not list installs
 # through the action's cargo-binstall fallback, and is stale too (FerroPIX
 # #921). A digest-pinned tool image is read against the newest release of the
-# project that publishes it. A family script pinned in docs/VERSIONS.md is read
+# project that publishes it, and FerroSMART's two images in compose.yaml
+# against its newest server release. A family script pinned in docs/VERSIONS.md is read
 # against its master's newest commit (scripts/checks/family-scripts.sh
 # --stale). Needs an authenticated `gh`, awk, curl and jq.
 # `--self-test` runs the readers over fixtures and needs no network.
@@ -38,11 +39,14 @@ if [[ "${1:-}" == --file && -n "${2:-}" && "$2" != /* ]]; then
 fi
 cd "$(dirname "$0")/../.."
 
-# One "image<TAB>upstream repository" record per line: a CI tool run from its
-# official image, pinned by tag and digest, read against the project's newest
-# release.
+# One "image<TAB>upstream repository<TAB>tag prefix" record per line: a CI tool
+# run from its official image, or an image of the quickstart, pinned by tag and
+# digest, read against the project's newest release. A repository that also
+# releases crates names the prefix of the image's own release tags.
 readonly WATCHED_IMAGES="\
-rhysd/actionlint	rhysd/actionlint"
+rhysd/actionlint	rhysd/actionlint	v
+ghcr.io/ferrohealth/ferrosmart	FerroHEALTH/FerroSMART	ferrosmart-v
+ghcr.io/ferrohealth/ferrosmart-console	FerroHEALTH/FerroSMART	ferrosmart-v"
 
 stale=0
 unreadable=0
@@ -106,18 +110,29 @@ image_tags() {
     | sed -E "s|.*${image//./\\.}:([^@]+)@.*|\1|" | LC_ALL=C sort -u
 }
 
-# The newest release tag of the GitHub repository $1.
+# The highest stable version among the release tags on stdin that open with $1.
+newest_version() {
+  local prefix="$1"
+  sed -nE "s/^$prefix([0-9]+\.[0-9]+\.[0-9]+)\$/\1/p" | LC_ALL=C sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1
+}
+
+# The newest stable version the GitHub repository $1 released under the tag
+# prefix $2, or a failure when it lists none.
 newest_release() {
-  local repository="$1"
-  gh api "repos/$repository/releases/latest" --jq '.tag_name'
+  local repository="$1" prefix="$2" tags version
+  tags="$(gh api "repos/$repository/releases?per_page=100" --paginate \
+    --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')" || return 1
+  version="$(newest_version "$prefix" <<< "$tags")"
+  [[ -n "$version" ]] || { echo "no release tagged $prefix"; return 1; }
+  printf '%s\n' "$version"
 }
 
 # Reads every CI tool pin: a tool taiki-e/install-action installs against the
 # newest version the manifest of the pinned action release lists (FerroPIX
-# #921), and a digest-pinned tool image against the newest release of the
-# project that publishes it. Sets stale and unreadable.
+# #921), and a digest-pinned image against the newest release of the project
+# that publishes it. Sets stale and unreadable.
 tools_check() {
-  local tool pinned commit files manifest code image repo tag newest line f
+  local tool pinned commit files manifest code image repo prefix tag newest line f
   local -a scanned=()
   while IFS= read -r f; do scanned+=("$f"); done < <(tool_files)
   while IFS=$'\t' read -r tool pinned commit files; do
@@ -140,22 +155,22 @@ tools_check() {
       *) ;;
     esac
   done < <(install_action_pins ${scanned[@]+"${scanned[@]}"})
-  while IFS=$'\t' read -r image repo; do
+  while IFS=$'\t' read -r image repo prefix; do
     [[ -n "$image" ]] || continue
     while read -r tag; do
       [[ -n "$tag" ]] || continue
-      if ! newest="$(newest_release "$repo" 2>&1)"; then
+      if ! newest="$(newest_release "$repo" "$prefix" 2>&1)"; then
         printf 'UNREADABLE %s: could not read the newest release of %s (%s)\n' "$image" "$repo" "$newest"
         unreadable=1
         continue
       fi
-      if [[ "${tag#v}" = "${newest#v}" ]]; then
+      if [[ "${tag#v}" = "$newest" ]]; then
         printf 'current    %s %s (https://github.com/%s/releases)\n' "$image" "$tag" "$repo"
       else
-        printf 'STALE      %s: pinned %s, newest upstream release %s (https://github.com/%s/releases/tag/%s)\n' "$image" "$tag" "$newest" "$repo" "$newest"
+        printf 'STALE      %s: pinned %s, newest upstream release %s (https://github.com/%s/releases/tag/%s)\n' "$image" "$tag" "$newest" "$repo" "$prefix$newest"
         stale=1
       fi
-    done < <(image_tags "$image" ${scanned[@]+"${scanned[@]}"})
+    done < <(image_tags "$image" compose.yaml ${scanned[@]+"${scanned[@]}"})
   done <<< "$WATCHED_IMAGES"
 }
 
@@ -268,6 +283,8 @@ tools_self_test() {
   got="$(install_action_pins "$scratch/a.yml" "$scratch/b.yml" | awk -F'\t' '$1 == "cargo-deny" { print $4 }')"
   check "$scratch/a.yml, $scratch/b.yml" "$got" "the files of one pin"
   check 1.7.12 "$(image_tags rhysd/actionlint "$scratch/a.yml")" "the tag of a digest-pinned image"
+  check 0.10.0 "$(printf '%s\n' ferrosmart-v0.9.1 ferrosmart-v0.10.0 ferrohealth-smart-v0.45.0 ferrosmart-v0.11.0-rc1 | newest_version ferrosmart-v)" \
+    "the newest stable release under a tag prefix"
   local manifest='{"latest":{"version":"0.22.1"},"0.22":{"version":"0.22.1"},"0.22.1":{},"0.22.0":{}}'
   got="$(manifest_verdict cargo-deny 0.22.1 c f <<< "$manifest")"
   check current "${got%% *}" "a pin at the manifest's latest version"

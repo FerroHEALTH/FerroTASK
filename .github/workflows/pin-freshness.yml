@@ -6,8 +6,8 @@
 #
 # scripts/checks/pin-freshness.sh --tools reads every tool
 # taiki-e/install-action installs against the newest version the manifest of
-# the pinned action release lists, and every digest-pinned tool image against
-# its project's newest release, and every family script pinned in
+# the pinned action release lists, every digest-pinned tool image and the
+# quickstart's FerroSMART images against their project's newest release, and every family script pinned in
 # docs/VERSIONS.md against its master's newest commit. Each pin behind gets
 # one issue, kept open and rewritten while the pin stays behind, filed by
 # scripts/checks/pin-freshness.sh --file. A pull request that changes the lane

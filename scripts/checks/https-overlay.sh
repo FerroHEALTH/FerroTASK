@@ -60,7 +60,7 @@ location="$(curl -sS -o /dev/null -w '%{redirect_url}' --get --data-urlencode is
 echo "OK: an EHR launch reaches FerroSMART's authorization request"
 echo "OK: the console, the API and FerroSMART answer over HTTPS"
 
-for closed in 3000 8080 8081 8082 8083 8180; do
+for closed in 3000 8080 8081 8082 8083 8085 8180; do
   status=0
   curl -s -o /dev/null --max-time 5 "http://localhost:$closed/" || status=$?
   # NOTE: curl's manual, EXIT CODES: 7, "Failed to connect to host".
@@ -78,15 +78,15 @@ echo "OK: no plain port is open, http goes on to https, and the health routes st
 jar="$work/cookies"
 sign() {
   bash scripts/release/quickstart-sign-in.sh "$1" https://localhost https://localhost/smart \
-    https://localhost/realms/ferrotask "$CURL_CA_BUNDLE" "$jar"
+    https://localhost:8443 https://localhost/realms/ferrotask "$CURL_CA_BUNDLE" "$jar"
 }
 sign in || fail "the operator did not sign in"
 curl -sS -b "$jar" -D "$work/headers" -o "$work/page" https://localhost/preferences
 grep -qF '"component":"Preferences"' "$work/page" || fail "the signed-in page is not the operator's"
 # NOTE: curl's manual, the Netscape cookie file: the fourth field is TRUE for a Secure cookie.
-insecure="$(awk -F '\t' '$6 ~ /ferrotask|laravel|XSRF/ && $4 != "TRUE" { print $6 }' "$jar")"
-[[ -z "$insecure" ]] || fail "a cookie of the console is not Secure: $insecure"
-echo "OK: the operator signs in over HTTPS, and the console's cookies are Secure"
+insecure="$(awk -F '\t' '$6 ~ /ferrotask|ferrosmart|laravel|XSRF/ && $4 != "TRUE" { print $6 }' "$jar")"
+[[ -z "$insecure" ]] || fail "a cookie of a console is not Secure: $insecure"
+echo "OK: the operator signs in over HTTPS, and the consoles' cookies are Secure"
 
 back="$(curl -sS -b "$jar" -o /dev/null -w '%{redirect_url}' -X PUT \
   -H 'Sec-Fetch-Site: same-origin' -H 'X-Inertia: true' -H 'Content-Type: application/json' \
@@ -97,7 +97,7 @@ echo "OK: a refused form goes back to its own page over HTTPS"
 
 sign out || fail "the operator did not sign out"
 
-for service in caddy console ferrotask; do
+for service in caddy console ferrotask ferrosmart-console; do
   "${compose[@]}" logs --no-color --no-log-prefix "$service" > "$work/log" 2>&1
   if grep -qE 'named-in-the-address|[?&](code|state)=' "$work/log"; then
     fail "the log of $service names an address"
