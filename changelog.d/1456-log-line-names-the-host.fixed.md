@@ -1,0 +1,1 @@
+- **A delivery to a subscriber or a dispatch to another system that fails is logged with the host of its target and the causes.** The log line holds no path and no query. The compose file sets `log_error_verbosity=terse` for PostgreSQL, whose log then names a refused row by its table and constraint, without its values.
