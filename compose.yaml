@@ -61,7 +61,7 @@
 #   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/ferrosmart-rs256-key
 #   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/ferrosmart-upstream-key
 #   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/secrets:/secrets" \
-#     ghcr.io/ferrohealth/ferrosmart:0.26.1@sha256:ddd9b5e46038d941b38e0ca747c52001c3e48afe7ee688f0ed1bf67f799f2154 \
+#     ghcr.io/ferrohealth/ferrosmart:0.27.0@sha256:cb1471beb68a642d00dc6f8c24afd7d10e8223fab740f520f2b8a43e36aa4125 \
 #     key generate --algorithm ML-DSA-65 --out /secrets/ferrosmart-ml-dsa-key
 #   openssl rand -hex 16 | tr -d '\n' > secrets/keycloak-operator-password
 #   chmod 0644 secrets/ferrosmart-rs256-key secrets/ferrosmart-upstream-key secrets/ferrosmart-ml-dsa-key
@@ -164,7 +164,7 @@
 # data in the container: a local example, where a deployment serves every
 # issuer over TLS on its own name.
 #
-# THE CDR. FerroEHR 6.0.0-rc19, the reference CDR the testkit pins, runs
+# THE CDR. FerroEHR 6.0.0-rc20, the reference CDR the testkit pins, runs
 # in the server's network namespace and serves ITS-REST over TLS 1.3 under
 # the development CA's certificate for `localhost`, on its own PostgreSQL
 # (`ferroehr-postgres`), which it reaches over verified TLS 1.3 as the
@@ -588,7 +588,7 @@ services:
   # the role's password from PG_INIT_PASSWORD, so the entrypoint reads it from
   # its secret file into the environment of the image's own entrypoint.
   ferroehr-postgres:
-    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc19@sha256:ab4e1c8ad136a7da7ef9b68b7126dcc601e1470d54e91b91619a114cce8959fa
+    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc20@sha256:c52359137463fc296095ae7fc25e717c556125298ee3d8a11adbadbcf0eaa52a
     profiles: [family]
     restart: unless-stopped
     entrypoint:
@@ -651,7 +651,7 @@ services:
   # the server's service identity needs admitted (docs/deployment.md, "The
   # service identity").
   ferroehr:
-    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc19@sha256:74877b356843ada1e56cde912b206ef5b0ac566ade18a44449c1aff146b052fe
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc20@sha256:d87ffa5168fd0ad6b173430677b3120981c3d952f91e066b752c0259fa00ac82
     profiles: [family]
     restart: unless-stopped
     network_mode: service:ferrotask
@@ -717,7 +717,7 @@ services:
   # the operator's authority, over the CDR's database URL, with FerroEHR's
   # own configuration.
   ferroehr-grant:
-    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc19@sha256:74877b356843ada1e56cde912b206ef5b0ac566ade18a44449c1aff146b052fe
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc20@sha256:d87ffa5168fd0ad6b173430677b3120981c3d952f91e066b752c0259fa00ac82
     profiles: [ferroehr-grant]
     entrypoint: ["/usr/local/bin/ferroehr"]
     # Run without arguments, it prints the grant's usage.
@@ -832,7 +832,7 @@ services:
   # Pulled from GHCR by digest (docs/VERSIONS.md); its configuration is its
   # own (FerroSMART's docs/architecture.md section 13.10).
   ferrosmart:
-    image: ghcr.io/ferrohealth/ferrosmart:0.26.1@sha256:ddd9b5e46038d941b38e0ca747c52001c3e48afe7ee688f0ed1bf67f799f2154
+    image: ghcr.io/ferrohealth/ferrosmart:0.27.0@sha256:cb1471beb68a642d00dc6f8c24afd7d10e8223fab740f520f2b8a43e36aa4125
     profiles: [family]
     restart: unless-stopped
     network_mode: service:ferrotask
@@ -920,7 +920,7 @@ services:
   # FerroSMART under the development CA, and no operator signs in to it here.
   # Pulled from GHCR by digest (docs/VERSIONS.md), at FerroSMART's release.
   ferrosmart-console:
-    image: ghcr.io/ferrohealth/ferrosmart-console:0.26.1@sha256:cb04c5b55e94e0e69454ded479aa48a1dee452d7ebd89364f0d610bf9c04a211
+    image: ghcr.io/ferrohealth/ferrosmart-console:0.27.0@sha256:ae44afbf72765cb0e08aac2e90058c2b6b1ffe43d17b90c9e26230c026e58ac5
     profiles: [family]
     restart: unless-stopped
     network_mode: service:ferrotask
@@ -966,7 +966,7 @@ services:
   # The same image, running Node. The image's HEALTHCHECK asks for the console,
   # so this one asks the renderer's own /health.
   ferrosmart-console-ssr:
-    image: ghcr.io/ferrohealth/ferrosmart-console:0.26.1@sha256:cb04c5b55e94e0e69454ded479aa48a1dee452d7ebd89364f0d610bf9c04a211
+    image: ghcr.io/ferrohealth/ferrosmart-console:0.27.0@sha256:ae44afbf72765cb0e08aac2e90058c2b6b1ffe43d17b90c9e26230c026e58ac5
     profiles: [family]
     restart: unless-stopped
     network_mode: service:ferrotask
@@ -991,7 +991,7 @@ services:
   # Compose writes the inlined document into the container, so its root is
   # writable, unlike the server's.
   ferrosmart-client:
-    image: ghcr.io/ferrohealth/ferrosmart:0.26.1@sha256:ddd9b5e46038d941b38e0ca747c52001c3e48afe7ee688f0ed1bf67f799f2154
+    image: ghcr.io/ferrohealth/ferrosmart:0.27.0@sha256:cb1471beb68a642d00dc6f8c24afd7d10e8223fab740f520f2b8a43e36aa4125
     profiles: [ferrosmart-client]
     command: ["client", "apply", "/etc/ferrosmart/ferrotask-console.json", "/run/secrets/ferrotask-service-client", "/run/secrets/ferrosmart-console-client"]
     depends_on:
