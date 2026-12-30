@@ -208,8 +208,8 @@ pub const POSTGRES_RELEASE: &str = "FERROTASK_E2E_POSTGRES";
 pub const CDR: PinnedImage = PinnedImage {
     item: "Reference CDR image",
     repository: "ghcr.io/ferrohealth/ferroehr",
-    tag: "6.0.0-rc19",
-    digest: "sha256:74877b356843ada1e56cde912b206ef5b0ac566ade18a44449c1aff146b052fe",
+    tag: "6.0.0-rc20",
+    digest: "sha256:d87ffa5168fd0ad6b173430677b3120981c3d952f91e066b752c0259fa00ac82",
 };
 
 /// The PostgreSQL 19 image the reference CDR documents as its database,
@@ -217,8 +217,8 @@ pub const CDR: PinnedImage = PinnedImage {
 pub const CDR_POSTGRES: PinnedImage = PinnedImage {
     item: "Reference CDR database image",
     repository: "ghcr.io/ferrohealth/ferroehr-postgres",
-    tag: "6.0.0-rc19",
-    digest: "sha256:ab4e1c8ad136a7da7ef9b68b7126dcc601e1470d54e91b91619a114cce8959fa",
+    tag: "6.0.0-rc20",
+    digest: "sha256:c52359137463fc296095ae7fc25e717c556125298ee3d8a11adbadbcf0eaa52a",
 };
 
 /// EHRbase, the second CDR the ITS-REST suites run against, at its newest
