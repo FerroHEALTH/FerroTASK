@@ -486,7 +486,7 @@ probes itself with `ferrotask-console healthcheck` (`GET /up`); set
 `FERROTASK_CONSOLE__<SECTION>__<KEY>` variables. The
 quickstart `compose.yaml` runs it beside the server under the `family`
 profile (`docker compose --profile family up --wait`), at
-`http://localhost:3000`, beside FerroSMART 0.27.0 at
+`http://localhost:3000`, beside FerroSMART 0.27.1 at
 `https://localhost:8081` as the authorization server of the console, the
 server and FerroEHR, the CDR. FerroSMART's own console, at
 `http://localhost:8085`, draws the pages a person decides on, such as the
