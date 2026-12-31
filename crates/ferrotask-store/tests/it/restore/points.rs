@@ -184,19 +184,7 @@ async fn a_point_released_after_the_restore_is_not_in_doubt() {
     let bed = Bed::new().await;
     let id = bed.intend(Owner::Execution(EXECUTION)).await;
     bed.restore().await;
-    let view = SinkView {
-        highest: crate::journal_sink::highest(&bed.sink).await,
-        writable: true,
-    };
-    lift_safe_mode(
-        bed.roles.application.pool(),
-        application(),
-        view,
-        "admin",
-        None,
-    )
-    .await
-    .unwrap();
+    lift(&bed.roles.application, &bed.sink).await.unwrap();
     bed.hold(id).await;
     bed.release(id).await;
     assert!(!bed.in_doubt().await);
