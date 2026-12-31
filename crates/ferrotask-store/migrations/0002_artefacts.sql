@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: Cadasto B.V.
 -- SPDX-License-Identifier: BUSL-1.1
 --
--- Artefacts, the OPTs they compiled against and their compiled programs,
+-- Artefacts, the OPTs they compiled against,
 -- their approvals and A2b grants, deployments, halts and the CDS Hooks user
 -- mapping (docs/architecture.md sections 6.8, 8.1, 10.2, 11.3 and 25.10).
 -- Each control-plane row names the hash of the journal entry that records
@@ -109,17 +109,6 @@ CREATE TABLE artefact_lifecycle (
   journal_entry bytea NOT NULL CHECK (octet_length(journal_entry) = 32)
 );
 CREATE INDEX artefact_lifecycle_by_artefact ON artefact_lifecycle (artefact_hash, lifecycle_id);
-
--- The compiled program of section 6.8, keyed by the artefact hash and the
--- hashes of the OPTs it compiled against; insert only.
-CREATE TABLE compiled_program (
-  artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
-  template_hashes bytea[] NOT NULL,
-  engine_version text NOT NULL CHECK (engine_version <> ''),
-  program bytea NOT NULL,
-  compiled_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  PRIMARY KEY (artefact_hash, template_hashes)
-);
 
 -- Append only; the current state is the latest row. An approval and an A2b
 -- grant cover the artefact and the OPTs it compiled against.

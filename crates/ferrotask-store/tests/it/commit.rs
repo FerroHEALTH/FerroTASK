@@ -17,13 +17,14 @@ use ferrotask_store::commit::{
 use ferrotask_store::decision::{self, NewRecord};
 use ferrotask_store::halt::Halts;
 use ferrotask_store::history;
+use ferrotask_store::journal::{JournalError, SinkView};
 use ferrotask_store::page::Window;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use uuid::Uuid;
 
-use crate::support::{admitted, login_as, migrated, run};
+use crate::support::{admitted, login_as, migrated, run, signer};
 
 const ARTEFACT: [u8; 32] = crate::support::EMPTY_OBJECT;
 
@@ -266,7 +267,41 @@ async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_at
         "a halt reaches a point at once"
     );
     tx.rollback().await.unwrap();
-    assert!(commit::retry_now(pool, id).await.unwrap());
+    let retry = async |view: SinkView| {
+        let mut tx = pool.begin().await.unwrap();
+        let retried =
+            commit::retry::retry_now(&mut tx, signer().as_ref(), view, (id, "operator-1")).await?;
+        tx.commit().await.unwrap();
+        Ok::<_, CommitPointError>(retried)
+    };
+    let open = SinkView {
+        highest: None,
+        writable: true,
+    };
+    let outage = SinkView {
+        highest: None,
+        writable: false,
+    };
+    assert!(matches!(
+        retry(outage).await,
+        Err(CommitPointError::Journal(JournalError::SinkUnavailable))
+    ));
+    assert_eq!(
+        0,
+        retries(pool).await.len(),
+        "a refused retry leaves no entry"
+    );
+    retry(open).await.unwrap();
+    let entries = retries(pool).await;
+    assert_eq!(1, entries.len());
+    assert_eq!(
+        (
+            Some(id.to_string()),
+            Some("operator-1".to_owned()),
+            Some(hex::encode(ARTEFACT))
+        ),
+        entries[0]
+    );
     let rows = history::rows(pool, id).await.unwrap();
     assert_eq!(1, rows.len());
     assert_eq!(commit::COMMIT_ATTEMPT, rows[0].event_kind);
@@ -275,6 +310,19 @@ async fn a_point_whose_budget_ran_out_waits_in_commit_pending_and_keeps_every_at
         rows[0].key_id,
         "the attempt is sealed"
     );
+}
+
+/// The commit id, the operator and the artefact hash of each retry the
+/// journal holds.
+async fn retries(pool: &sqlx::PgPool) -> Vec<(Option<String>, Option<String>, Option<String>)> {
+    sqlx::query_as(
+        "SELECT entry ->> 'commit_id', entry ->> 'retried_by', entry ->> 'artefact_hash' \
+         FROM (SELECT convert_from(entry, 'UTF8')::jsonb -> 'entry' AS entry FROM journal_outbox) e \
+         WHERE entry ->> 'type' = 'commit_point_retry'",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
 }
 
 /// Records the point `owner` under `key`, records one attempt of it and
