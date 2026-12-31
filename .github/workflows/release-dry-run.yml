@@ -317,7 +317,7 @@ jobs:
              FROM audit.access_log_entry e JOIN audit.access_log_shared s ON s.digest = e.shared
              WHERE s.content::jsonb #>> '{accessor,delegation}' IS NOT NULL")"
           sort <<< "$acted" | uniq -c
-          jq -se --arg person "${person%%::*}" 'any(.[]; .action == "C" and (.person | split("::")[0]) == $person
+          jq -se --arg person "${person%%::*}" 'any(.[]; .action == "C" and (.person // "" | split("::")[0]) == $person
               and any(.delegation[]; .subject == "ferrotask"))' <<< "$acted" \
             || { echo "::error::the access log names not both the nurse and the server"; exit 1; }
           echo "FerroEHR's access log names the nurse and the server that wrote for them"
