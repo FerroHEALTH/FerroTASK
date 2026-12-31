@@ -1,0 +1,1 @@
+Shipped with functional changes because: before v0.1.0 only the newest release is supported and there is no maintenance branch, and every release needs a new database, so a release for the repair alone would ask for the same upgrade twice.
