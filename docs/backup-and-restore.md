@@ -100,5 +100,9 @@ FerroTASK's own design.
    restored position.
 
 After the lift, a clinical approver or an administrator releases or
-discards each held commit point, and the operator decides whether to start
+discards each held commit point. One held with the class `restored` may be
+an entry that somebody deleted for good or restricted in the CDR: look in the
+patient's record before you release it. Plans that ran before the restore
+hold each new engine commit the CDR shows nothing of in the same way, until
+they end. The operator decides whether to start
 a new execution for each lost one.
