@@ -479,10 +479,8 @@ async fn ended() {
     }))
     .unwrap();
     elsewhere.entries = Some(vec![entry]);
-    assert!(matches!(
-        callbacks.accept(Some(LAB), &body(elsewhere)).await,
-        Err(Refusal::Entries)
-    ));
+    let refused = callbacks.accept(Some(LAB), &body(elsewhere)).await;
+    assert!(matches!(refused, Err(Refusal::Entries)), "{refused:?}");
     let mut early = body(notification(&id, CallbackOutcome::InProgress));
     early.output = Some(case.flat.clone());
     assert!(
