@@ -14,10 +14,10 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use ferrotask_engine::cdr::{CdrPort, EhrId, PagedError};
+use ferrotask_engine::cdr::{CdrPort, EhrId, PagedError, VersionUid};
 use ferrotask_engine::retrieve::compile::CompiledRequirement;
 use ferrotask_engine::retrieve::rows::{self, Anchor, PassedOver, Selection};
-use ferrotask_engine::retrieve::versions::{self, Standing, VersionsError};
+use ferrotask_engine::retrieve::versions::{self, Deletion, Stamp, Standing, VersionsError};
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
@@ -78,6 +78,30 @@ struct Candidate {
     entry: Value,
 }
 
+/// A version an evaluation read, or an inactive one that ended a search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BasisVersion {
+    /// Its identifier.
+    pub uid: VersionUid,
+    /// When it was committed, `None` when the CDR does not say it.
+    pub committed: Option<Timestamp>,
+    /// What FerroTASK stamped on the entries it holds.
+    pub stamps: BTreeSet<Stamp>,
+}
+
+/// The committed versions an evaluation rests on (master06, "Candidates,
+/// rows and the anchor").
+///
+/// They are the version read of each composition and the version that ended
+/// a search, a deletion included. A version passed over is none of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Basis {
+    /// The versions with content.
+    pub versions: Vec<BasisVersion>,
+    /// The deletions.
+    pub deleted: Vec<Deletion>,
+}
+
 /// The subject's EHR as an evaluation reads it.
 ///
 /// It holds the entries of the version the draft reads of each composition,
@@ -86,6 +110,7 @@ struct Candidate {
 #[derive(Default)]
 pub struct Ehr {
     candidates: Vec<Candidate>,
+    basis: Basis,
 }
 
 impl std::fmt::Debug for Ehr {
@@ -318,19 +343,38 @@ impl Ehr {
             })?);
         }
         let mut read = Self::default();
-        for held in versions::read(cdr, ehr, latest)
+        let found = versions::read(cdr, ehr, latest)
             .await
-            .map_err(ReadError::Versions)?
-        {
+            .map_err(ReadError::Versions)?;
+        read.basis.deleted = found.deleted;
+        for held in found.held {
+            let first = read.candidates.len();
             let uid = ObjectVersionId::new(held.uid.as_str())
                 .map_err(|_unread| ReadError::Versions(VersionsError::Row))?;
             read.push(
                 &Source::Committed(uid),
                 held.standing,
-                held.json().map_err(UnreadComposition)?,
+                versions::json(&held.content).map_err(UnreadComposition)?,
             );
+            if held.standing != Standing::Unfinished {
+                let entries = read.candidates.iter().skip(first);
+                read.basis.versions.push(BasisVersion {
+                    stamps: entries
+                        .filter_map(|held| versions::stamp(&held.entry))
+                        .collect(),
+                    uid: held.uid,
+                    committed: held.committed,
+                });
+            }
         }
         Ok(read)
+    }
+
+    /// Returns the committed versions the read found, which an evaluation
+    /// over it rests on.
+    #[must_use]
+    pub const fn basis(&self) -> &Basis {
+        &self.basis
     }
 }
 

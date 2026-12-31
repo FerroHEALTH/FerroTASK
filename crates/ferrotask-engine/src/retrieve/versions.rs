@@ -17,6 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use jiff::Timestamp;
 #[expect(
     clippy::disallowed_types,
     reason = "an entry is read from its canonical ITS-JSON, the seam to openehr-rm"
@@ -48,28 +49,48 @@ pub struct Held {
     pub uid: VersionUid,
     /// Its standing.
     pub standing: Standing,
+    /// When it was committed, `None` when the CDR does not say it.
+    pub committed: Option<Timestamp>,
     /// What it holds, never nothing.
     pub content: VersionContent,
 }
 
-impl Held {
-    /// Returns the canonical JSON of what the version holds.
-    ///
-    /// # Errors
-    ///
-    /// Returns the serialisation failure of a composition with no canonical
-    /// JSON.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "an entry is read from its canonical ITS-JSON, the seam to openehr-rm"
-    )]
-    pub fn json(&self) -> Result<Value, serde_json::Error> {
-        match &self.content {
-            VersionContent::Composition(read) => serde_json::to_value(read.composition()),
-            VersionContent::Partial(raw) => serde_json::from_str(raw.get()),
-            VersionContent::Nothing => Ok(Value::Null),
-        }
+/// Returns the canonical JSON of what a version holds, null for nothing.
+///
+/// # Errors
+///
+/// Returns the serialisation failure of a composition with no canonical
+/// JSON.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an entry is read from its canonical ITS-JSON, the seam to openehr-rm"
+)]
+pub fn json(content: &VersionContent) -> Result<Value, serde_json::Error> {
+    match content {
+        VersionContent::Composition(read) => serde_json::to_value(read.composition()),
+        VersionContent::Partial(raw) => serde_json::from_str(raw.get()),
+        VersionContent::Nothing => Ok(Value::Null),
     }
+}
+
+/// A deletion that ended the search in a composition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deletion {
+    /// The deleted version's identifier.
+    pub uid: VersionUid,
+    /// When it was committed, `None` when the CDR does not say it.
+    pub committed: Option<Timestamp>,
+    /// The version it follows, which holds what was deleted.
+    pub preceding: Option<VersionUid>,
+}
+
+/// What the read of the compositions a query names found.
+#[derive(Debug, Default)]
+pub struct Found {
+    /// The versions with content: read, passed over or inactive.
+    pub held: Vec<Held>,
+    /// The deletions that ended a search.
+    pub deleted: Vec<Deletion>,
 }
 
 /// Why the versions to read were not found.
@@ -112,7 +133,8 @@ pub fn named<E: std::error::Error + 'static>(
 }
 
 /// Reads through `cdr` each composition of `ehr` that `versions` names, in
-/// the version the draft reads, with the versions passed over on the way.
+/// the version the draft reads, with the versions passed over on the way and
+/// the deletions that ended a search.
 ///
 /// One composition is read once, from its latest version downwards.
 ///
@@ -126,12 +148,12 @@ pub async fn read<C: CdrPort + Sync>(
     cdr: &C,
     ehr: &EhrId,
     versions: Vec<VersionUid>,
-) -> Result<Vec<Held>, VersionsError<C::Error>> {
+) -> Result<Found, VersionsError<C::Error>> {
     let named: BTreeMap<String, VersionUid> = versions
         .into_iter()
         .map(|uid| (uid.object().to_owned(), uid))
         .collect();
-    let mut held = Vec::with_capacity(named.len());
+    let mut found = Found::default();
     for uid in named.into_values() {
         let mut seen = BTreeSet::new();
         let mut next = Some(VersionAt::LatestOf(uid));
@@ -152,14 +174,22 @@ pub async fn read<C: CdrPort + Sync>(
                     Standing::Unfinished
                 }
                 LifecycleCode::Inactive => Standing::Inactive,
-                LifecycleCode::Deleted => break,
+                LifecycleCode::Deleted => {
+                    found.deleted.push(Deletion {
+                        uid: version.uid,
+                        committed: version.committed,
+                        preceding: version.preceding,
+                    });
+                    break;
+                }
             };
             if matches!(version.content, VersionContent::Nothing) {
                 return Err(VersionsError::Missing);
             }
-            held.push(Held {
+            found.held.push(Held {
                 uid: version.uid,
                 standing,
+                committed: version.committed,
                 content: version.content,
             });
             if standing == Standing::Unfinished {
@@ -167,7 +197,37 @@ pub async fn read<C: CdrPort + Sync>(
             }
         }
     }
-    Ok(held)
+    Ok(found)
+}
+
+/// What FerroTASK stamped on an entry of a decision module's output it
+/// committed (`docs/architecture.md` section 9.4).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Stamp {
+    /// The commit key, `ENTRY.workflow_id`.
+    pub key: String,
+    /// The module, `CARE_ENTRY.guideline_id`.
+    pub module: String,
+}
+
+/// Returns the stamp of `entry`, in canonical JSON, or `None` for an entry
+/// that is no decision module's output FerroTASK committed.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an entry is read from its canonical ITS-JSON, the seam to openehr-rm"
+)]
+#[must_use]
+pub fn stamp(entry: &Value) -> Option<Stamp> {
+    let reference = |attribute: &str| {
+        let reference = entry.get(attribute)?;
+        let ours = reference.get("namespace").and_then(Value::as_str) == Some("ferrotask");
+        let value = reference.pointer("/id/value")?.as_str()?;
+        ours.then(|| value.to_owned())
+    };
+    Some(Stamp {
+        module: reference("guideline_id")?,
+        key: reference("workflow_id")?,
+    })
 }
 
 /// Returns the entries under a composition's `content` and its sections'
@@ -254,7 +314,7 @@ pub fn about_subject(entry: &Value) -> bool {
 pub fn rows(requirement: &CompiledRequirement, held: &[Held]) -> Result<Rows, serde_json::Error> {
     let mut rows = Vec::new();
     for version in held.iter().filter(|held| held.standing == Standing::Read) {
-        let composition = version.json()?;
+        let composition = json(&version.content)?;
         if requirement
             .template_id()
             .is_some_and(|named| template_id(&composition) != Some(named))

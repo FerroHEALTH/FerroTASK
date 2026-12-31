@@ -188,6 +188,9 @@ pub enum Owner<'a> {
         uid: Uuid,
         /// The act record, its `committed_version` not yet set.
         act: &'a [u8],
+        /// When the newest version the decision rests on was committed to
+        /// the CDR; `None` when that is not known.
+        caused_at: Option<jiff::Timestamp>,
     },
 }
 
@@ -254,15 +257,25 @@ pub async fn record(
     subject: &SubjectKey,
     point: &NewPoint<'_>,
 ) -> Result<Uuid, CommitPointError> {
-    let (execution, decision, act) = match point.owner {
-        Owner::Execution(execution) => (Some(execution), None, None),
-        Owner::Decision { uid, act } => (None, Some(uid), Some(subject.seal(ACT_COLUMN, act)?)),
+    let (execution, decision, act, caused_at) = match point.owner {
+        Owner::Execution(execution) => (Some(execution), None, None, None),
+        Owner::Decision {
+            uid,
+            act,
+            caused_at,
+        } => (
+            None,
+            Some(uid),
+            Some(subject.seal(ACT_COLUMN, act)?),
+            caused_at.map(jiff::Timestamp::as_microsecond),
+        ),
     };
     let inserted: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO commit_point (commit_id, execution_id, decision_uid, act_sealed, commit_key, \
          template_id, key_id, ehr_id_sealed, composition_sealed, description, commit_state, \
-         seal_algorithm, artefact_hash) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'intent', $11, $12) \
+         seal_algorithm, artefact_hash, caused_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'intent', $11, $12, \
+           timestamptz 'epoch' + $13 * interval '1 microsecond') \
          ON CONFLICT (commit_key) DO NOTHING RETURNING commit_id",
     )
     .bind(random_id()?)
@@ -277,6 +290,7 @@ pub async fn record(
     .bind(point.description)
     .bind(SEAL_ALGORITHM)
     .bind(point.artefact_hash.as_slice())
+    .bind(caused_at)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|error| match &error {
@@ -298,6 +312,20 @@ pub async fn record(
         return Err(CommitPointError::OtherExecution);
     }
     Ok(id)
+}
+
+/// Returns whether a point holds the commit key `key`, in any state.
+///
+/// # Errors
+///
+/// Returns [`CommitPointError::Store`] when the statement fails.
+pub async fn key_held(pool: &PgPool, key: &str) -> Result<bool, CommitPointError> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM commit_point WHERE commit_key = $1)")
+            .bind(key)
+            .fetch_one(pool)
+            .await?,
+    )
 }
 
 /// A point claimed for an attempt, locked by the claiming transaction.
@@ -326,9 +354,9 @@ pub struct Claimed {
     composition_sealed: Vec<u8>,
     act_sealed: Option<Vec<u8>>,
     data_category: Option<String>,
-    /// Whether the CDR's silence on the key proves nothing: the point or its
-    /// execution is older than a restore, and no operator has released the
-    /// point since that restore.
+    /// Whether the CDR's silence on the key proves nothing: the point, its
+    /// execution or the newest version its decision rests on is older than a
+    /// restore, and no operator has released the point since that restore.
     ///
     /// The lost window may have committed under the key (`docs/architecture.md`
     /// section 9.4).

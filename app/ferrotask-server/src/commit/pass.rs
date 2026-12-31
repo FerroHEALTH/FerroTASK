@@ -387,12 +387,6 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
                 kept.class = Some(RESTORED);
             }
             (result, kept)
-        } else if !*authorised {
-            let (result, mut kept) = self.reconcile(ehr, key).await;
-            if matches!(result, Ok(Ended::Held)) {
-                kept.class = Some(UNAUTHORISED);
-            }
-            (result, kept)
         } else if claimed.restored {
             let result = self.ask(ehr, key).await;
             let kept = match &result {
@@ -403,6 +397,12 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
                 Ok(Ended::Commit(_)) => Kept::default(),
                 Err(error) => Kept::of(error),
             };
+            (result, kept)
+        } else if !*authorised {
+            let (result, mut kept) = self.reconcile(ehr, key).await;
+            if matches!(result, Ok(Ended::Held)) {
+                kept.class = Some(UNAUTHORISED);
+            }
             (result, kept)
         } else {
             let result = self

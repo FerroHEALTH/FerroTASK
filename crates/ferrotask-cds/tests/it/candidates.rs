@@ -139,6 +139,7 @@ async fn edited(histories: Vec<(&str, History)>, open: Option<Value>) -> Evaluat
                     uid: VersionUid::new(uid(object, n)),
                     state: LifecycleCode::of(Some(code)),
                     preceding: (n > 1).then(|| VersionUid::new(uid(object, n - 1))),
+                    committed: None,
                     content: match content {
                         Some(content) if code == "532" => {
                             VersionContent::Composition(CompositionVersion::new(

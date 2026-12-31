@@ -150,7 +150,8 @@ where
     Ok(commits.into_values().collect())
 }
 
-/// Returns the executions the keys of `rows` name, sorted, each once.
+/// Returns the executions the keys of `rows` name, sorted, each once; the
+/// key of an unattended score names none.
 ///
 /// # Errors
 ///
@@ -162,7 +163,7 @@ pub fn read(rows: &Rows) -> Result<Vec<Uuid>, LostError> {
         let value: String =
             serde_json::from_str(cell.get()).map_err(|_unread| LostError::Unread)?;
         let key = CommitKey::parse(&value).map_err(|_unread| LostError::Unread)?;
-        executions.insert(key.execution());
+        executions.extend(key.execution());
     }
     Ok(executions.into_iter().collect())
 }
@@ -256,6 +257,7 @@ fn select() -> SelectQuery {
 #[cfg(test)]
 mod tests {
     use super::{query, read};
+    use crate::commit::key::CommitKey;
     use ferrotask_engine::cdr::{Column, Rows};
     use serde_json::value::RawValue;
     use uuid::Uuid;
@@ -285,6 +287,12 @@ mod tests {
             ],
         };
         assert_eq!(vec![one], read(&rows).unwrap());
+        let score = CommitKey::of_cause(&[7; 32], "risk", "score").unwrap();
+        let scored = Rows {
+            columns: rows.columns.clone(),
+            rows: vec![vec![cell(&score.value())]],
+        };
+        assert_eq!(Vec::<Uuid>::new(), read(&scored).unwrap());
         let foreign = Rows {
             columns: rows.columns.clone(),
             rows: vec![vec![cell("not-a-key")]],

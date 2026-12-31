@@ -321,7 +321,12 @@ async fn a_draft_saved_on_the_cdr_is_passed_over_for_the_finished_version() {
         .unwrap();
     assert_eq!(4, rows.rows.len(), "each version that holds the entry");
     let named = versions::named::<CdrError>(&rows).unwrap();
-    let held = versions::read(&adapter, &ehr.ehr_id, named).await.unwrap();
+    let found = versions::read(&adapter, &ehr.ehr_id, named).await.unwrap();
+    let held = found.held;
+    assert!(
+        held.iter().all(|version| version.committed.is_some()),
+        "the CDR says when it committed each version"
+    );
     let mut read: Vec<_> = held
         .iter()
         .map(|version| (version.uid.as_str().to_owned(), version.standing))

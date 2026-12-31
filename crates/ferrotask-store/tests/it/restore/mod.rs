@@ -39,6 +39,7 @@ use crate::anchor::{Certificates, TestKey, append, sink};
 use crate::journal_sink::{POLICY, application, signer};
 use crate::support::{admitted, login_as, migrated, run};
 
+mod points;
 mod timers;
 
 const FIRST: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0b01);

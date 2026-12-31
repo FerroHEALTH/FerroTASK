@@ -207,6 +207,7 @@ async fn a_placement_says_when_an_entry_is_of_a_version_that_is_not_complete() {
                 uid: VersionUid::new(VERSION),
                 state: LifecycleCode::of(Some(code)),
                 preceding: None,
+                committed: None,
                 content: VersionContent::Composition(read),
             },
         );

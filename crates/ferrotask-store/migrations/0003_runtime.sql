@@ -471,6 +471,7 @@ CREATE TABLE commit_point (
   decision_reason text CHECK (decision_reason <> ''),
   decision_entry bytea CHECK (octet_length(decision_entry) = 32),
   released_at timestamptz,
+  caused_at timestamptz,
   claimed_by text CHECK (claimed_by <> ''),
   claimed_until timestamptz,
   CONSTRAINT commit_point_lease_whole CHECK ((claimed_by IS NULL) = (claimed_until IS NULL)),
@@ -487,7 +488,8 @@ CREATE TABLE commit_point (
     commit_state <> 'discarded' OR decided_by IS NOT NULL
   ),
   CONSTRAINT commit_point_one_owner CHECK ((execution_id IS NULL) <> (decision_uid IS NULL)),
-  CONSTRAINT commit_point_decision_names_its_act CHECK ((decision_uid IS NULL) = (act_sealed IS NULL))
+  CONSTRAINT commit_point_decision_names_its_act CHECK ((decision_uid IS NULL) = (act_sealed IS NULL)),
+  CONSTRAINT commit_point_caused_decision CHECK (caused_at IS NULL OR decision_uid IS NOT NULL)
 );
 CREATE INDEX commit_point_by_execution ON commit_point (execution_id);
 CREATE INDEX commit_point_by_artefact ON commit_point (artefact_hash)

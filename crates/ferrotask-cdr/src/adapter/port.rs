@@ -41,9 +41,22 @@ struct WireVersion {
     uid: Option<WireUid>,
     lifecycle_state: Option<WireState>,
     preceding_version_uid: Option<WireUid>,
+    commit_audit: Option<WireAudit>,
     data: Option<Box<RawValue>>,
     /// The version an `IMPORTED_VERSION` wraps.
     item: Option<Box<WireVersion>>,
+}
+
+/// A version's `commit_audit`, an `AUDIT_DETAILS`.
+#[derive(serde::Deserialize)]
+struct WireAudit {
+    time_committed: Option<WireTime>,
+}
+
+/// A `DV_DATE_TIME`.
+#[derive(serde::Deserialize)]
+struct WireTime {
+    value: String,
 }
 
 /// A version's `lifecycle_state`, a `DV_CODED_TEXT`.
@@ -71,9 +84,16 @@ impl WireVersion {
     /// Only a complete version is read as a composition: an incomplete one
     /// may lack mandatory attributes (RM Common IM, Version Lifecycle).
     fn stored(self) -> Option<StoredVersion> {
-        // NOTE: RM Common IM, IMPORTED_VERSION: its state, predecessor and data are those of the version it wraps.
+        // NOTE: a time that is no instant is not known, and a caller that needs it holds back.
+        let committed = self
+            .commit_audit
+            .and_then(|audit| audit.time_committed?.value.parse().ok());
+        // NOTE: RM Common IM, IMPORTED_VERSION: its state, predecessor and data are those of the version it wraps; its commit is its own.
         if let Some(item) = self.item {
-            return item.stored();
+            return item.stored().map(|version| StoredVersion {
+                committed,
+                ..version
+            });
         }
         let state = LifecycleCode::of(
             self.lifecycle_state
@@ -93,6 +113,7 @@ impl WireVersion {
             preceding: self
                 .preceding_version_uid
                 .map(|uid| VersionUid::new(uid.value)),
+            committed,
             content,
         })
     }

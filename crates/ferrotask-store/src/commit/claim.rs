@@ -8,10 +8,13 @@ macro_rules! restored_column {
     () => {
         "EXISTS (SELECT 1 FROM restore_epoch r WHERE r.record_kind = 'epoch' \
            AND (released_at IS NULL OR released_at <= r.restored_at) \
-           AND (commit_point.created_at <= r.restored_at OR EXISTS ( \
-             SELECT 1 FROM work_plan_execution e \
-             WHERE e.execution_id = commit_point.execution_id \
-               AND e.created_at <= r.restored_at)))"
+           AND (commit_point.created_at <= r.restored_at \
+             OR (commit_point.decision_uid IS NOT NULL \
+               AND COALESCE(commit_point.caused_at <= r.restored_at, true)) \
+             OR EXISTS ( \
+               SELECT 1 FROM work_plan_execution e \
+               WHERE e.execution_id = commit_point.execution_id \
+                 AND e.created_at <= r.restored_at)))"
     };
 }
 

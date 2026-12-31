@@ -178,10 +178,10 @@ where
             .await
             .map_err(|failed| RereadError::Requirement(VersionsError::Query(failed)))?;
         let latest = versions::named(&rows).map_err(RereadError::Requirement)?;
-        let held = versions::read(cdr, ehr, latest)
+        let found = versions::read(cdr, ehr, latest)
             .await
             .map_err(RereadError::Requirement)?;
-        let rows = versions::rows(requirement, &held).map_err(RereadError::Unread)?;
+        let rows = versions::rows(requirement, &found.held).map_err(RereadError::Unread)?;
         let at = match newest(requirement, &rows, zone) {
             Some(anchor) => stale_at(requirement, &anchor, zone).map_err(RereadError::StaleAt)?,
             None => None,

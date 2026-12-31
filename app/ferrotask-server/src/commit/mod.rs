@@ -194,6 +194,7 @@ impl Composed {
             owner: Owned::Decision {
                 uid: scored.decision,
                 act: scored.act.to_vec(),
+                caused_at: scored.caused_at,
             },
             artefact_hash: *scored.artefact_hash,
             key: scored.key.value(),
@@ -210,7 +211,15 @@ impl Composed {
         NewPoint {
             owner: match &self.owner {
                 Owned::Execution(execution) => commit::Owner::Execution(*execution),
-                Owned::Decision { uid, act } => commit::Owner::Decision { uid: *uid, act },
+                Owned::Decision {
+                    uid,
+                    act,
+                    caused_at,
+                } => commit::Owner::Decision {
+                    uid: *uid,
+                    act,
+                    caused_at: *caused_at,
+                },
             },
             artefact_hash: &self.artefact_hash,
             key: &self.key,
@@ -226,7 +235,11 @@ impl Composed {
 #[derive(Clone)]
 enum Owned {
     Execution(Uuid),
-    Decision { uid: Uuid, act: Vec<u8> },
+    Decision {
+        uid: Uuid,
+        act: Vec<u8>,
+        caused_at: Option<Timestamp>,
+    },
 }
 
 impl std::fmt::Debug for Owned {
@@ -247,6 +260,9 @@ pub struct Scored<'a> {
     pub decision: Uuid,
     /// The act as the point keeps it until the CDR holds its composition.
     pub act: &'a [u8],
+    /// When the newest version it rests on was committed, `None` when that
+    /// is not known.
+    pub caused_at: Option<Timestamp>,
     /// The module's content hash.
     pub artefact_hash: &'a [u8; 32],
     /// The commit key.

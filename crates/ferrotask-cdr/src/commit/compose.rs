@@ -484,7 +484,8 @@ fn stamp_items(
 }
 
 /// Returns the artefact reference `<id>::<sha256>` of a module.
-fn artefact_reference(id: &str, hash: &[u8; 32]) -> String {
+#[must_use]
+pub fn artefact_reference(id: &str, hash: &[u8; 32]) -> String {
     format!("{id}::{}", hex::encode(hash))
 }
 

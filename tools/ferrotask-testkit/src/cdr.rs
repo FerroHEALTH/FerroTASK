@@ -323,6 +323,7 @@ impl FixtureCdr {
                 uid: uid.clone(),
                 state: LifecycleCode::Complete,
                 preceding: None,
+                committed: None,
                 content: VersionContent::Composition(composition),
             })
         })
