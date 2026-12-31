@@ -2111,7 +2111,7 @@ the engine evaluates the selection on each row after the read (5.4).
 A Task Planning `QUERY_CALL` runs only the stored query its `query_name`
 and `query_version` name. The AQL a data requirement compiles to is
 registered as a stored query when its artefact is deployed, through `PUT /definition/query/{qualified_query_name}/{version}`, in the
-namespace `eu.ferrotask` under the hex SHA-256 of its AQL text, at version `1.0.0`, as every stored query FerroTASK registers: a changed text is a new name, so an upgraded server never runs the old text and is never refused for it. A plan that names a template registers the commit key's query (9.4) with them, which each commit runs first. A start registers the queries of the current deployments in a lane of its own; an evaluation whose query is not registered yet fails and says so. A
+namespace `eu.ferrotask` under the hex SHA-256 of its AQL text, at version `1.0.0`, as every stored query FerroTASK registers: a changed text is a new name, so an upgraded server never runs the old text and is never refused for it. A plan that names a template registers with them the query a performer's commit asks for its key with (9.4); the commit lane registers the engine's own. A start registers the queries of the current deployments in a lane of its own; an evaluation whose query is not registered yet fails and says so. A
 `409` is a
 registration only when the stored version reads back the same text, and a
 failed registration leaves no deployment. The retrieve runs only that
