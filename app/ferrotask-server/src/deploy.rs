@@ -500,6 +500,6 @@ mod tests {
 
     #[test]
     fn a_plan_without_a_template_registers_no_query_of_its_own() {
-        assert!(plan_queries(&[], &[]).is_empty());
+        assert_eq!(Vec::<super::StoredQuery>::new(), plan_queries(&[], &[]));
     }
 }

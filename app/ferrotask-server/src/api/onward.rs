@@ -35,10 +35,6 @@ use crate::audit::cdr::Recorder;
 use crate::smart::guard::Acting;
 use crate::smart::honours::Honours;
 
-/// The `type` of the identifier that names a person by their token's
-/// subject. No specification governs it: our own design.
-pub const SUBJECT_TYPE: &str = "sub";
-
 /// The admission of a guarded request's caller, with their CDR port.
 pub struct Onward {
     exchange: CdrOnward,
@@ -79,7 +75,12 @@ impl Onward {
     }
 }
 
-/// The person `subject` of `issuer` as an event's actor.
+/// The person `subject` of `issuer` as an event's actor and as the committer
+/// of what they commit.
+///
+/// The one identifier states no `type`, since the CDR names the type of a
+/// login itself and refuses a committer that states another (FerroEHR book,
+/// "Who is the committer"). No specification governs this: our own design.
 #[must_use]
 pub fn actor(issuer: Option<&str>, subject: &str) -> PartyProxy {
     PartyProxy::from(PartyIdentified::from(PartyIdentifiedData {
@@ -89,7 +90,7 @@ pub fn actor(issuer: Option<&str>, subject: &str) -> PartyProxy {
             issuer: issuer.map(str::to_owned),
             assigner: None,
             id: subject.to_owned(),
-            r#type: Some(SUBJECT_TYPE.to_owned()),
+            r#type: None,
         })),
     }))
 }
@@ -133,7 +134,7 @@ impl Admit for Onward {
 mod tests {
     use http::Request;
 
-    use super::{SUBJECT_TYPE, actor, bearer};
+    use super::{actor, bearer};
 
     fn parts(authorization: Option<&str>) -> http::request::Parts {
         let mut request = Request::builder().uri("/ferrotask/rest/openehr/v1/task_execution");
@@ -157,7 +158,7 @@ mod tests {
             serde_json::to_string(&actor(Some("https://issuer.example"), "nurse-1")).unwrap();
         assert!(actor.contains("\"PARTY_IDENTIFIED\""), "{actor}");
         assert!(actor.contains("nurse-1"), "{actor}");
-        assert!(actor.contains(SUBJECT_TYPE), "{actor}");
         assert!(!actor.contains("\"name\""), "{actor}");
+        assert!(!actor.contains("\"type\""), "{actor}");
     }
 }
