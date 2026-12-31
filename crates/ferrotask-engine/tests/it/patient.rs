@@ -191,12 +191,15 @@ async fn entries_of_a_task_with_no_ehr_are_refused_without_asking_the_cdr() {
 // NOTE: PROC 2.0.0 draft, REST binding, UPDATE_TASK_TRANSITION.composition: a `finish` is refused for an entry of a version whose state is not complete.
 #[tokio::test]
 async fn a_placement_says_when_an_entry_is_of_a_version_that_is_not_complete() {
-    use ferrotask_engine::cdr::{CdrPort as _, LifecycleCode, StoredVersion, VersionUid};
+    use ferrotask_engine::cdr::{
+        CdrPort as _, LifecycleCode, StoredVersion, VersionContent, VersionUid,
+    };
     let home = ehr(HELD_IN);
     for (code, unfinished) in [("532", false), ("553", true), ("801", true), ("800", true)] {
         let read = cdr()
             .composition(&EhrId::new(HELD_IN), &VersionUid::new(VERSION))
             .await
+            .unwrap()
             .unwrap();
         let cdr = cdr().with_version(
             EhrId::new(HELD_IN),
@@ -204,7 +207,7 @@ async fn a_placement_says_when_an_entry_is_of_a_version_that_is_not_complete() {
                 uid: VersionUid::new(VERSION),
                 state: LifecycleCode::of(Some(code)),
                 preceding: None,
-                composition: read,
+                content: VersionContent::Composition(read),
             },
         );
         let placement = patient::place(&cdr, Some(&home), vec![entry(VERSION)])

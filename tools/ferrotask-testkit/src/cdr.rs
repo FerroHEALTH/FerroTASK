@@ -24,7 +24,7 @@ use std::sync::{Mutex, PoisonError};
 use ferrotask_engine::cdr::{
     CdrPort, Column, Commit, CompositionVersion, ContributionUid, EhrId, LifecycleCode, Query,
     QueryRequest, Rows, StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionAt,
-    VersionUid,
+    VersionContent, VersionUid,
 };
 use openehr_rm::v1_2::composition::composition::Composition;
 use serde::Deserialize;
@@ -140,7 +140,7 @@ pub struct FixtureCdr {
     queries: BTreeMap<String, Rows>,
     registered: Mutex<BTreeMap<Query, String>>,
     compositions: BTreeMap<(EhrId, VersionUid), CompositionVersion>,
-    states: BTreeMap<(EhrId, VersionUid), (LifecycleCode, Option<VersionUid>)>,
+    versions: BTreeMap<(EhrId, VersionUid), StoredVersion>,
     templates: BTreeMap<TemplateId, Template>,
     hidden: BTreeSet<EhrId>,
     failing: bool,
@@ -306,40 +306,33 @@ impl FixtureCdr {
     /// version.
     #[must_use]
     pub fn with_version(mut self, ehr: EhrId, version: StoredVersion) -> Self {
-        let place = (ehr, version.uid);
-        if let Some(composition) = version.composition {
-            self.compositions.insert(place.clone(), composition);
+        let place = (ehr, version.uid.clone());
+        if let VersionContent::Composition(composition) = &version.content {
+            self.compositions.insert(place.clone(), composition.clone());
         }
-        self.states
-            .insert(place, (version.state, version.preceding));
+        self.versions.insert(place, version);
         self
     }
 
     /// Returns the version `uid` held in `ehr`.
     fn held(&self, ehr: &EhrId, uid: &VersionUid) -> Option<StoredVersion> {
         let place = (ehr.clone(), uid.clone());
-        let composition = self.compositions.get(&place).cloned();
-        match self.states.get(&place) {
-            Some((state, preceding)) => Some(StoredVersion {
-                uid: uid.clone(),
-                state: *state,
-                preceding: preceding.clone(),
-                composition,
-            }),
-            None => composition.map(|composition| StoredVersion {
+        self.versions.get(&place).cloned().or_else(|| {
+            let composition = self.compositions.get(&place)?.clone();
+            Some(StoredVersion {
                 uid: uid.clone(),
                 state: LifecycleCode::Complete,
                 preceding: None,
-                composition: Some(composition),
-            }),
-        }
+                content: VersionContent::Composition(composition),
+            })
+        })
     }
 
     /// Returns the latest version held in `ehr` of the composition `of` is a
     /// version of: the one no other follows.
     fn latest(&self, ehr: &EhrId, of: &VersionUid) -> Option<StoredVersion> {
         let mut held: Vec<StoredVersion> = self
-            .states
+            .versions
             .keys()
             .chain(self.compositions.keys())
             .filter(|(place, uid)| place == ehr && uid.object() == of.object())

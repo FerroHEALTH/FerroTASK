@@ -29,7 +29,7 @@ use ferrotask_cdr::error::{CdrError, Operation};
 use ferrotask_cdr::existence::ExistenceAnswer;
 use ferrotask_engine::cdr::{
     CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, QueryRequest, Rows, StoredQuery,
-    StoredVersion, Subject, Template, TemplateId, VersionAt, VersionUid,
+    StoredVersion, Subject, Template, TemplateId, VersionAt, VersionContent, VersionUid,
 };
 use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead};
 use openehr_rm::v1_2::composition::composition::Composition;
@@ -456,7 +456,18 @@ where
         let place = self.reserve(Operation::ReadVersion).await?;
         let ended = self.port.version(ehr, at).await;
         let found = ended.as_ref().ok().and_then(Option::as_ref);
-        let read = found.and_then(|found| Some((found.composition.as_ref()?, &found.uid)));
+        let read = found.and_then(|found| {
+            let held = match &found.content {
+                VersionContent::Composition(read) => root(read.composition(), None),
+                VersionContent::Partial(raw) => written(raw),
+                VersionContent::Nothing => return None,
+            };
+            Some(RootObject {
+                version_uid: Some(found.uid.as_str().to_owned()),
+                ..held
+            })
+        });
+        let delivered = ended.as_ref().ok().map(|_| usize::from(read.is_some()));
         let (name, asked) = match at {
             VersionAt::Uid(version) => {
                 ("versioned_composition_version_get_by_id", version.as_str())
@@ -467,13 +478,9 @@ where
             ),
         };
         let evidence = match read {
-            Some((composition, uid)) => Evidence::reached(
-                Basis::Returned,
-                vec![root(composition.composition(), Some(uid.as_str()))],
-            ),
+            Some(held) => Evidence::reached(Basis::Returned, vec![held]),
             None => Evidence::unreadable(Unreadable::NoObject),
         };
-        let delivered = ended.as_ref().ok().map(|_| usize::from(read.is_some()));
         let call = Call {
             operation: Operation::ReadVersion,
             action: Action::Read,

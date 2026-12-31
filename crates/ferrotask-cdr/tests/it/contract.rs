@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use ferrotask_cdr::error::Refusal;
 use ferrotask_engine::cdr::{
     CdrPort, Column, Commit, EhrId, Parameter, Query, QueryRequest, StoredQuery, Subject, Template,
-    TemplateId, VersionAt, VersionUid,
+    TemplateId, VersionAt, VersionContent, VersionUid,
 };
 use http::StatusCode;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -568,7 +568,11 @@ async fn a_version_is_read_with_its_state_and_its_predecessor() {
         assert_eq!(VERSION, read.uid.as_str());
         assert_eq!(state, read.state);
         assert_eq!(Some(VersionUid::new(below.clone())), read.preceding);
-        assert_eq!(held, read.composition.is_some());
+        assert_eq!(
+            held,
+            !matches!(read.content, VersionContent::Nothing),
+            "{state:?}"
+        );
     }
 }
 
