@@ -18,7 +18,7 @@
 use openehr_query::ast::Primitive;
 use openehr_query::ast::{
     ClassExprOperand, ColumnExpr, CompareOperand, ContainsConstraint, ContainsExpr, IdentifiedExpr,
-    OrderByExpr, SelectClause, SelectExpr, SelectQuery, Terminal, VersionPredicate, WhereExpr,
+    OrderByExpr, SelectClause, SelectExpr, SelectQuery, Terminal, WhereExpr,
 };
 use openehr_query::lexer::CompOp;
 use uuid::Uuid;
@@ -26,6 +26,7 @@ use uuid::Uuid;
 use ferrotask_engine::cdr::{
     CdrPort, PagedError, Parameter, QueryRequest, Rows, StoredQuery, VersionUid,
 };
+use ferrotask_engine::retrieve::versions::every_version;
 
 use crate::commit::key::{CommitKey, NAMESPACE, SCHEME};
 use crate::commit::point::path;
@@ -192,16 +193,7 @@ fn select() -> SelectQuery {
     let entry = class("ENTRY", "n", None);
     let composition = class("COMPOSITION", "c", Some(entry));
     // NOTE: RM Release-1.1.0, Common IM, 6.3.2: a deleted version has no data, so a commit deleted since is found in an earlier version alone.
-    let version = ContainsExpr::Contained {
-        operand: ClassExprOperand::Version {
-            variable: Some("v".to_owned()),
-            predicate: Some(VersionPredicate::All),
-        },
-        contains: Some(Box::new(ContainsConstraint {
-            negated: false,
-            expr: composition,
-        })),
-    };
+    let version = every_version("v", composition);
     let ehr = class("EHR", "h", Some(version));
     let equals = |root: &str, names: &[&str], value: &str| {
         WhereExpr::identified(IdentifiedExpr::Compare {

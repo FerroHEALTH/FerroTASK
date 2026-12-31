@@ -2303,27 +2303,7 @@ commits are stored as commit points (below). The mechanism is
   target is a `DV_EHR_URI`, which cannot name an artefact outside the EHR,
   and `ENTRY.other_participations` because a participation names a party,
   never an artefact. FerroTASK's own design.
-- **An unattended score.** A present value of a `score` output that
-  passes the run-time checks of section 10.3 is written into the node its
-  `target_template_id` and `target_path` name (CDS 3.0.0 draft master09,
-  `OUTPUT_DEFINITION`) through the approved OPT
-  of that template, with the deployment's language and territory (the
-  `locale` setting) and the service identity as composer, and the
-  composition's category when the template admits one code. The commit
-  point belongs to the decision record, its key
-  `<cause>::<output>::score::1`, and it re-checks the composition's
-  entries by action class and RM class before it is written
-  (`automation::commit`, `Mode::Score`, under the proof only
-  `automation::run` makes). The point carries the act's
-  `UNATTENDED_ACT_RECORD` (master10); in the transaction that records the
-  committed version, the commit lane completes it with that version and
-  appends it to the decision record's chain (master03). Before each write
-  the lane runs the run-time checks of section 10.3 again in the
-  transaction that claims the point, on the program the artefact was last approved with: a point
-  whose authorisation has ended since its intent writes nothing and is held
-  with the refusal class `unauthorised`, for an operator to release, which
-  checks again, or discard, and its act record joins no chain. Its row is erased
-  with the subject's key. FerroTASK's own design under owner decision 9.
+- **An unattended score.** A present value of a `score` output that passes the run-time checks of section 10.3 is written into the node its `target_template_id` and `target_path` name (CDS 3.0.0 draft master09, `OUTPUT_DEFINITION`) through the approved OPT of that template, with the deployment's language and territory (the `locale` setting) and the service identity as composer, and the composition's category when the template admits one code. The commit point belongs to the decision record, its key `<cause>::<output>::score::1`, and it re-checks the composition's entries by action class and RM class before it is written (`automation::commit`, `Mode::Score`, under the proof only `automation::run` makes). The point carries the act's `UNATTENDED_ACT_RECORD` (master10); in the transaction that records the committed version, the commit lane completes it with that version and appends it to the decision record's chain (master03). Before each write the lane runs the run-time checks of section 10.3 again in the transaction that claims the point, on the program the artefact was last approved with: a point whose authorisation has ended since its intent writes nothing and is held with the refusal class `unauthorised`, for an operator to release, which checks again, or discard, and its act record joins no chain. Its row is erased with the subject's key. FerroTASK's own design under owner decision 9.
   **The key comes from the cause, so the same data gives the same score once.** `<cause>` is a UUID of version 8 (RFC 9562, 5.8) with the first bits of an HMAC-SHA-256 over the module's content hash, the output, the uids of the versions the evaluation read, in a fixed order, with those of the deleted and inactive versions that ended a search, and the written value. A draft passed over is no part of it, and neither is a score of the module itself: a module that reads the entries it writes would otherwise find a new cause in each. A score whose key a commit point holds, in any state, is not made again, so a change read twice, a new task or a second replica gives no second one. A score a person deleted does not come back until its data, its value or the module changes; an entry that leaves a requirement's time window is a change of its data. Who deleted one by mistake restores it in the CDR. The HMAC is keyed from the subject's own data key, since a plain digest of a score's few values could be guessed by whoever reads the key in the CDR. That key is in the backup and a new key-encryption key wraps the same one, so the cause keeps its key; once an erasure has destroyed it, nothing is evaluated and nothing is written.
 - **Idempotence:** ITS-REST 1.1.0 defines no idempotency key. Every commit
   puts a deterministic key (work plan execution, task path, commit point

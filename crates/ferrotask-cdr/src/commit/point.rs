@@ -18,8 +18,7 @@ use std::collections::btree_map::Entry;
 use openehr_query::ast::{
     ClassExprOperand, ColumnExpr, CompareOperand, ContainsConstraint, ContainsExpr, IdentifiedExpr,
     IdentifiedPath, ObjectPath, PathPart, PathPredicate, PathPredicateOperand, Primitive,
-    SelectClause, SelectExpr, SelectQuery, StandardPredicate, Terminal, VersionPredicate,
-    WhereExpr,
+    SelectClause, SelectExpr, SelectQuery, StandardPredicate, Terminal, WhereExpr,
 };
 use openehr_query::lexer::CompOp;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -28,6 +27,7 @@ use serde_json::value::RawValue;
 use ferrotask_engine::cdr::{
     CdrPort, Commit, ContributionUid, EhrId, Parameter, QueryRequest, Rows, StoredQuery, VersionUid,
 };
+use ferrotask_engine::retrieve::versions::every_version;
 
 use crate::commit::key::{CommitKey, NAMESPACE};
 use crate::error::CdrError;
@@ -296,16 +296,7 @@ fn key_select(reads: Reads) -> SelectQuery {
     let composition = class("COMPOSITION", "c", None, Some(entry));
     let below = match reads {
         Reads::Latest => composition,
-        Reads::Every => ContainsExpr::Contained {
-            operand: ClassExprOperand::Version {
-                variable: Some("v".to_owned()),
-                predicate: Some(VersionPredicate::All),
-            },
-            contains: Some(Box::new(ContainsConstraint {
-                negated: false,
-                expr: composition,
-            })),
-        },
+        Reads::Every => every_version("v", composition),
     };
     let ehr = class(
         "EHR",

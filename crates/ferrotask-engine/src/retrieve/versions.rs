@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
+use openehr_query::ast::{ClassExprOperand, ContainsConstraint, ContainsExpr, VersionPredicate};
 #[expect(
     clippy::disallowed_types,
     reason = "an entry is read from its canonical ITS-JSON, the seam to openehr-rm"
@@ -29,6 +30,22 @@ use crate::cdr::{
     CdrPort, Column, EhrId, LifecycleCode, PagedError, Rows, VersionAt, VersionContent, VersionUid,
 };
 use crate::retrieve::compile::{CompiledRequirement, ENTRY_CLASSES};
+
+/// Returns the containment of `contained` in every version, bound to
+/// `variable`: `VERSION <variable>[ALL_VERSIONS] CONTAINS <contained>`.
+#[must_use]
+pub fn every_version(variable: &str, contained: ContainsExpr) -> ContainsExpr {
+    ContainsExpr::Contained {
+        operand: ClassExprOperand::Version {
+            variable: Some(variable.to_owned()),
+            predicate: Some(VersionPredicate::All),
+        },
+        contains: Some(Box::new(ContainsConstraint {
+            negated: false,
+            expr: contained,
+        })),
+    }
+}
 
 /// What a version read is to the retrieve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

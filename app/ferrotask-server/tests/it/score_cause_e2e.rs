@@ -18,6 +18,7 @@ use std::sync::Arc;
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{EhrId, VersionUid};
+use ferrotask_operator_api::settings::Group;
 use ferrotask_server::commit::Ended;
 use ferrotask_server::halt::HaltService;
 use ferrotask_server::recovery::{find_done, find_lost, rearm_timers};
@@ -32,6 +33,7 @@ use serde_json::Value;
 use crate::access::memory;
 use crate::deploy_e2e::run_sql;
 use crate::executing::{executing, kek, lookup};
+use crate::hooks_e2e::set;
 use crate::hooks_module::{SCORE_OUTPUT, a2b};
 use crate::reevaluate_e2e::{committer, deployed, reevaluator};
 use crate::reference_cdr_e2e::{adapter, seeded};
@@ -39,11 +41,11 @@ use crate::restore_drill_e2e::{POLICY, anchored, signer};
 use crate::restored::{copy, maintenance, restore};
 use crate::settings_e2e::{Stores, admin, admitted, runs_against};
 
-const FIRST: &str = "2026-12-11T10:00:00+00:00[UTC]";
-const LATER: &str = "2026-12-13T10:00:00+00:00[UTC]";
+const NOW: &str = "2026-12-11T10:00:00+00:00[UTC]";
 
-/// The A2b module whose score is another text from 12 December 2026 on.
-fn dated(module: &mut Value) {
+/// The A2b module whose score is the evaluation's time zone, which a
+/// setting changes and no data does.
+fn zoned(module: &mut Value) {
     a2b(module);
     let score = module["outputs"]
         .as_array_mut()
@@ -51,7 +53,7 @@ fn dated(module: &mut Value) {
         .iter_mut()
         .find(|output| output["name"] == SCORE_OUTPUT)
         .unwrap();
-    score["expression"] = r#"today() < 2026-12-12 ? "notes held" : "notes old""#.into();
+    score["expression"] = "time_zone()".into();
 }
 
 /// A deployed module over one EHR of two notes, and its commit lane.
@@ -229,7 +231,7 @@ async fn a_change_read_twice_writes_one_score() {
         return;
     };
     bed.change_read().await;
-    assert_eq!(1, bed.intended(FIRST).await);
+    assert_eq!(1, bed.intended(NOW).await);
     assert_eq!(vec![true], bed.written().await);
     bed.change_read().await;
     assert_eq!(0, bed.intended(NOW).await, "the same data, the same value");
@@ -243,9 +245,9 @@ async fn a_new_task_over_the_same_data_writes_no_second_score() {
         return;
     };
     bed.change_read().await;
-    assert_eq!(1, bed.intended(FIRST).await);
+    assert_eq!(1, bed.intended(NOW).await);
     Box::pin(executing(&bed.stores, bed.ehr.as_str(), &bed.key)).await;
-    assert_eq!(0, bed.intended(FIRST).await);
+    assert_eq!(0, bed.intended(NOW).await);
 }
 
 #[tokio::test]
@@ -257,12 +259,12 @@ async fn two_replicas_that_evaluate_at_once_write_one_score() {
     bed.change_read().await;
     bed.task_made().await;
     let (one, two) = (bed.replica().await, bed.replica().await);
-    let now = FIRST.parse().unwrap();
+    let now = NOW.parse().unwrap();
     let (first, second) = tokio::join!(one.drain(&now), two.drain(&now));
     let left = first.unwrap().left + second.unwrap().left;
     assert!(left <= 1, "one replica's score is refused at most");
     // The mark of a replica that lost is evaluated again, and finds the score made.
-    assert_eq!(0, bed.intended(FIRST).await);
+    assert_eq!(0, bed.intended(NOW).await);
     assert_eq!(vec![true], bed.written().await);
     assert_eq!(3, bed.notes_held().await, "two notes and one score");
 }
@@ -270,12 +272,18 @@ async fn two_replicas_that_evaluate_at_once_write_one_score() {
 #[tokio::test]
 async fn another_value_of_the_same_data_is_another_score() {
     let case = "another_value_of_the_same_data_is_another_score";
-    let Some(bed) = Bed::new(case, dated).await else {
+    let Some(bed) = Bed::new(case, zoned).await else {
         return;
     };
     bed.change_read().await;
-    assert_eq!(1, bed.intended(FIRST).await);
+    assert_eq!(1, bed.intended(NOW).await);
     assert_eq!(vec![true], bed.written().await);
+    set(
+        &bed.stores,
+        Group::Locale,
+        r#"{"default_language":"en","time_zone":"Europe/Lisbon","territory":"NL"}"#,
+    )
+    .await;
     bed.change_read().await;
     assert_eq!(1, bed.intended(NOW).await);
     assert_eq!(vec![true], bed.written().await);
@@ -289,14 +297,14 @@ async fn a_score_a_person_deleted_comes_back_only_when_its_data_changes() {
         return;
     };
     bed.change_read().await;
-    assert_eq!(1, bed.intended(FIRST).await);
+    assert_eq!(1, bed.intended(NOW).await);
     assert_eq!(vec![true], bed.written().await);
     bed.delete(&bed.scores().await[0]).await;
     bed.change_read().await;
-    assert_eq!(0, bed.intended(FIRST).await, "its deletion is no new data");
+    assert_eq!(0, bed.intended(NOW).await, "its deletion is no new data");
     bed.delete(&bed.notes[0]).await;
     bed.change_read().await;
-    assert_eq!(1, bed.intended(FIRST).await, "a note deleted is new data");
+    assert_eq!(1, bed.intended(NOW).await, "a note deleted is new data");
 }
 
 #[tokio::test]
@@ -307,13 +315,13 @@ async fn a_score_deleted_in_the_lost_window_stays_deleted_after_a_restore() {
     };
     bed.backed_up().await;
     bed.change_read().await;
-    assert_eq!(1, bed.intended(FIRST).await);
+    assert_eq!(1, bed.intended(NOW).await);
     assert_eq!(vec![true], bed.written().await);
     bed.delete(&bed.scores().await[0]).await;
     assert_eq!(2, bed.notes_held().await);
     Box::pin(bed.restored()).await;
     bed.change_read().await;
-    assert_eq!(1, bed.intended(FIRST).await, "the store lost the point");
+    assert_eq!(1, bed.intended(NOW).await, "the store lost the point");
     assert_eq!(
         vec![true],
         bed.written().await,
@@ -330,11 +338,11 @@ async fn a_score_of_the_lost_window_is_not_written_a_second_time() {
     };
     bed.backed_up().await;
     bed.change_read().await;
-    assert_eq!(1, bed.intended(FIRST).await);
+    assert_eq!(1, bed.intended(NOW).await);
     assert_eq!(vec![true], bed.written().await);
     Box::pin(bed.restored()).await;
     bed.change_read().await;
-    assert_eq!(1, bed.intended(FIRST).await, "the store lost the point");
+    assert_eq!(1, bed.intended(NOW).await, "the store lost the point");
     assert_eq!(vec![true], bed.written().await);
     assert_eq!(3, bed.notes_held().await, "two notes and one score");
 }
@@ -348,7 +356,7 @@ async fn a_score_of_data_older_than_the_restore_waits_for_an_operator() {
     bed.backed_up().await;
     Box::pin(bed.restored()).await;
     bed.change_read().await;
-    assert_eq!(1, bed.intended(FIRST).await);
+    assert_eq!(1, bed.intended(NOW).await);
     assert_eq!(vec![false], bed.written().await, "it is held");
     let class: Option<String> = sqlx::query_scalar("SELECT refusal_class FROM commit_point")
         .fetch_one(bed.stores.application.pool())
@@ -372,6 +380,6 @@ async fn a_score_of_data_newer_than_the_restore_is_written() {
         .await
         .unwrap();
     bed.change_read().await;
-    assert_eq!(1, bed.intended(FIRST).await);
+    assert_eq!(1, bed.intended(NOW).await);
     assert_eq!(vec![true], bed.written().await);
 }
