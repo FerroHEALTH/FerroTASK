@@ -16,7 +16,7 @@ use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_cdr::commit::point::{self, Outcome};
 use ferrotask_engine::cdr::CdrPort as _;
 use ferrotask_server::api::onward::actor;
-use ferrotask_testkit::containers::{Cdr, CdrOptions, cdr_with};
+use ferrotask_testkit::containers::{Cdr, CdrOptions, LOGIN_ISSUER, cdr_with};
 use ferrotask_testkit::issuer::{AUDIENCE, ISSUER, TestIssuer};
 use ferrotask_testkit::seed::{Plan, Seeder};
 use serde_json::{Value, json};
@@ -33,9 +33,7 @@ const SERVER: &str = "ferrotask";
 /// The invented person, by the subject of their token.
 const PERSON: &str = "example-nurse";
 
-/// The issuer their login identifier carries at the CDR, and the terminology
-/// of the one role they hold.
-const LOGINS: &str = "urn:ferrotask:e2e:login";
+/// The terminology of the one role they hold.
 const ROLES: &str = "urn:ferrotask:e2e:role";
 
 /// Provisions [`PERSON`] at `cdr` as a professional `PERSON` bound to their
@@ -72,8 +70,15 @@ async fn a_person_the_cdr_knows_commits_under_the_issuer_and_subject_of_their_to
     if !admitted(CASE) {
         return;
     }
-    let mut cdr = cdr_with(CdrOptions::default()).await.unwrap();
-    let granted = cdr.grant_provisioning(ISSUER, SETUP, LOGINS, ROLES).await;
+    let mut cdr = cdr_with(CdrOptions {
+        people: true,
+        ..CdrOptions::default()
+    })
+    .await
+    .unwrap();
+    let granted = cdr
+        .grant_provisioning(ISSUER, SETUP, LOGIN_ISSUER, ROLES)
+        .await;
     if offered(CASE, granted).is_none() {
         return;
     }
@@ -95,10 +100,7 @@ async fn a_person_the_cdr_knows_commits_under_the_issuer_and_subject_of_their_to
     })
     .await;
     let issuer = TestIssuer::new().unwrap();
-    let binding = format!(
-        "[auth.issuer.e2e.party]\nidentifier_issuer = \"{LOGINS}\"\nidentifier_type = \"login\"\n\n[auth.scim]\n"
-    );
-    cdr.restart_authenticated(&issuer, &binding, None)
+    cdr.restart_authenticated(&issuer, "[auth.scim]\n", None)
         .await
         .unwrap();
     provisioned(&cdr, &issuer).await;

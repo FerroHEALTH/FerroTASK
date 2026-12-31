@@ -50,7 +50,14 @@ async fn a_deletion_reaches_the_feed_and_the_existence_check_tells_each_status()
     if !admitted(CASE) {
         return;
     }
-    let Some(cdr) = offered(CASE, cdr_with(CdrOptions { admin: true }).await) else {
+    let Some(cdr) = offered(
+        CASE,
+        cdr_with(CdrOptions {
+            admin: true,
+            ..CdrOptions::default()
+        })
+        .await,
+    ) else {
         return;
     };
     if offered(CASE, cdr.grant_change_feed(READER).await).is_none() {

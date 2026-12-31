@@ -118,7 +118,14 @@ async fn under_a_restricted_default_the_service_identity_reads_the_feed_and_a_to
     if !admitted(CASE) {
         return;
     }
-    let Some(mut cdr) = offered(CASE, cdr_with(CdrOptions { admin: true }).await) else {
+    let Some(mut cdr) = offered(
+        CASE,
+        cdr_with(CdrOptions {
+            admin: true,
+            ..CdrOptions::default()
+        })
+        .await,
+    ) else {
         return;
     };
     if offered(
@@ -336,7 +343,14 @@ async fn the_strong_client_reads_under_the_minimum_restricted_data_stays_absent_
     if !admitted(CASE) {
         return;
     }
-    let Some(mut cdr) = offered(CASE, cdr_with(CdrOptions { admin: true }).await) else {
+    let Some(mut cdr) = offered(
+        CASE,
+        cdr_with(CdrOptions {
+            admin: true,
+            ..CdrOptions::default()
+        })
+        .await,
+    ) else {
         return;
     };
     for client in [SERVICE, UNLISTED] {
