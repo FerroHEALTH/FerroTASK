@@ -454,9 +454,11 @@ async fn lock(tx: &mut PgConnection) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-/// Reads `sink` whole for the safe mode in effect and leaves in the store at
-/// `pool` what it read, for [`lift_safe_mode`]; a sink that was read to its
-/// last record already is not read again, unless the lift was refused then.
+/// Reads `sink` whole for the safe mode in effect and leaves in the store
+/// what it read, for [`lift_safe_mode`].
+///
+/// A sink that was read to its last record already is not read again, unless
+/// that reading refused the lift.
 ///
 /// # Errors
 ///

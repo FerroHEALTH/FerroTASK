@@ -438,7 +438,7 @@ async fn the_lift_reads_the_last_record_of_the_sink_alone() {
             .unwrap();
     }
     let read = highest_after_publish(&case.application, &case.sink).await;
-    ferrotask_store::journal::segment::anchor(
+    anchor(
         case.signer.pool(),
         &case.sink,
         signer(),

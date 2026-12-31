@@ -289,8 +289,7 @@ async fn passes_a_lost_sink(mut case: Case, refusal: Refusal) {
         named,
         "the acceptance names what is missing and where the journal begins again"
     );
-    ferrotask_store::journal::segment::verify_chain(&records.records, &keyring())
-        .expect("the new journal verifies by itself");
+    verify_chain(&records.records, &keyring()).expect("the new journal verifies by itself");
     case.anchored().await;
     case.lift()
         .await

@@ -595,15 +595,14 @@ async fn begin(pool: &PgPool, sink: &Sink, policy: SegmentPolicy) -> Result<usiz
         return Ok(0);
     };
     let now = SignedTime::try_from(clock::now(&mut *tx).await?)?;
-    let from = match held {
-        Some(held) => held.seq.saturating_add(1),
-        None => {
-            let from = opens_at(&entries, policy, now)?.ok_or(GapError::Incomplete)?;
-            if from == 1 {
-                open(sink, &entries, policy, now).await?;
-            }
-            from
+    let from = if let Some(held) = held {
+        held.seq.saturating_add(1)
+    } else {
+        let from = opens_at(&entries, policy, now)?.ok_or(GapError::Incomplete)?;
+        if from == 1 {
+            open(sink, &entries, policy, now).await?;
         }
+        from
     };
     let mut begun = 0_usize;
     for entry in entries
