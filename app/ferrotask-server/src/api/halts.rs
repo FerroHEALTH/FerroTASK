@@ -251,7 +251,9 @@ pub async fn halt(
 ///
 /// Its reason is the `openehr-audit-details` description, and the held
 /// commit points stay held until decided. `DELETE /halt/safe_mode` lifts
-/// safe mode once its journal replay is complete.
+/// safe mode once the restore epoch is written, the journal replay is complete,
+/// and the whole journal sink was read and every erasure in it is in force; a
+/// refusal says what to run.
 ///
 /// # Errors
 ///

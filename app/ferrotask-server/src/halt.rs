@@ -8,8 +8,8 @@
 //! The customer's clinical approver or administrator sets and releases a
 //! switch, each step one transaction with its signed journal entry, and it
 //! takes effect at once on every replica, since every evaluation reads the
-//! switches in its own transaction. The same roles lift safe mode once its
-//! journal replay is complete. Each step writes its access record through
+//! switches in its own transaction. The same roles lift safe mode under
+//! the rule of `ferrotask_store::journal::lift`. Each step writes its access record through
 //! the access record lane, naming who took it and why beside its signed
 //! journal entry; the record's place is reserved before the step, so a step
 //! whose record has no place is refused with nothing stored. No

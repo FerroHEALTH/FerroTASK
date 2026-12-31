@@ -63,9 +63,11 @@ FerroTASK's own design.
    halt is on, A2b is suspended, no timer fires and the API still answers.
    The server replays the journal entries of the lost window from the sink,
    each verified against its role's certificate in `[keys]
-   journal_certificates_file`; an entry under another key, with a broken
+   journal_certificates_file`; an entry under another role's key, with a broken
    chain or for an OPT the CDR now serves with another hash is refused and
-   the restore report lists it.
+   the restore report lists it. The replay stops at an entry under a key with no
+   certificate in that file, and goes on once you name the certificate and
+   restart the server.
    It scans the change feed for `erase` events and journals them once the
    replay is complete. It checks each engine commit point against the CDR
    by its key and holds a point it does not find. It reads the executions
@@ -96,8 +98,9 @@ FerroTASK's own design.
    erasure replay, the held commit points, the timers recomputed, the lost
    executions and any entry a fork record superseded. It names no EHR id and no clinical value.
 7. **Lift safe mode.** A clinical approver or an administrator sends
-   `DELETE /ferrotask/rest/openehr/v1/halt/safe_mode`. The server reads the
-   whole sink at that moment. When something is still missing it answers `409`,
+   `DELETE /ferrotask/rest/openehr/v1/halt/safe_mode`. In safe mode the
+   server reads the whole sink by itself, and the restore report says to which
+   entry. The lift compares that with the sink's last entry. When something is still missing it answers `409`,
    changes nothing and says what; see
    [When the lift is refused](#when-the-lift-is-refused). A halt the replay
    re-applied stays on until it is released on its own. After the lift the
@@ -117,12 +120,14 @@ the lift again.
 |---|---|
 | `the journal replay of safe mode is not complete` | Wait for the server's replay; `ferrotask restore-report` says how far it is. |
 | `the restore epoch is not written yet`, or `the store lacks a chain head of the newest published checkpoint` | As the signer role: `ferrotask restore-anchor`. |
-| `the journal sink holds other entries than this store from entry N on` | Two servers wrote the journal. Compare the store's rows and the sink's entries from N, then, as the signer role: `ferrotask journal resolve-fork`. Wait for the replay and run `ferrotask erasure replay`. |
+| `no server has read the journal sink to its last entry yet` | Run `ferrotask restore-report` until it says that the sink is read to its end. A large sink takes longer. |
+| `the journal sink holds other entries than this store from entry N on` | Two servers wrote the journal, or the store was restored while the sink could not be read. In the second case nothing needs comparing. In the first, compare the rows of `journal_outbox` from sequence N with the sink's records of the same `seq`; no command shows them side by side. Then, as the signer role: `ferrotask journal resolve-fork`. Wait for the replay and run `ferrotask erasure replay`. |
 | `N erased patients can be read in this store` | As the privacy role: `ferrotask erasure replay`. If it answers `the erasure replay of this safe mode is complete`: `ferrotask erasure run --pending`. |
-| `the journal in the sink does not verify` | `wrong_role_key` after a change of a journal key: put the former key's certificate back in `[keys] journal_certificates_file`, restart the server and run `ferrotask erasure replay`. Otherwise see [A lost journal](#a-lost-journal). |
+| `the journal in the sink does not verify` | `UnknownKey` after a change of a journal key: put the former key's certificate back in `[keys] journal_certificates_file` and restart the server. It then goes on with the replay from that entry; run `ferrotask erasure replay` after it. Otherwise see [A lost journal](#a-lost-journal). |
+| `entry N of the journal sink was refused by a replay and is not in force` | An earlier restore refused it, and it verifies now. Accept it by name as in [A lost journal](#a-lost-journal), and make its change again: the command prints its type. |
 | `the journal sink lacks entry N` | Put the whole sink back. If you cannot, see [A lost journal](#a-lost-journal). |
 
-A `503` says that the sink cannot be read: bring it back first.
+A `503` says that the sink's last entry cannot be read: bring the sink back first.
 
 ## A lost journal
 
@@ -138,9 +143,12 @@ whole copy back and the lift goes on as usual. Only when there is none:
    ```
 
    It changes nothing. It prints from which time nothing says what was erased,
-   and each entry that does not verify with the type it claims to be. When it
+   each entry that does not verify with the type it claims to be, and each entry
+   an earlier replay refused that is now in neither the sink nor the store. When it
    answers `the journal in the sink is broken`, an entry is missing inside the
-   sink: point `[journal.sink]` at an empty one and run it again.
+   sink: point `[journal.sink]` at an empty one and run it again. Do the same when
+   it answers `neither the sink nor this store holds entry N`, and keep the older
+   copy.
 2. Give that to the person who decides, the privacy officer as a rule. That
    person accepts this: a patient erased between that time and now can be read
    again, and stays readable until you find the request in your own register
@@ -157,6 +165,12 @@ whole copy back and the lift goes on as usual. Only when there is none:
 
 Never put the old sink back after that: the journal has gone on without it, and
 FerroTASK does not read what only the old one holds.
+
+FerroTASK cannot see that a sink is an older copy when it still holds every
+entry the restored store published. The lift then goes through, and the erasures
+made after the copy are not known. Object lock in compliance mode prevents this.
+If you ever put a copy of the sink in place, run every request since that copy
+again from your own register.
 
 An acceptance counts for one safe mode. After a later restore the lift asks
 again for an entry that still does not verify.
