@@ -7,7 +7,7 @@
     "approval_state": "draft",
     "lifecycle_state": "release_candidate",
     "uploaded_at": "2026-12-18T09:40:00Z",
-    "not_started": [{ "path": "/plans/0/body/members/1", "class": "DECISION_TASK" }],
+    "not_started": [{ "path": "/plans/0/body/members/5", "class": "DECISION_TASK" }],
     "definition": {
         "_type": "WORK_PLAN",
         "name": {
@@ -59,13 +59,6 @@
                             }
                         },
                         {
-                            "_type": "DECISION_TASK",
-                            "name": {
-                                "_type": "DV_TEXT",
-                                "value": "Score qSOFA"
-                            }
-                        },
-                        {
                             "_type": "CHOICE_GROUP",
                             "name": {
                                 "_type": "DV_TEXT",
@@ -91,6 +84,13 @@
                             "name": {
                                 "_type": "DV_TEXT",
                                 "value": "Send referral"
+                            }
+                        },
+                        {
+                            "_type": "DECISION_TASK",
+                            "name": {
+                                "_type": "DV_TEXT",
+                                "value": "Score qSOFA"
                             }
                         }
                     ]
