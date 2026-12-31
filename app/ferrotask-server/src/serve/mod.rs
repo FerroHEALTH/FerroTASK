@@ -530,6 +530,14 @@ async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, w
     true
 }
 
+/// Waits for `SIGTERM` or `SIGINT`, then withdraws readiness and tells every
+/// lane to stop.
+async fn stop_at_signal(lifecycle: Lifecycle, stop: tokio::sync::watch::Sender<bool>) {
+    shutdown_signal().await;
+    lifecycle.drain();
+    let _sent = stop.send(true);
+}
+
 /// Serves `settings` until `SIGTERM` or `SIGINT`, then withdraws readiness
 /// and finishes the requests in flight within `server.shutdown_timeout`.
 ///
@@ -642,13 +650,8 @@ pub async fn serve(
     let listener = bind(&server).await?;
     let ci = ci_run();
     let report = crate::usage_report::start(&usage_report, reported, started, ci).await;
-    let draining = lifecycle.clone();
     let shutdown_timeout = server.shutdown_timeout.get();
-    let signal = async move {
-        shutdown_signal().await;
-        draining.drain();
-        let _sent = stop.send(true);
-    };
+    let signal = stop_at_signal(lifecycle.clone(), stop);
     let served = run(listener, app, &server, lifecycle, signal)
         .await
         .map(|_drained| ())

@@ -490,7 +490,7 @@ async fn the_lift_reads_the_last_record_of_the_sink_alone() {
         panic!("the sink has two segments: {segments:?}")
     };
     std::fs::remove_file(older).unwrap();
-    std::fs::create_dir(older).unwrap();
+    std::fs::create_dir_all(older).unwrap();
     case.sink
         .records()
         .await
