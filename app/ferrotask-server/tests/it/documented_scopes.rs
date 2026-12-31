@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use ferrotask_engine::cdr::Query;
+use ferrotask_engine::cdr::{QUERY_NAMESPACE, QUERY_VERSION, Query};
 use ferrotask_engine::change;
 use ferrotask_server::commit::CommitLane;
 use ferrotask_server::recovery;
@@ -37,9 +37,17 @@ fn rows() -> Vec<(&'static str, Vec<&'static str>)> {
         .collect()
 }
 
+/// The name of a data requirement's query, invented.
+pub(crate) fn requirement() -> Query {
+    Query::new(
+        format!("{QUERY_NAMESPACE}::{}", "07".repeat(32)),
+        QUERY_VERSION,
+    )
+}
+
 /// Whether `asked` is the scope the page writes as `named`: `<name>` stands
-/// for the hash name of a stored query of FerroTASK's, and `<template>` for
-/// one template id.
+/// for one stored query in FerroTASK's namespace, however the code names it,
+/// and `<template>` for one template id.
 fn names(named: &str, asked: &str) -> bool {
     let Some((before, rest)) = named.split_once('<') else {
         return named == asked;
@@ -49,9 +57,10 @@ fn names(named: &str, asked: &str) -> bool {
         .strip_prefix(before)
         .and_then(|asked| asked.strip_suffix(after));
     id.is_some_and(|id| match placeholder {
-        "name" => id.strip_prefix("eu.ferrotask::").is_some_and(|hash| {
-            hash.len() == 64 && hash.bytes().all(|digit| digit.is_ascii_hexdigit())
-        }),
+        "name" => id
+            .strip_prefix(QUERY_NAMESPACE)
+            .and_then(|id| id.strip_prefix("::"))
+            .is_some_and(|name| !name.is_empty() && !name.contains('*')),
         "template" => !id.is_empty() && id != "*",
         other => panic!("the page writes a placeholder no case knows: {other}"),
     })
@@ -78,34 +87,39 @@ pub(crate) fn call(scope: &str) -> Option<&'static str> {
 #[test]
 fn the_page_names_the_scopes_of_each_background_call_and_no_other() {
     let templates: BTreeSet<String> = ["a.v1", "b.v1"].map(str::to_owned).into();
-    let requirement = Query::derived(&[7; 32], "/context/0");
+    let requirement = requirement();
     let read = "system/composition-a.v1.r system/composition-b.v1.r";
     let asked = [
         "__ferroehr.outbox".to_owned(),
-        change::poll::scopes(&templates),
         requirement.system_scope("cr"),
         format!("{} {read}", requirement.system_scope("s")),
         read.to_owned(),
         "system/template-a.v1.r".to_owned(),
         "system/composition-*.r".to_owned(),
         CommitLane::scopes(&templates),
-        recovery::scopes(&templates),
+        change::poll::scopes(&templates),
     ];
     let named: Vec<Option<&str>> = asked.iter().map(|scope| call(scope)).collect();
     let page: Vec<Option<&str>> = rows().into_iter().map(|(call, _)| Some(call)).collect();
     assert_eq!(page, named, "the rows in order, each asked by one call");
+    assert_eq!(
+        page.last().copied().flatten(),
+        call(&recovery::scopes(&templates)),
+        "the read after a restore shares the poll's row"
+    );
 }
 
 #[test]
 fn a_scope_the_page_names_for_no_call_matches_none() {
-    let requirement = Query::derived(&[7; 32], "/context/0");
+    let requirement = requirement();
     for scope in [
         "",
         "system/*.crs",
         "system/composition-*.crud",
         "system/composition-*.c",
         "system/template-*.r",
-        "system/aql-eu.ferrotask::other.crs",
+        "system/aql-eu.ferrotask::*.cr",
+        "system/aql-org.example::other.cr",
         &format!("{} system/composition-*.r", requirement.system_scope("s")),
         &format!("{} __ferroehr.outbox", requirement.system_scope("cr")),
     ] {

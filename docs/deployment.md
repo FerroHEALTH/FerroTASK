@@ -58,24 +58,23 @@ authorization server:
 | The call | The scope it asks for |
 |---|---|
 | Read the change feed, where the deployment sets one | `__ferroehr.outbox` |
-| Poll for changes with AQL | `system/aql-eu.ferrotask::changes_since.crs`, with `system/composition-<template>.r` for each watched template |
 | Register the query of a data requirement | `system/aql-<name>.cr` |
 | Run it | `system/aql-<name>.s`, with `system/composition-<template>.r` for each template below |
 | Read a composition that a callback or a task names | `system/composition-<template>.r` for each template below |
 | Fetch an operational template, as the replay of a restore does | `system/template-<template>.r` |
 | Find the EHR of a person a plan names as a task's focus | `system/composition-*.r` |
 | Commit an engine's entry | `system/aql-<name>.crs` for the commit key's query, `system/composition-*.c`, and `system/composition-<template>.r` for each template it writes |
-| Read, after a restore, the commits the store lost | `system/aql-<name>.crs`, with `system/composition-<template>.r` for each watched template and each template committed |
+| Poll for changes with AQL, and read after a restore the commits the store lost | `system/aql-<name>.crs`, with `system/composition-<template>.r` for each watched template and each template committed |
 
 The templates are those of the current deployments, of the artefacts of
 executions that have not ended, and of held commit points. A requirement
 that names no template therefore reads, in the background, the
-compositions of these templates only. The names of the queries are
-`eu.ferrotask::` and a hash, for a data requirement that of the artefact and
-the requirement's place, so you cannot list them ahead. An authorization
-server that matches openEHR id patterns takes `system/aql-eu.ferrotask::*.crs` for every one. FerroSMART
-0.27.1 matches a resource by its whole name or by `*` alone, so there the
-client needs `system/*.crs`. That is wide: whoever holds the client's key can
+compositions of these templates only. Each `<name>` is one FerroTASK
+derives in the namespace `eu.ferrotask`, so you cannot list them ahead. An
+authorization server that matches openEHR id patterns takes
+`system/aql-eu.ferrotask::*.crs` for every one. FerroSMART 0.27.1 matches a
+resource by its whole name or by `*` alone, so there the client needs
+`system/*.crs`. That is wide: whoever holds the client's key can
 ask for a token that reads, creates and searches everything the CDR admits
 this client to. FerroTASK's own tokens carry the scope of their call alone.
 The narrower registration needs FerroSMART to match the patterns

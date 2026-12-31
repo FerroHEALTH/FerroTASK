@@ -20,7 +20,7 @@ use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::commit::lost;
 use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_cdr::error::{CdrError, Refusal};
-use ferrotask_engine::cdr::{CdrPort, Query, QueryRequest, StoredQuery, TemplateId};
+use ferrotask_engine::cdr::{CdrPort, QueryRequest, StoredQuery, TemplateId};
 use ferrotask_engine::change;
 use ferrotask_server::cdr::{background_cdr, service_cdr};
 use ferrotask_server::recovery;
@@ -30,6 +30,7 @@ use ferrotask_testkit::issuer::{ISSUER, TestIssuer};
 use ferrotask_testkit::seed::{SeededEhr, TEMPLATE_ID};
 use wiremock::MockServer;
 
+use crate::documented_scopes::requirement;
 use crate::executing::approve_setting;
 use crate::poll_identity_e2e::{deploy, granting};
 use crate::settings_e2e::{Stores, admitted, offered, seeded};
@@ -148,10 +149,7 @@ async fn a_cdr_that_judges_scopes_answers_each_background_call_under_the_scope_i
     identity.grant.scope = Some(ScopeSet::parse("__ferroehr.outbox").unwrap());
 
     // The change query under the name of a data requirement.
-    let requirement = StoredQuery::new(
-        Query::derived(&[7; 32], "/context/0"),
-        change::poll::stored().aql(),
-    );
+    let requirement = StoredQuery::new(requirement(), change::poll::stored().aql());
     let feed_alone = service_cdr(&identity, &settings, None).unwrap().into_cdr();
     for (call, answered) in calls(&requirement, &feed_alone, person, since).await {
         assert_eq!(
