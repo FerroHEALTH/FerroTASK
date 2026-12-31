@@ -32,7 +32,7 @@ async fn the_overview_reads_the_operator_api_with_the_operators_token() {
         .component("Overview")
         .equals("overview.counts.state", "read")
         .equals("overview.counts.value.active", 1284)
-        .equals("overview.counts.value.attention", 3)
+        .equals("overview.counts.value.attention", 4)
         .equals("overview.counts.value.openTasks", 412)
         .equals("overview.counts.value.unclaimedTasks", 96);
 }

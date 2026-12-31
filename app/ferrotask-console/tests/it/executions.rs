@@ -56,7 +56,7 @@ async fn the_list_opens_on_the_executions_that_need_attention() {
     page.assert_inertia()
         .component("Executions/Index")
         .equals("listing.tab", "attention")
-        .equals("listing.counts.value.attention", 3)
+        .equals("listing.counts.value.attention", 4)
         .has_count("listing.page.value.executions", 4)
         .equals("listing.page.value.executions.0.uid", UID)
         .equals("listing.order.key", "created");
