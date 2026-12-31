@@ -28,7 +28,7 @@ use wiremock::MockServer;
 use crate::halt_e2e::SignerKey;
 use crate::recovery_e2e::stub_adapter;
 use crate::restored::{copy, maintenance, restore};
-use crate::settings_e2e::{admin, admitted, certificates, key, seeded};
+use crate::settings_e2e::{admin, admitted, key, seeded};
 
 const POLICY: SegmentPolicy = SegmentPolicy {
     interval_months: 1,
@@ -49,7 +49,7 @@ async fn a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the
     // The lost window: a global halt, published to the sink.
     let halts = HaltService::new(
         stores.application.clone(),
-        (Arc::clone(&lane), certificates()),
+        Arc::clone(&lane),
         crate::access::memory().0,
     );
     halts
@@ -79,7 +79,7 @@ async fn a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the
     lane.check().await.unwrap();
     let halts = HaltService::new(
         stores.application.clone(),
-        (Arc::clone(&lane), Arc::new(keyring.clone())),
+        Arc::clone(&lane),
         crate::access::memory().0,
     );
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
@@ -115,6 +115,7 @@ async fn a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the
         "once per safe mode"
     );
 
+    lane.read_sink(&keyring).await.unwrap();
     halts.lift_safe_mode(&admin("admin-1")).await.unwrap();
     let in_force = halts.in_force().await.unwrap();
     assert!(!in_force.safe_mode);

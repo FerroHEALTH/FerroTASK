@@ -160,7 +160,8 @@ CREATE TABLE erasure_replay_missing (
 );
 
 -- Each sink entry of a replay window the replay refused (section 25.1): a
--- signature under another role's key or of another algorithm, a broken
+-- signature under another role's key, under a key no certificate names (once
+-- a person accepted the entry) or of another algorithm, a broken
 -- chain, an entry type its role may not write, a frame that does not
 -- read, or an artefact upload whose template the CDR now serves with
 -- another hash, which names the artefact. The restore report lists them,
@@ -171,13 +172,31 @@ CREATE TABLE journal_refused (
   seq bigint NOT NULL CHECK (seq > 0),
   entry_hash bytea CHECK (octet_length(entry_hash) = 32),
   reason text NOT NULL CHECK (reason IN (
-    'wrong_role_key', 'signature', 'chain', 'entry_type', 'frame', 'changed_opt'
+    'wrong_role_key', 'unknown_key', 'signature', 'chain', 'entry_type', 'frame', 'changed_opt'
   )),
   artefact_hash bytea CHECK (octet_length(artefact_hash) = 32),
   refused_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (safe_mode_id, seq),
   CONSTRAINT journal_refused_names_the_changed_artefact CHECK (
     (reason = 'changed_opt') = (artefact_hash IS NOT NULL)
+  )
+);
+
+-- The last reading of the whole sink in a safe mode (section 8.5): the
+-- digest of the sink's last record, its highest journal entry, the subject
+-- keys its erasures name, and why the lift is refused when it is. The lift
+-- compares the digest with the sink's last record and asks the store for the
+-- keys. One row per safe mode, replaced by each later reading.
+CREATE TABLE sink_reading (
+  safe_mode_id bigint PRIMARY KEY REFERENCES safe_mode (safe_mode_id),
+  last_record bytea CHECK (octet_length(last_record) = 32),
+  highest_seq bigint CHECK (highest_seq > 0),
+  highest_entry bytea CHECK (octet_length(highest_entry) = 32),
+  erased_keys uuid[] NOT NULL,
+  refusal text CHECK (refusal <> ''),
+  read_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT sink_reading_names_the_highest_entry CHECK (
+    (highest_seq IS NULL) = (highest_entry IS NULL)
   )
 );
 

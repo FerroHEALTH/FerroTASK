@@ -39,7 +39,7 @@ async fn a_restore_between_a_commit_and_its_mark_replays_the_later_entries_and_s
     lane.pass(POLICY).await.unwrap();
     let halts = HaltService::new(
         stores.application.clone(),
-        (Arc::clone(&lane), settings_e2e::certificates()),
+        Arc::clone(&lane),
         crate::access::memory().0,
     );
     let halted = halts
@@ -99,9 +99,10 @@ async fn a_restore_between_a_commit_and_its_mark_replays_the_later_entries_and_s
 
     let halts = HaltService::new(
         stores.application.clone(),
-        (Arc::clone(&lane), certified(&privacy, &signer)),
+        Arc::clone(&lane),
         crate::access::memory().0,
     );
+    lane.read_sink(&certified(&privacy, &signer)).await.unwrap();
     halts.lift_safe_mode(&admin("admin-1")).await.unwrap();
     let pass = lane.pass(POLICY).await.unwrap();
     assert_eq!(
@@ -187,7 +188,7 @@ async fn an_erase_event_parked_in_a_sink_outage_is_read_again_and_erases_the_ehr
     // CDR deletes an EHR and its `erase` event is parked, not journalled.
     HaltService::new(
         stores.application.clone(),
-        (Arc::clone(&lane), settings_e2e::certificates()),
+        Arc::clone(&lane),
         crate::access::memory().0,
     )
     .halt(&clinician(), Scope::Global, "a recall of the guideline")
@@ -383,9 +384,13 @@ async fn on_a_cdr_that_serves_only_after_its_cursor_the_poll_reads_the_lost_wind
     )
     .await
     .unwrap();
+    journal
+        .read_sink(&certified(&privacy, &signer))
+        .await
+        .unwrap();
     HaltService::new(
         stores.application.clone(),
-        (Arc::clone(&journal), certified(&privacy, &signer)),
+        Arc::clone(&journal),
         crate::access::memory().0,
     )
     .lift_safe_mode(&admin("admin-1"))

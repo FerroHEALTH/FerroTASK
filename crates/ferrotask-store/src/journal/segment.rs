@@ -21,7 +21,8 @@ use crate::clock;
 use crate::journal::publish::{PublishError, Published, SegmentPolicy, publish};
 use crate::journal::replay::{self, Below, Keyring, Refusal, verify};
 use crate::journal::{
-    Appended, EntryType, Frame, JournalError, JournalSigner, SigningRole, SinkView, append,
+    Appended, EntryType, Frame, JournalError, JournalSigner, SigningRole, SinkView, above, advance,
+    append, head, write,
 };
 use crate::signed_time::SignedTime;
 use crate::sink::Sink;
@@ -175,6 +176,49 @@ pub async fn anchor(
         checkpoint: checkpointed,
         published,
     })
+}
+
+/// Writes a segment anchor and the state checkpoint after it inside `tx`,
+/// for a journal that begins again with them in an empty sink, and returns
+/// the anchor's sequence.
+///
+/// # Errors
+///
+/// As [`anchor`].
+pub(crate) async fn begin_again(
+    tx: &mut sqlx::PgConnection,
+    signer: &dyn JournalSigner,
+    policy: SegmentPolicy,
+) -> Result<i64, PublishError> {
+    let opened = SignedTime::try_from(clock::now(&mut *tx).await?)?;
+    let entry = serde_json::value::to_raw_value(&AnchorEntry {
+        kind: EntryType::SegmentAnchor.name().to_owned(),
+        opened_at: opened,
+        retain_until: policy.retain_until(opened)?,
+        previous_first_seq: None,
+        checkpoint_root: None,
+    })
+    .map_err(JournalError::Frame)?;
+    let anchor = write_above(tx, signer, &entry).await?;
+    let state = checkpoint(tx).await?;
+    write_above(tx, signer, &state).await?;
+    Ok(anchor)
+}
+
+/// Writes `entry` above every entry the store holds, and returns its
+/// sequence.
+async fn write_above(
+    tx: &mut sqlx::PgConnection,
+    signer: &dyn JournalSigner,
+    entry: &RawValue,
+) -> Result<i64, JournalError> {
+    let head = head(tx).await?;
+    let slot = above(tx, &head, None).await?;
+    let entry_hash = write(tx, signer, &slot, head.current, entry).await?;
+    if slot.advances {
+        advance(tx, slot.seq, &entry_hash, head.current).await?;
+    }
+    Ok(slot.seq)
 }
 
 /// Returns the first journal sequence of the sink's newest segment: its

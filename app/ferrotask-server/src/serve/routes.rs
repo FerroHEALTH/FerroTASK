@@ -145,7 +145,7 @@ pub(super) fn operations(
         ),
         halts: crate::halt::HaltService::new(
             parts.store.clone(),
-            (Arc::clone(parts.lane), Arc::clone(parts.certificates)),
+            Arc::clone(parts.lane),
             access.clone(),
         ),
         held: crate::commit::HeldPoints::new(

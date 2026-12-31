@@ -38,7 +38,7 @@ use ferrotask_store::feed::FeedError;
 use ferrotask_store::journal::JournalError;
 use ferrotask_store::journal::replay::{self, Keyring, ReplayError};
 use ferrotask_store::journal::safe_mode::replayed;
-use ferrotask_store::recovery::{self, AcceptedGap, Rearmed, RecoveryError, Report};
+use ferrotask_store::recovery::{self, AcceptedGap, Rearmed, RecoveryError, Report, SinkRead};
 use ferrotask_store::seal::Kek;
 use ferrotask_store::sink::Sink;
 use ferrotask_store::store::Store;
@@ -521,7 +521,23 @@ pub fn lines(report: &Report) -> Vec<String> {
         ));
     }
     lines.extend(report.accepted_gaps.iter().map(gap_line));
+    lines.push(sink_line(report.sink_read.as_ref()));
     lines
+}
+
+/// The restore report's line on the last reading of the whole sink.
+fn sink_line(read: Option<&SinkRead>) -> String {
+    match read {
+        None => "ferrotask: journal sink not yet read to its end".to_owned(),
+        Some(SinkRead {
+            refusal: Some(refusal),
+            ..
+        }) => format!("ferrotask: the lift is refused: {refusal}"),
+        Some(SinkRead { highest, .. }) => format!(
+            "ferrotask: journal sink read to its end at entry {}; what is newer is read within a minute",
+            highest.unwrap_or(0)
+        ),
+    }
 }
 
 /// The restore report's line on a gap of the journal a person accepted.
@@ -571,6 +587,7 @@ mod tests {
             lost_executions: Vec::new(),
             superseded: Vec::new(),
             accepted_gaps: Vec::new(),
+            sink_read: None,
         };
         let printed = lines(&report).join("\n");
         assert!(
@@ -605,6 +622,7 @@ mod tests {
             lost_executions: Vec::new(),
             superseded: Vec::new(),
             accepted_gaps: Vec::new(),
+            sink_read: None,
         };
         assert!(
             lines(&report).contains(&"ferrotask: timers not yet recomputed from state".to_owned())
@@ -638,16 +656,10 @@ mod tests {
     async fn the_recovery_lane_runs_no_round_before_the_first_read() {
         let cache = crate::settings::snapshot::SettingsCache::unread().await;
         let store = cache.store().clone();
-        let key = ferrohealth_openpgp_pq::key::Key::generate(&["recovery-test"]).unwrap();
-        let certificate = key.certificate().clone();
         let lane = super::RecoveryLane {
             lane: crate::journal::Lane::invented(&store),
             store,
-            keyring: std::sync::Arc::new(ferrotask_store::journal::replay::Keyring::new(
-                certificate.clone(),
-                certificate.clone(),
-                certificate,
-            )),
+            keyring: crate::journal::invented_keyring(),
             settings: std::sync::Arc::clone(&cache),
             identity: crate::config::credentials::PrivacyCdr::invented(),
             kek: std::sync::Arc::new(

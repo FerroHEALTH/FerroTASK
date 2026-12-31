@@ -217,6 +217,20 @@ impl Sink {
         }
     }
 
+    /// Returns the last record, a journal entry or a head, or `None` when the
+    /// sink holds neither. It reads no other record that is whole, however
+    /// many the sink holds.
+    ///
+    /// # Errors
+    ///
+    /// Returns the backend's failure.
+    pub async fn last(&self) -> Result<Option<Record>, SinkError> {
+        match self {
+            Self::File(sink) => sink.last().await,
+            Self::ObjectLock(sink) => sink.last().await,
+        }
+    }
+
     /// Returns the highest journal entry's sequence and hash, or `None`
     /// when the sink holds no journal entry.
     ///

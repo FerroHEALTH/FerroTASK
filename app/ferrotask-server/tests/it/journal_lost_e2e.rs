@@ -20,7 +20,7 @@ use ferrotask_store::journal::gap::accept_gap;
 use ferrotask_store::journal::lift::LiftError;
 
 use crate::restore_drill_e2e::{POLICY, certified, file_sink, privacy_key, signer};
-use crate::settings_e2e::{Stores, admin, admitted, certificates, seeded};
+use crate::settings_e2e::{Stores, admin, admitted, seeded};
 
 /// Removes every file of the sink at `directory`.
 fn emptied(directory: &Path) {
@@ -33,7 +33,7 @@ fn emptied(directory: &Path) {
 async fn published_halt(stores: &Stores, lane: &Arc<Lane>, reason: &str) {
     HaltService::new(
         stores.application.clone(),
-        (Arc::clone(lane), certificates()),
+        Arc::clone(lane),
         crate::access::memory().0,
     )
     .halt(
@@ -123,13 +123,21 @@ async fn a_lift_reads_the_sink_as_it_is_then_and_the_lane_goes_on_from_there() {
     emptied(stores.sink.path());
     let halts = HaltService::new(
         stores.application.clone(),
-        (Arc::clone(&lane), Arc::clone(&keys)),
+        Arc::clone(&lane),
         crate::access::memory().0,
     );
+    let unread = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
+    assert!(
+        matches!(unread, Refusal::Journal(LiftError::Unread)),
+        "no server read the sink since: {unread:?}"
+    );
+    let read = lane.read_sink(&keys).await;
+    assert!(matches!(read, Err(LiftError::Lost { .. })), "{read:?}");
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
     assert!(
-        matches!(refused, Refusal::Journal(LiftError::Lost { .. })),
-        "{refused:?}"
+        matches!(refused, Refusal::Journal(LiftError::Refused(_)))
+            && refused.to_string().contains("ferrotask journal accept-gap"),
+        "the lift says what the reading found and what to run: {refused:?}"
     );
 
     accept_gap(
@@ -142,6 +150,7 @@ async fn a_lift_reads_the_sink_as_it_is_then_and_the_lane_goes_on_from_there() {
     )
     .await
     .unwrap();
+    lane.read_sink(&keys).await.unwrap();
     let lifted = halts.lift_safe_mode(&admin("admin-1")).await.unwrap();
     assert_eq!(
         Some(lifted - 1),

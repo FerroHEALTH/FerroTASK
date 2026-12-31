@@ -85,15 +85,12 @@ async fn replayed(stores: &Stores) -> (Vec<Replayed>, (Arc<Lane>, Arc<Keyring>))
 }
 
 /// Lifts safe mode once the window is replayed.
-async fn lift(stores: &Stores, journal: (Arc<Lane>, Arc<Keyring>)) {
-    HaltService::new(
-        stores.application.clone(),
-        journal,
-        crate::access::memory().0,
-    )
-    .lift_safe_mode(&admin("admin-1"))
-    .await
-    .unwrap();
+async fn lift(stores: &Stores, (lane, keys): (Arc<Lane>, Arc<Keyring>)) {
+    lane.read_sink(&keys).await.unwrap();
+    HaltService::new(stores.application.clone(), lane, crate::access::memory().0)
+        .lift_safe_mode(&admin("admin-1"))
+        .await
+        .unwrap();
 }
 
 /// The content hash of the drill's plan, the SHA-256 of its canonical bytes.

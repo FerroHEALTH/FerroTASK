@@ -40,7 +40,7 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
     // uploaded against the template the CDR serves, each published.
     let halts = HaltService::new(
         stores.application.clone(),
-        (Arc::clone(&lane), settings_e2e::certificates()),
+        Arc::clone(&lane),
         crate::access::memory().0,
     );
     halts
@@ -104,7 +104,7 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
     let lane = anchored(&stores, &signer).await;
     let halts = HaltService::new(
         stores.application.clone(),
-        (Arc::clone(&lane), certified(&privacy, &signer)),
+        Arc::clone(&lane),
         crate::access::memory().0,
     );
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
@@ -156,6 +156,7 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
         "its template is stored again from the CDR's bytes"
     );
 
+    lane.read_sink(&certified(&privacy, &signer)).await.unwrap();
     halts.lift_safe_mode(&admin("admin-1")).await.unwrap();
     let in_force = halts.in_force().await.unwrap();
     assert!(!in_force.safe_mode);
@@ -273,9 +274,10 @@ async fn an_erasure_of_the_lost_window_is_replayed_and_its_subject_never_committ
     );
 
     lane.pass(POLICY).await.unwrap();
+    lane.read_sink(&certified(&privacy, &signer)).await.unwrap();
     HaltService::new(
         stores.application.clone(),
-        (Arc::clone(&lane), certified(&privacy, &signer)),
+        Arc::clone(&lane),
         crate::access::memory().0,
     )
     .lift_safe_mode(&admin("admin-1"))

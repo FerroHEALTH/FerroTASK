@@ -63,6 +63,7 @@ const TABLES: [&str; 66] = [
     "safe_mode",
     "scope",
     "setting",
+    "sink_reading",
     "subject_key",
     "subject_key_link",
     "subscription",

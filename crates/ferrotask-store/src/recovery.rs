@@ -286,6 +286,17 @@ pub struct Report {
     pub superseded: Vec<Superseded>,
     /// The gaps of the journal accepted since safe mode was entered.
     pub accepted_gaps: Vec<AcceptedGap>,
+    /// The last reading of the whole sink, `None` before the first.
+    pub sink_read: Option<SinkRead>,
+}
+
+/// What a reading of the whole sink found for the lift.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SinkRead {
+    /// The sink's highest journal entry then, `None` for an empty sink.
+    pub highest: Option<i64>,
+    /// Why it refuses the lift, when it does.
+    pub refusal: Option<String>,
 }
 
 /// A gap of the journal a person accepted with `journal accept-gap`.
@@ -348,6 +359,21 @@ async fn changed_opt(
                 .map_err(|_not_32| sqlx::Error::Decode("an artefact hash is 32 bytes".into()))
         })
         .collect::<Result<Vec<_>, _>>()?)
+}
+
+/// Returns the last reading of the whole sink in the safe mode
+/// `safe_mode_id`.
+async fn sink_read(
+    connection: &mut PgConnection,
+    safe_mode_id: i64,
+) -> Result<Option<SinkRead>, RecoveryError> {
+    Ok(sqlx::query_as::<_, (Option<i64>, Option<String>)>(
+        "SELECT highest_seq, refusal FROM sink_reading WHERE safe_mode_id = $1",
+    )
+    .bind(safe_mode_id)
+    .fetch_optional(&mut *connection)
+    .await?
+    .map(|(highest, refusal)| SinkRead { highest, refusal }))
 }
 
 /// Returns what the recomputation of the timers of the safe mode
@@ -466,5 +492,6 @@ pub async fn report(pool: &PgPool) -> Result<Option<Report>, RecoveryError> {
         lost_executions,
         superseded,
         accepted_gaps: accepted_gaps(&mut connection, mode.journal_seq).await?,
+        sink_read: sink_read(&mut connection, mode.id).await?,
     }))
 }

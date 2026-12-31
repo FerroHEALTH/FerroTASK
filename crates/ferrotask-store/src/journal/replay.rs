@@ -9,11 +9,16 @@
 //! names its sequence and the time of its change, chains to the entry
 //! below, and its signature is
 //! an RFC 9980 ML-DSA-65+Ed25519 signature under the journal key of the
-//! one role that may write its type. A refused entry is recorded in
-//! `journal_refused` and applies nothing. An accepted entry is written
+//! one role that may write its type. An entry under a key with no
+//! certificate here stops the replay: the entries after it would else be
+//! applied before it. It goes on once the certificate is named, or once a
+//! person accepted the entry by name (`journal::gap`). Another refused entry
+//! is recorded in `journal_refused` and applies nothing. An accepted entry is written
 //! under its original sequence with its outbox row already marked
 //! published, so the sink holds each change once, and its change is
 //! applied. No specification governs this: our own design.
+
+use std::collections::BTreeMap;
 
 use ferrohealth_openpgp_pq::certificate::Certificate;
 use ferrohealth_openpgp_pq::signature::read_all;
@@ -21,6 +26,7 @@ use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, PgPool};
 
+use crate::journal::lift::accepted;
 use crate::journal::safe_mode::safe_mode;
 use crate::journal::{
     Appended, ClusterIdentity, EntryType, Frame, HASH_ALGORITHM, JournalError, SIGNATURE_ALGORITHM,
@@ -60,6 +66,13 @@ impl Keyring {
         self
     }
 
+    /// Whether a certificate of any role has `fingerprint`.
+    fn knows(&self, fingerprint: &[u8]) -> bool {
+        self.certificates
+            .iter()
+            .any(|(_, certificate)| certificate.fingerprint().as_bytes() == fingerprint)
+    }
+
     /// Returns the certificate of `role` with `fingerprint`.
     #[must_use]
     pub fn certificate(&self, role: SigningRole, fingerprint: &[u8]) -> Option<&Certificate> {
@@ -83,14 +96,20 @@ pub enum Refusal {
     Chain,
     /// The entry's type is not one its signing role may write.
     EntryType,
-    /// The entry is signed under a key that is no journal key of its role.
+    /// The entry is signed under the journal key of another role.
     WrongRoleKey,
+    /// The entry is signed under a key no certificate here names, as a
+    /// retired one whose certificate is missing.
+    UnknownKey,
     /// The signature is not an ML-DSA-65+Ed25519 signature that verifies.
     Signature,
     /// An artefact upload whose operational template the CDR now serves
     /// with another hash, or not at all (`docs/architecture.md` section
     /// 25.1, step 2): it is applied nowhere.
     ChangedOpt,
+    /// An entry that verifies now and that a replay refused before, so its
+    /// change is not in force: only [`crate::journal::gap`] names one.
+    NotInForce,
 }
 
 impl Refusal {
@@ -102,8 +121,10 @@ impl Refusal {
             Self::Chain => "chain",
             Self::EntryType => "entry_type",
             Self::WrongRoleKey => "wrong_role_key",
+            Self::UnknownKey => "unknown_key",
             Self::Signature => "signature",
             Self::ChangedOpt => "changed_opt",
+            Self::NotInForce => "not_in_force",
         }
     }
 }
@@ -177,7 +198,13 @@ pub fn verify(record: &JournalRecord, below: Below, keys: &Keyring) -> Result<Ve
     }
     let certificate = keys
         .certificate(role, record.key_id.as_slice())
-        .ok_or(Refusal::WrongRoleKey)?;
+        .ok_or_else(|| {
+            if keys.knows(record.key_id.as_slice()) {
+                Refusal::WrongRoleKey
+            } else {
+                Refusal::UnknownKey
+            }
+        })?;
     let packets = read_all(&record.signature).map_err(|_bad| Refusal::Signature)?;
     let [packet] = packets.as_slice() else {
         return Err(Refusal::Signature);
@@ -230,6 +257,12 @@ pub enum ReplayError {
     /// The sink lacks an entry of the replay window.
     #[error("the sink holds no entry {0} of the replay window")]
     Missing(i64),
+    /// The entry is signed under a key no certificate here names.
+    #[error(
+        "entry {0} is signed under a journal key with no certificate here; name the certificate \
+         and restart, or accept the entry by name with `ferrotask journal accept-gap`"
+    )]
+    UnknownKey(i64),
     /// This build applies no change of this type.
     #[error("entry {seq} is a {kind:?} change this build cannot apply")]
     Unapplied {
@@ -345,7 +378,8 @@ pub enum ReplayError {
 /// # Errors
 ///
 /// Returns [`ReplayError`] when the store is not in safe mode, the sink
-/// lacks a window entry, an accepted entry's change cannot be applied, the
+/// lacks a window entry or holds one under an unknown key that no person
+/// accepted, an accepted entry's change cannot be applied, the
 /// CDR cannot be asked for an upload's template, or a statement fails.
 pub async fn replay<S: ServedTemplates + Sync>(
     pool: &PgPool,
@@ -357,7 +391,11 @@ pub async fn replay<S: ServedTemplates + Sync>(
     let mode = safe_mode(&mut connection)
         .await?
         .ok_or(ReplayError::NotInSafeMode)?;
+    let accepted = accepted(&mut connection, mode).await?;
     drop(connection);
+    let read = sink.records().await?;
+    let window: BTreeMap<i64, &JournalRecord> =
+        read.journal().map(|record| (record.seq, record)).collect();
     let mut report = Report::default();
     let first = mode
         .window_store_seq
@@ -377,20 +415,19 @@ pub async fn replay<S: ServedTemplates + Sync>(
         if held {
             continue;
         }
-        let record = sink
-            .journal_at(seq)
-            .await?
-            .ok_or(ReplayError::Missing(seq))?;
+        let record = *window.get(&seq).ok_or(ReplayError::Missing(seq))?;
         let below = match seq.checked_sub(1) {
             Some(0) | None => Below::First,
-            Some(below) => sink
-                .journal_at(below)
-                .await?
+            Some(below) => window
+                .get(&below)
                 .map_or(Below::Unknown, |held| Below::Hash(held.entry_hash)),
         };
         let current = head(&mut tx).await?;
-        let replayed = match verify(&record, below, keys) {
-            Err(refusal) => refuse(&mut tx, mode.id, &record, refusal, None).await?,
+        let replayed = match verify(record, below, keys) {
+            Err(Refusal::UnknownKey) if !accepted.contains(&(seq, record.entry_hash)) => {
+                return Err(ReplayError::UnknownKey(seq));
+            }
+            Err(refusal) => refuse(&mut tx, mode.id, record, refusal, None).await?,
             Ok(verified)
                 if verified.role == SigningRole::Application
                     && verified.kind == EntryType::ArtefactUpload =>
@@ -404,14 +441,14 @@ pub async fn replay<S: ServedTemplates + Sync>(
                     .map_err(|source| ReplayError::Upload { seq, source })?
                 {
                     upload::Replayed::Applied(_) => {
-                        insert(&mut tx, &record, &verified).await?;
+                        insert(&mut tx, record, &verified).await?;
                         Replayed::Applied
                     }
                     upload::Replayed::ChangedOpt(artefact) => {
                         refuse(
                             &mut tx,
                             mode.id,
-                            &record,
+                            record,
                             Refusal::ChangedOpt,
                             Some(&artefact),
                         )
@@ -420,8 +457,8 @@ pub async fn replay<S: ServedTemplates + Sync>(
                 }
             }
             Ok(verified) => {
-                insert(&mut tx, &record, &verified).await?;
-                apply(&mut tx, seq, &record, &verified).await?
+                insert(&mut tx, record, &verified).await?;
+                apply(&mut tx, seq, record, &verified).await?
             }
         };
         if seq > current.seq {

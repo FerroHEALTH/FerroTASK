@@ -442,7 +442,6 @@ struct RestApi<'a> {
     store: &'a Store,
     cache: &'a Arc<SettingsCache>,
     lane: &'a Arc<Lane>,
-    certificates: &'a Arc<Keyring>,
     acting: Acting<'a>,
     kek: Option<Arc<Kek>>,
     lookup: Arc<LookupKeys>,
@@ -580,7 +579,11 @@ pub async fn serve(
     let follower = tokio::spawn(Arc::clone(&cache).follow(TICK));
     let lane = Lane::new(store.clone(), sink, journal);
     let stop = tokio::sync::watch::Sender::new(false);
-    let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache), stop.subscribe()));
+    let publisher = tokio::spawn(Arc::clone(&lane).follow(
+        Arc::clone(&cache),
+        Arc::clone(&keyring),
+        stop.subscribe(),
+    ));
     let acting = Acting {
         credentials: &credentials,
         access: access.as_ref(),
@@ -605,7 +608,6 @@ pub async fn serve(
         store: &store,
         cache: &cache,
         lane: &lane,
-        certificates: &keyring,
         acting,
         kek: keys.kek.clone(),
         lookup: Arc::clone(&lookup),
@@ -678,7 +680,11 @@ mod tests {
         cache.serve(Groups::default());
         let lane = Lane::invented(cache.store());
         let stop = tokio::sync::watch::Sender::new(false);
-        let publisher = tokio::spawn(lane.follow(Arc::clone(&cache), stop.subscribe()));
+        let publisher = tokio::spawn(lane.follow(
+            Arc::clone(&cache),
+            crate::journal::invented_keyring(),
+            stop.subscribe(),
+        ));
         tokio::task::yield_now().await;
         stop.send_replace(true);
         let ended = publisher.await;

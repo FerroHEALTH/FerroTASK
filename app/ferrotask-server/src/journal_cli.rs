@@ -307,6 +307,7 @@ pub(crate) async fn accept_gap(
 
 /// What the person who accepts `gap` accepts, line by line.
 fn gap_lines(gap: &ferrotask_store::journal::gap::Gap) -> Vec<String> {
+    use ferrotask_store::journal::replay::Refusal;
     let mut lines = Vec::new();
     if let Some(lost) = gap.lost {
         lines.push(format!(
@@ -315,13 +316,24 @@ fn gap_lines(gap: &ferrotask_store::journal::gap::Gap) -> Vec<String> {
         ));
     }
     for entry in &gap.refused {
+        let why = match entry.refusal {
+            Refusal::NotInForce => "was refused by a replay and is not in force".to_owned(),
+            other => format!("does not verify ({})", other.name()),
+        };
         lines.push(format!(
-            "entry {} does not verify ({}) and claims to be: {}",
+            "entry {} {why} and claims to be: {}",
             entry.seq,
-            entry.refusal.name(),
             entry
                 .claims
                 .map_or("nothing that reads", |kind| kind.name())
+        ));
+    }
+    for entry in &gap.missing {
+        lines.push(format!(
+            "entry {} is in neither the sink nor this store: a replay refused it ({}); its hash is {}",
+            entry.seq,
+            entry.reason,
+            hex::encode(entry.entry_hash)
         ));
     }
     lines.push(

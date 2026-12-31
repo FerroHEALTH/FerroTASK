@@ -104,6 +104,7 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("schema public", &["USAGE"]),
     ("scope", &["INSERT", "SELECT", "UPDATE"]),
     ("setting", &["INSERT", "SELECT"]),
+    ("sink_reading", &["INSERT", "SELECT", "UPDATE"]),
     ("subject_key", &["INSERT", "SELECT"]),
     ("subject_key_link", &["INSERT", "SELECT"]),
     ("subject_key.ehr_index", &["UPDATE"]),

@@ -50,10 +50,9 @@ fn refusal(refused: Refusal) -> ApiError {
     match refused {
         forbidden @ Refusal::Forbidden => ApiError::new(proc::FORBIDDEN, forbidden.to_string()),
         reason @ Refusal::NoReason => ApiError::new(proc::REQUEST, reason.to_string()),
-        pending @ (Refusal::ReplayPending
-        | Refusal::HeadsMissing
-        | Refusal::EpochPending
-        | Refusal::Journal(_)) => ApiError::new(proc::STATE, pending.to_string()),
+        pending @ (Refusal::ReplayPending | Refusal::EpochPending | Refusal::Journal(_)) => {
+            ApiError::new(proc::STATE, pending.to_string())
+        }
         unavailable @ (Refusal::SafeMode | Refusal::SinkUnavailable | Refusal::Unrecorded(_)) => {
             ApiError::new(proc::UNAVAILABLE, unavailable.to_string())
         }

@@ -18,7 +18,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_store::journal::check::{Finding, Restore, check};
+use ferrotask_store::journal::lift::{LiftError, read_sink};
 use ferrotask_store::journal::publish::{Outcome, PublishError, Published, SegmentPolicy, publish};
+use ferrotask_store::journal::replay::Keyring;
 use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::journal::{
     JournalError, JournalSigner, SigningRole, SinkHead, SinkView, Watch,
@@ -257,12 +259,37 @@ impl Lane {
         })
     }
 
+    /// Reads the sink whole for the safe mode in effect, for the lift, under
+    /// the journal certificates `keys`.
+    ///
+    /// # Errors
+    ///
+    /// As [`read_sink`]: what of the sink refuses the lift, or why it was not
+    /// read.
+    pub async fn read_sink(&self, keys: &Keyring) -> Result<(), LiftError> {
+        read_sink(self.store.pool(), &self.sink, keys).await
+    }
+
+    /// Runs a pass, and in safe mode reads the sink whole after it, so the
+    /// reading holds what the pass published.
+    async fn step(&self, policy: SegmentPolicy, keys: &Keyring) -> Result<(), LaneError> {
+        let pass = self.pass(policy).await?;
+        if (matches!(pass.finding, Finding::SafeMode(_)) || pass.entered.is_some())
+            && let Err(error) = self.read_sink(keys).await
+        {
+            tracing::warn!(error = %error, "safe mode is not lifted yet");
+        }
+        Ok(())
+    }
+
     /// Runs a pass once the settings are read, then after each commit and
     /// each journal entry written, again after the `publish_interval` in
-    /// force when it failed, and once a minute at rest, until `stop` is set.
+    /// force when it failed, and once a minute at rest, until `stop` is set. In safe mode each pass
+    /// also reads the sink whole under the journal certificates `keys`.
     pub async fn follow(
         self: Arc<Self>,
         settings: Arc<SettingsCache>,
+        keys: Arc<Keyring>,
         mut stop: tokio::sync::watch::Receiver<bool>,
     ) {
         let Some(written) = Wake::after_first_read(
@@ -280,8 +307,8 @@ impl Lane {
                 settings.in_force(|groups| groups.journal.publish_interval_seconds),
             ));
             let rest = match settings.current() {
-                Ok(snapshot) => match self.pass(policy(snapshot.groups())).await {
-                    Ok(_) => REST,
+                Ok(snapshot) => match self.step(policy(snapshot.groups()), &keys).await {
+                    Ok(()) => REST,
                     Err(error) => {
                         tracing::warn!(error = %error, backlog = true, "the journal pass failed");
                         interval
@@ -365,6 +392,18 @@ impl Lane {
     }
 }
 
+/// The keyring of one key invented for a test that verifies nothing.
+#[cfg(test)]
+pub(crate) fn invented_keyring() -> Arc<Keyring> {
+    let key = ferrohealth_openpgp_pq::key::Key::generate(&["journal-test"]).unwrap();
+    let certificate = key.certificate().clone();
+    Arc::new(Keyring::new(
+        certificate.clone(),
+        certificate.clone(),
+        certificate,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -378,6 +417,10 @@ mod tests {
         let cache = SettingsCache::unread().await;
         let lane = Lane::invented(cache.store());
         let (stopping, stop) = tokio::sync::watch::channel(false);
-        assert_waits_for_the_first_read(&cache, &stopping, lane.follow(Arc::clone(&cache), stop));
+        assert_waits_for_the_first_read(
+            &cache,
+            &stopping,
+            lane.follow(Arc::clone(&cache), super::invented_keyring(), stop),
+        );
     }
 }

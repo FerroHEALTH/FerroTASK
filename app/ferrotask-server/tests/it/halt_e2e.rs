@@ -14,10 +14,9 @@ use ferrotask_server::halt::{HaltService, Refusal};
 use ferrotask_server::settings::rights::Person;
 use ferrotask_store::halt::Scope;
 use ferrotask_store::journal::SinkHead;
-use ferrotask_store::journal::replay::Keyring;
 use ferrotask_store::journal::safe_mode::enter_safe_mode;
 
-use crate::settings_e2e::{admin, admitted, certificates, seeded};
+use crate::settings_e2e::{admin, admitted, seeded};
 
 /// A signer key that signs both the anchor records and the signer's
 /// journal entries.
@@ -61,10 +60,10 @@ impl ferrotask_store::anchor::RecordSigner for SignerKey {
     }
 }
 
-fn service(stores: &crate::settings_e2e::Stores, certificates: Arc<Keyring>) -> HaltService {
+fn service(stores: &crate::settings_e2e::Stores) -> HaltService {
     HaltService::new(
         stores.application.clone(),
-        (stores.lane(&stores.application), certificates),
+        stores.lane(&stores.application),
         crate::access::memory().0,
     )
 }
@@ -78,7 +77,7 @@ async fn only_a_clinical_approver_or_an_administrator_halts_and_the_halt_holds_a
     let (log, records) = crate::access::memory();
     let halts = HaltService::new(
         stores.application.clone(),
-        (stores.lane(&stores.application), certificates()),
+        stores.lane(&stores.application),
         log,
     );
     let privacy = Person::new("privacy-1", [Role::PrivacyOfficer]);
@@ -157,7 +156,7 @@ async fn only_a_clinical_approver_or_an_administrator_halts_and_the_halt_holds_a
     );
     let refused = HaltService::new(
         stores.application.clone(),
-        (stores.lane(&stores.application), certificates()),
+        stores.lane(&stores.application),
         crate::access::full(),
     )
     .halt(&clinician, Scope::Global, "a second recall")
@@ -176,7 +175,7 @@ async fn safe_mode_lifts_through_the_halt_service_once_its_replay_is_complete() 
         return;
     }
     let stores = seeded().await;
-    let halts = service(&stores, certificates());
+    let halts = service(&stores);
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
     assert!(
         matches!(refused, Refusal::SafeMode),
@@ -222,7 +221,8 @@ async fn safe_mode_after_a_restore_lifts_only_once_the_restore_epoch_is_written(
         .unwrap(),
     );
     let privacy = crate::restore_drill_e2e::privacy_key();
-    let halts = service(&stores, crate::restore_drill_e2e::certified(&privacy, &key));
+    let keys = crate::restore_drill_e2e::certified(&privacy, &key);
+    let halts = service(&stores);
     let lane = stores.lane(&stores.application);
     enter_safe_mode(
         stores.application.pool(),
@@ -244,6 +244,7 @@ async fn safe_mode_after_a_restore_lifts_only_once_the_restore_epoch_is_written(
     ferrotask_store::restore::restore_anchor(stores.owner.pool(), &sink, &key, &key, policy)
         .await
         .unwrap();
+    lane.read_sink(&keys).await.unwrap();
     halts.lift_safe_mode(&admin("admin-1")).await.unwrap();
     assert!(
         !halts.in_force().await.unwrap().safe_mode,
