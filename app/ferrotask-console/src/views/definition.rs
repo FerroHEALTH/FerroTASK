@@ -8,7 +8,7 @@
 //! An artefact is a definition, never a patient's record, so the page
 //! shows no execution and no patient data.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferrotask_operator_api::artefact::{
     ApprovalRecord, ApprovalState, Described, Handled, LoadReport, MoveKind,
@@ -90,8 +90,21 @@ pub struct Heading {
     pub purpose: Option<String>,
     /// The misuse its description warns of.
     pub misuse: Option<String>,
+    /// The parts of a work plan the server does not start by itself, counted
+    /// by class.
+    pub not_started: Vec<NotStartedCount>,
     /// The one move its state allows next.
     pub next: NextStep,
+}
+
+/// How many parts of one class of a work plan the server does not start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotStartedCount {
+    /// The class, a task's or `EXTERNAL_VARIABLE`.
+    pub class: String,
+    /// How many of it the work plan has.
+    pub count: usize,
 }
 
 /// The members of a definition the heading reads; every other member is
@@ -164,6 +177,17 @@ impl Heading {
                 Some(details.find(in_original).unwrap_or(first))
             }
         });
+        let mut classes: BTreeMap<&str, usize> = BTreeMap::new();
+        for part in &described.not_started {
+            *classes.entry(&part.class).or_default() += 1;
+        }
+        let not_started = classes
+            .into_iter()
+            .map(|(class, count)| NotStartedCount {
+                class: class.to_owned(),
+                count,
+            })
+            .collect();
         let next = NextStep::of(definition.lifecycle, definition.approval);
         let (purpose, misuse) =
             detail.map_or((None, None), |detail| (detail.purpose, detail.misuse));
@@ -172,6 +196,7 @@ impl Heading {
             name,
             purpose,
             misuse,
+            not_started,
             next,
         }
     }
@@ -493,6 +518,8 @@ mod tests {
         let described: Described = serde_json::from_str(
             r#"{"content_hash":"ab","kind":"tp","declared_id":"org.example::openEHR-PROC-WORK_PLAN.round.v1.0.0",
             "version_label":"1.0.0","authors":["Sam Example"],"approval_state":"draft","uploaded_at":"2026-12-01T10:00:00Z",
+            "not_started":[{"path":"/plans/0/body/members/0","class":"SUB_PLAN_TASK"},{"path":"/plans/0/body/members/1","class":"DECISION_TASK"},
+            {"path":"/plans/0/body/members/2","class":"SUB_PLAN_TASK"}],
             "definition":{"name":{"value":"Ward round"},"original_language":{"code_string":"nl"},
             "description":{"details":[{"language":{"code_string":"en"},"purpose":"Example"},
             {"language":{"code_string":"nl"},"purpose":"Voorbeeld","misuse":"Geen"}]}}}"#,
@@ -502,6 +529,12 @@ mod tests {
         assert_eq!("Ward round", heading.name);
         assert_eq!(Some("Voorbeeld"), heading.purpose.as_deref());
         assert_eq!(Some("Geen"), heading.misuse.as_deref());
+        let counted: Vec<(&str, usize)> = heading
+            .not_started
+            .iter()
+            .map(|part| (part.class.as_str(), part.count))
+            .collect();
+        assert_eq!(vec![("DECISION_TASK", 1), ("SUB_PLAN_TASK", 2)], counted);
         assert_eq!(NextStep::ReleaseCandidate, heading.next);
     }
 
@@ -532,7 +565,7 @@ mod tests {
         let described: Described = serde_json::from_str(
             r#"{"content_hash":"ab","kind":"cds","declared_id":"org.example::qsofa.v2.0.0",
             "version_label":"2.0.0","authors":[],"approval_state":"approved","lifecycle_state":"published",
-            "uploaded_at":"2026-12-01T10:00:00Z","definition":{"id":"org.example::qsofa.v2.0.0"}}"#,
+            "uploaded_at":"2026-12-01T10:00:00Z","not_started":[],"definition":{"id":"org.example::qsofa.v2.0.0"}}"#,
         )
         .expect("the answer reads");
         let heading = Heading::of(&described);

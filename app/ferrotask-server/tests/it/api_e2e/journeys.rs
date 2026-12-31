@@ -27,6 +27,61 @@ async fn activation_evaluates_the_definitions_timeline_origin() {
     deviates_on_ehrbase(&[655], CASE, Box::pin(origin_through_the_api())).await;
 }
 
+#[tokio::test]
+async fn a_deployment_and_its_definition_name_the_task_no_lane_starts() {
+    const CASE: &str = "a_deployment_and_its_definition_name_the_task_no_lane_starts";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(unstarted_is_named())).await;
+}
+
+async fn unstarted_is_named() {
+    let case = Box::pin(case()).await;
+    let mut plan = work_plan("1.0.0", "API note");
+    let mut follow = plan["plans"][0]["body"]["members"][1].clone();
+    follow["_type"] = json!("SUB_PLAN_TASK");
+    follow["id"] = json!("follow");
+    follow["archetype_node_id"] = json!("id12");
+    follow["name"]["value"] = json!("follow");
+    follow["target_plan"] = json!("p2");
+    let mut second = plan["plans"][0].clone();
+    second["id"] = json!("p2");
+    second["archetype_node_id"] = json!("id20");
+    let body = second["body"].as_object_mut().unwrap();
+    body.insert("id".to_owned(), json!("body2"));
+    body.insert("archetype_node_id".to_owned(), json!("id21"));
+    body.remove("discretionary_items");
+    let mut call = follow.clone();
+    call["_type"] = json!("PERFORMABLE_TASK");
+    call["id"] = json!("call");
+    call["archetype_node_id"] = json!("id22");
+    call["name"]["value"] = json!("call");
+    call.as_object_mut().unwrap().remove("target_plan");
+    body.insert("members".to_owned(), json!([call]));
+    plan["plans"][0]["body"]["members"]
+        .as_array_mut()
+        .unwrap()
+        .push(follow);
+    plan["plans"].as_array_mut().unwrap().push(second);
+    let named = json!([{"path": "/plans/0/body/members/2", "class": "SUB_PLAN_TASK"}]);
+
+    let (status, loaded) = case.post("/definition", &plan).await;
+    assert_eq!(StatusCode::CREATED, status, "{loaded}");
+    assert_eq!(named, loaded["not_started"], "{loaded}");
+    approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+    let deployed = case.deployed("1.0.0").await;
+    assert_eq!(named, deployed["not_started"], "{deployed}");
+    let (status, read) = case
+        .get(&format!(
+            "/deployment/{}",
+            deployed["uid"].as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(StatusCode::OK, status, "{read}");
+    assert_eq!(named, read["not_started"], "{read}");
+}
+
 async fn origin_through_the_api() {
     let case = Box::pin(case()).await;
     let mut plan = work_plan("1.0.0", "API note");

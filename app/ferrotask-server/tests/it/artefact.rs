@@ -237,6 +237,12 @@ fn a_plan_loads_after_the_module_it_calls() {
     assert_eq!(Some(0), output.status.code(), "{report}");
     assert!(
         report.contains(
+            "warning: the DECISION_TASK at /plans/0/body/members/0 is not started by this version"
+        ),
+        "{report}"
+    );
+    assert!(
+        report.contains(
             "loaded the definition org.example.hospital::openEHR-PROC-WORK_PLAN.sepsis_screening.v1.0.0-rc.1"
         ),
         "{report}"

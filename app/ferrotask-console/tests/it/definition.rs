@@ -95,6 +95,8 @@ async fn a_release_candidate_is_named_and_waits_for_its_signer() {
         .equals("page.tab", "overview")
         .equals("page.definition.value.name", "Sepsis screening")
         .equals("page.definition.value.next", "sign")
+        .equals("page.definition.value.notStarted.0.class", "DECISION_TASK")
+        .equals("page.definition.value.notStarted.0.count", 1)
         .equals("page.definition.value.definition.kind", "workPlan")
         .equals("page.body.tab", "overview")
         .equals("page.body.usedBy", None::<u8>);

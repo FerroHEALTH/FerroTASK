@@ -5,7 +5,7 @@
 //! a store keeps or refuses.
 
 use ferrotask_operator_api::sort::{ExecutionKey, Key as _};
-use ferrotask_store::execution::listing;
+use ferrotask_store::execution::{attention, listing};
 use ferrotask_store::store::Store;
 
 use crate::support::{admitted, login_as, migrated, run};
@@ -319,9 +319,7 @@ async fn each_execution_that_needs_attention_names_its_first_condition_and_task(
         .iter()
         .map(|(execution, _, _)| uuid::Uuid::parse_str(execution).unwrap())
         .collect();
-    let noted = ferrotask_store::execution::attention::noted(&mut conn, &ids)
-        .await
-        .unwrap();
+    let noted = attention::noted(&mut conn, &ids).await.unwrap();
     let read: Vec<Read<'_>> = noted
         .iter()
         .map(|(execution, noted)| {
@@ -381,11 +379,61 @@ async fn each_execution_that_needs_attention_names_its_first_condition_and_task(
         read[4],
         "a failed task names its item and its due instant"
     );
-    let alone = ferrotask_store::execution::attention::noted(
-        &mut conn,
-        &[uuid::Uuid::parse_str(ATTENDED[0].0).unwrap()],
+    let alone = attention::noted(&mut conn, &[uuid::Uuid::parse_str(ATTENDED[0].0).unwrap()])
+        .await
+        .unwrap();
+    assert_eq!(1, alone.len(), "only the executions asked for are read");
+}
+
+// NOTE: no specification governs the condition: our own design (docs/architecture.md section 12).
+#[tokio::test]
+async fn an_open_dispatch_whose_callback_was_refused_needs_attention_until_it_closes() {
+    if !admitted("an_open_dispatch_whose_callback_was_refused_needs_attention_until_it_closes") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    attended(&owner).await;
+    let [_, _, _, _, _, _, e7, _] = ATTENDED.map(|(execution, _, _)| execution);
+    run(
+        &owner,
+        format!(
+            "INSERT INTO task_plan_execution (plan_execution_id, execution_id, plan_id, execution_number, status, record) \
+             VALUES ('00000000-0000-4000-8000-0000000b7e07', '{e7}', 'p1', 1, 'active', '{{}}'::json); \
+             INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, is_group, item_id, execution_number, state, record) \
+             VALUES ('00000000-0000-4000-8000-0000000c7e07', '{e7}', '00000000-0000-4000-8000-0000000b7e07', false, 't1', 1, 'underway', '{{}}'::json); \
+             INSERT INTO dispatch (correlation_id, execution_id, task_execution_id, service, operation, dispatch_state) \
+             VALUES ('00000000-0000-4000-8000-0000000d7e07', '{e7}', '00000000-0000-4000-8000-0000000c7e07', 'lab', 'order', 'open')"
+        ),
     )
     .await
     .unwrap();
-    assert_eq!(1, alone.len(), "only the executions asked for are read");
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let pool = application.pool();
+    let mut conn = pool.acquire().await.unwrap();
+    let execution = uuid::Uuid::parse_str(e7).unwrap();
+    let correlation = uuid::Uuid::parse_str("00000000-0000-4000-8000-0000000d7e07").unwrap();
+    let quiet = attention::noted(&mut conn, &[execution]).await.unwrap();
+    assert!(quiet.is_empty(), "a dispatch that waits needs nobody");
+    ferrotask_store::dispatch::callback_refused(pool, correlation, "P-COMMIT")
+        .await
+        .unwrap();
+    let noted = attention::noted(&mut conn, &[execution]).await.unwrap();
+    let noted = noted.get(&execution).expect("the execution is noted");
+    assert_eq!("callback_refused", noted.condition.as_str());
+    assert_eq!(Some("P-COMMIT"), noted.refusal.as_deref());
+    assert_eq!(Some("t1"), noted.item_id.as_deref());
+    assert!(noted.since.is_some(), "since the refusal");
+    let before = listing::counted(&mut conn, None).await.unwrap().attention;
+    run(
+        &owner,
+        "UPDATE dispatch SET dispatch_state = 'closed', closed_at = clock_timestamp()".to_owned(),
+    )
+    .await
+    .unwrap();
+    let closed = attention::noted(&mut conn, &[execution]).await.unwrap();
+    assert!(closed.is_empty(), "the task waits no more");
+    assert_eq!(
+        before - 1,
+        listing::counted(&mut conn, None).await.unwrap().attention
+    );
 }

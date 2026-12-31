@@ -17,11 +17,14 @@ import {
     StatCards,
     StatusBadge,
     Textarea,
+    Tooltip,
+    TooltipContent,
+    TooltipTrigger,
     useFormat,
     type DataTableColumn,
     type Stat,
 } from '@ferrohealth/ui';
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { CheckCircle2Icon, RefreshCwIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 
@@ -41,7 +44,7 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
     const reasonId = useId();
     const [selected, setSelected] = useState<string[]>([]);
     const [reason, setReason] = useState('');
-    const [confirming, setConfirming] = useState(false);
+    const [confirming, setConfirming] = useState<'release' | 'discard' | null>(null);
     const [processing, setProcessing] = useState(false);
     const report = page.report.state === 'read' ? page.report.value : null;
     const queues = report?.queues;
@@ -54,7 +57,7 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
         onSuccess: () => {
             setSelected([]);
             setReason('');
-            setConfirming(false);
+            setConfirming(null);
         },
     };
     const decide = (outcome: 'release' | 'discard') =>
@@ -94,6 +97,13 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
           ]
         : [];
 
+    const next: DataTableColumn<Point> = {
+        id: 'next',
+        header: q.next,
+        enableSorting: false,
+        meta: { phone: 'hide' },
+        cell: ({ row }) => (row.original.next ? <span className="tabular-nums">{time(row.original.next)}</span> : null),
+    };
     const columns: DataTableColumn<Point>[] = [
         {
             id: 'point',
@@ -101,12 +111,47 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
             enableSorting: false,
             cell: ({ row }) => <span className="font-mono text-sm">{short(row.original.id)}</span>,
         },
+        ...(held
+            ? [
+                  {
+                      id: 'execution',
+                      header: q.execution,
+                      enableSorting: false,
+                      meta: { phone: 'under' as const },
+                      cell: ({ row }: { row: { original: Point } }) =>
+                          row.original.execution ? (
+                              <Link
+                                  href={`/executions/${row.original.execution}`}
+                                  aria-label={fill(q.openExecution, { execution: short(row.original.execution) })}
+                                  className="font-mono text-sm underline underline-offset-4"
+                              >
+                                  {short(row.original.execution)}
+                              </Link>
+                          ) : (
+                              <span className="flex flex-col text-muted-foreground">
+                                  <span>{q.fromDecision}</span>
+                                  <span className="font-mono text-xs break-all">{row.original.decision}</span>
+                              </span>
+                          ),
+                  },
+              ]
+            : []),
         {
             id: 'template',
             header: q.template,
             enableSorting: false,
             meta: { phone: 'under' },
-            cell: ({ row }) => <span className="font-mono text-sm text-muted-foreground">{row.original.template}</span>,
+            cell: ({ row }) => (
+                <Tooltip>
+                    <TooltipTrigger
+                        render={<span tabIndex={0} />}
+                        className="block max-w-[min(18rem,70vw)] truncate font-mono text-sm text-muted-foreground"
+                    >
+                        {row.original.template}
+                    </TooltipTrigger>
+                    <TooltipContent className="font-mono break-all">{row.original.template}</TooltipContent>
+                </Tooltip>
+            ),
         },
         {
             id: 'status',
@@ -122,10 +167,12 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
         },
         {
             id: 'refusal',
-            header: q.refusal,
+            header: held ? q.heldWhy : q.refusal,
             enableSorting: false,
-            meta: { phone: 'hide' },
-            cell: ({ row }) => row.original.refusal,
+            meta: { phone: held ? 'under' : 'hide' },
+            // The server's class of a point whose key the CDR shows nothing of after a restore.
+            cell: ({ row }) =>
+                row.original.refusal === 'restored' ? q.restored : (row.original.refusal ?? (held ? q.byHalt : null)),
         },
         {
             id: 'request',
@@ -134,14 +181,7 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
             meta: { phone: 'hide' },
             cell: ({ row }) => <span className="font-mono text-sm text-muted-foreground">{row.original.request}</span>,
         },
-        {
-            id: 'next',
-            header: q.next,
-            enableSorting: false,
-            meta: { phone: 'hide' },
-            cell: ({ row }) =>
-                row.original.next ? <span className="tabular-nums">{time(row.original.next)}</span> : null,
-        },
+        ...(held ? [] : [next]),
     ];
 
     const actions = held ? (
@@ -162,11 +202,11 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
             <Button
                 variant="destructive"
                 disabled={processing || reason.trim() === ''}
-                onClick={() => setConfirming(true)}
+                onClick={() => setConfirming('discard')}
             >
                 {q.discard(selected.length, number(selected.length))}
             </Button>
-            <Button disabled={processing || reason.trim() === ''} onClick={() => decide('release')}>
+            <Button disabled={processing || reason.trim() === ''} onClick={() => setConfirming('release')}>
                 {q.release(selected.length, number(selected.length))}
             </Button>
         </div>
@@ -275,8 +315,17 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
                 ) : null}
             </div>
             <ConfirmDialog
-                open={confirming}
-                onOpenChange={setConfirming}
+                open={confirming === 'release'}
+                onOpenChange={(open) => setConfirming(open ? 'release' : null)}
+                title={q.releaseTitle(selected.length, number(selected.length))}
+                description={q.releaseLine}
+                confirmLabel={q.confirmRelease}
+                onConfirm={() => decide('release')}
+                processing={processing}
+            />
+            <ConfirmDialog
+                open={confirming === 'discard'}
+                onOpenChange={(open) => setConfirming(open ? 'discard' : null)}
                 title={q.discardTitle(selected.length, number(selected.length))}
                 description={q.discardLine}
                 confirmLabel={q.confirmDiscard}

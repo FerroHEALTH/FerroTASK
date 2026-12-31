@@ -1,0 +1,1 @@
+- The console's list of held documents links each one to its execution, or names the decision record of a score, and says why it is held. A release asks for confirmation with the number of documents, and tells the operator to look at each patient's record first (#1491).

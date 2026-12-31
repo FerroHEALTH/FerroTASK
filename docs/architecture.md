@@ -892,7 +892,7 @@ completion off a task that commits to an EHR (section 7.3).
 
 The subtypes are the draft's: `HAND_OFF_TASK`, `EXTERNAL_REQUEST_TASK`,
 `SYSTEM_REQUEST_TASK`, `SUB_PLAN_TASK` and `DECISION_TASK`. The engine
-commences a sub-plan task and a decision task at once.
+commences a sub-plan task and a decision task at once. No lane of the server starts these two or a hand-off yet, nor makes a `DECISION_CALL` (#1492): the task stays `available`, as `artefact check`, the `not_started` of the API and the console say.
 
 A sub-plan or hand-off task ends in the state of the plan it started, by
 the draft's plan status table (section 7.3). `ferrotask_engine::dispatch`
@@ -912,8 +912,8 @@ endpoint the dispatch was sent to, so one configured system cannot report
 on another's dispatch: FerroTASK's own design, since the draft leaves
 authentication to the binding. One whose id names no open dispatch, or that
 comes from another sender, is refused and recorded nowhere in an execution,
-and an accepted one's outcome moves the task as section 7.3 gives. Entries a callback
-reports join the task execution's `reported_entries`, held to one EHR.
+and an accepted one's outcome moves the task as section 7.3 gives. A matched one that would have ended the wait and is refused leaves its time and refusal code on the dispatch, for the operator (section 12). Entries a callback reports
+join the task execution's `reported_entries`, held to one EHR.
 
 The binding is FerroTASK's own design. A callback is a `POST` to
 `/callback_notification` (section 11.1) behind the guard of section 11.5, with the scope
@@ -1142,7 +1142,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `proposal` | each `PROPOSAL` of section 7.3: its uid, execution, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
 | `hold` | each `HOLD` of section 7.3: its uid, execution, task execution, state, `hold_until`, the record as canonical JSON, row version | inserted `open`, at most one per task execution; ended once under its row version, never reopened |
 | `suspension` | the task executions a `suspend_execution` suspended, which its `resume_execution` resumes while they stay suspended (PROC 2.0.0 draft, "Aggregate state") | rows live only while the execution is suspended |
-| `dispatch` | each dispatch FerroTASK made (7.6): its correlation id, execution, task execution, the system operation or organisation it went to, its state and times; no patient | inserted with the dispatch, `open` while its task waits for a callback, at most one open per task execution; closed when the task ends, never reopened; erased with its subject's executions |
+| `dispatch` | each dispatch FerroTASK made (7.6): its correlation id, execution, task execution, the system operation or organisation it went to, its state and times, and the time and code of the last refused callback; no patient | inserted with the dispatch, `open` while its task waits for a callback, at most one open per task execution; closed when the task ends, never reopened; erased with its subject's executions |
 | `dispatch_due` | each task execution that became `available` and waits for the dispatch lane (7.6): its id, when it was marked, and for a proposed or refused dispatch the settings version it is held under, cleared when a context value of its execution changes; no patient | inserted by a trigger on `item_execution`; deleted by the lane once dispatched or not the engine's to dispatch, and with its task execution |
 | `timer` | timer id, execution, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and references only in the clear, with every subject identifier pseudonymised and every evaluation result sealed (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
@@ -2944,13 +2944,14 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   carries no `actions` unless the deployment renders its openEHR draft as a
   FHIR resource through a mapping outside the draft; FerroTASK acts on an accepted
   suggestion's actions as proposals a person completes (section 10.1).
+- **What was left out.** A call that passed over an unfinished document, or over entries about somebody else where the patient has none, adds one `info` card: counts, no clinical value, the module's title as `source.label`, no `uuid`. Only an unfinished document is said to be why advice is missing. Our own design.
 - **No `systemActions`.** The draft's rendering never produces them, since
   CDS Hooks 2.0.1 defines them as "Actions that the CDS Service proposes to
   auto-apply", with no user in the path. FerroTASK returns no
   `systemActions` array at all, and every suggestion stays one a user
   accepts.
 - **`source.label`.** It is the source's term text in the rendering
-  language (master09, `CARD_DEFINITION.source_label`), which every card
+  language (master09, `CARD_DEFINITION.source_label`), which every card of a module
   carries, so the module's author names the source of the content and
   FerroTASK never names itself as the source.
 - **Language.** CDS Hooks 2.0.1 carries no locale in a request. The card
@@ -3540,8 +3541,8 @@ API address.
 
 - **Executions**: the list opens on the tab of what needs attention
   (`attention=true`: a `held` or `commit pending` point, or in a running
-  execution an overdue timer, a `failed` item no retry answers or a `pending`
-  proposal), beside the tabs Active, Ended (every terminal status) and All
+  execution an overdue timer, a `failed` item no retry answers, a refused
+  callback of an open dispatch or a `pending` proposal), beside the tabs Active, Ended (every terminal status) and All
   (with a status filter), counted by `/execution_count` (ended since the start
   of the UTC day), which names no execution and so writes no access record. An
   execution's page opens with a banner for what is overdue (an open item past
