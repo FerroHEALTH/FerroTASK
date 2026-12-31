@@ -29,17 +29,20 @@ pub(crate) struct Gathered {
     pub(crate) unfinished: BTreeSet<(String, u32)>,
     /// The entries in an inactive version.
     pub(crate) inactive: BTreeSet<(String, u32)>,
-    /// The entries about another person than the subject of the EHR.
+    /// The entries about another person than the subject of the EHR, where
+    /// the subject has no finished entry of their own.
     pub(crate) other_subject: BTreeSet<(String, u32)>,
-    /// The data requirements left without a present value while an entry of
-    /// theirs was left out, and the inputs they fill.
+    /// The data requirements left without a present value while an
+    /// unfinished or inactive entry of theirs was left out, and the inputs
+    /// they fill.
     pub(crate) unread: BTreeSet<String>,
 }
 
 impl Gathered {
-    /// Whether nothing was left out.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.unfinished.is_empty() && self.inactive.is_empty() && self.other_subject.is_empty()
+    /// Whether an entry was left out that, once finished or active, could
+    /// give the patient a value.
+    pub(crate) fn withholds(&self) -> bool {
+        !self.unfinished.is_empty() || !self.inactive.is_empty()
     }
 
     /// Adds what `other` gathered.
@@ -106,7 +109,8 @@ pub struct LeftOut {
     pub unfinished: usize,
     /// The documents in an inactive version.
     pub inactive: usize,
-    /// The entries about another person than the subject of the EHR.
+    /// The entries about another person than the subject of the EHR, where
+    /// the subject has no finished entry of their own.
     pub other_subject: usize,
     /// Whether an input, a condition, a rule or an output stayed without an
     /// answer because of it.

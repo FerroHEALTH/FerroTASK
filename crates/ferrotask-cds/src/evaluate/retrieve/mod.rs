@@ -494,6 +494,9 @@ pub(crate) fn retrieve(
         *count = count.saturating_add(1);
         left.insert((candidate.source.document(), candidate.position));
     }
+    if !built.is_empty() {
+        left_out.other_subject.clear();
+    }
     let retrieved = rows::retrieve(
         requirement,
         &run.clock().now,

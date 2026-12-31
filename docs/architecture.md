@@ -2942,10 +2942,10 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   carries no `actions` unless the deployment renders its openEHR draft as a
   FHIR resource through a mapping outside the draft; FerroTASK acts on an accepted
   suggestion's actions as proposals a person completes (section 10.1).
-- **What was left out.** A call that passed over an unfinished document or an
-  entry about somebody else adds one `info` card: counts and kinds, no clinical
-  value, the module's title as `source.label`, no `uuid`, so no feedback. It
-  says when no advice could be given for that reason. Our own design.
+- **What was left out.** A call that passed over an unfinished document, or over
+  entries about somebody else where the patient has none, adds one `info` card:
+  counts, no clinical value, the module's title as `source.label`, no `uuid`. Only
+  an unfinished document is said to be why advice is missing. Our own design.
 - **No `systemActions`.** The draft's rendering never produces them, since
   CDS Hooks 2.0.1 defines them as "Actions that the CDS Service proposes to
   auto-apply", with no user in the path. FerroTASK returns no

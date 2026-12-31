@@ -355,7 +355,8 @@ pub(crate) fn start<'a>(
         let mut collected = shared.collected.borrow_mut();
         for found in retrieved {
             let mut left = found.left_out;
-            if !left.is_empty() && found.record.state != ValueState::Present {
+            // NOTE: no specification governs this: our own design; an entry about somebody else never answers for the patient, so it is no reason for silence.
+            if left.withholds() && found.record.state != ValueState::Present {
                 left.unread.insert(found.record.requirement.clone());
             }
             collected.left_out.extend(left);

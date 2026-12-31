@@ -121,7 +121,15 @@ async fn evaluated(histories: Vec<(&str, History)>) -> Evaluation {
 
 /// Evaluates as [`evaluated`] does, with the composition `open` in a form.
 async fn edited(histories: Vec<(&str, History)>, open: Option<Value>) -> Evaluation {
-    let module = loaded(&example());
+    evaluated_by(&loaded(&example()), histories, open).await
+}
+
+/// Evaluates `module` as [`edited`] does.
+async fn evaluated_by(
+    module: &LoadedModule,
+    histories: Vec<(&str, History)>,
+    open: Option<Value>,
+) -> Evaluation {
     let ehr = EhrId::new(EHR);
     let mut cdr = FixtureCdr::default();
     let mut rows = Vec::new();
@@ -155,10 +163,10 @@ async fn edited(histories: Vec<(&str, History)>, open: Option<Value>) -> Evaluat
             );
         }
     }
-    evaluate(&module, cdr, rows, open).await
+    evaluate(module, cdr, rows, open).await
 }
 
-/// Evaluates `module` over `cdr`, whose compiled query answers `rows`, with
+/// Evaluates `module` over `cdr`, whose compiled queries answer `rows`, with
 /// the composition `open` in a form.
 async fn evaluate(
     module: &LoadedModule,
@@ -181,17 +189,19 @@ async fn evaluate(
     }))
     .expect("a request");
     let admitted = admit(module, request, &std::collections::BTreeMap::new()).expect("admitted");
-    let cdr = cdr.with_rows(
-        module.requirements()[0].stored_query().query(),
-        Some(&ehr),
-        Rows {
-            columns: vec![Column {
-                name: "#0".to_owned(),
-                path: None,
-            }],
-            rows,
-        },
-    );
+    let cdr = module.requirements().iter().fold(cdr, |cdr, requirement| {
+        cdr.with_rows(
+            requirement.stored_query().query(),
+            Some(&ehr),
+            Rows {
+                columns: vec![Column {
+                    name: "#0".to_owned(),
+                    path: None,
+                }],
+                rows: rows.clone(),
+            },
+        )
+    });
     let now = "2026-03-31T10:00:00+00:00[UTC]"
         .parse::<jiff::ZonedDateTime>()
         .expect("an instant");
@@ -561,14 +571,83 @@ async fn an_inactive_version_alone_gives_a_card_that_no_advice_could_be_given() 
 #[tokio::test]
 async fn entries_about_somebody_else_are_counted_on_the_card_one_by_one() {
     let mother = about(diagnoses(), &related("10", "mother"));
+    let evaluation = evaluated(vec![(OTHER, vec![("532", Some(mother))])]).await;
+    assert_eq!(
+        Some("2 entries about somebody else were not used".to_owned()),
+        notice(&evaluation, "en")
+    );
+}
+
+#[tokio::test]
+async fn an_entry_about_somebody_else_beside_the_patient_s_own_gives_no_card() {
+    let mother = about(diagnoses(), &related("10", "mother"));
     let evaluation = evaluated(vec![
         (OBJECT, vec![("532", Some(diagnoses()))]),
         (OTHER, vec![("532", Some(mother))]),
     ])
     .await;
     assert!(evaluation.result.cards.is_some(), "the module's own card");
+    assert_eq!(None, notice(&evaluation, "en"));
+}
+
+/// The example with a required input of one value, the latest diagnosis.
+fn of_one_value() -> LoadedModule {
+    loaded(&crate::fixture::variant(|module| {
+        let mut latest = module["data_requirements"][0].clone();
+        latest["name"] = "latest_problem".into();
+        latest["cardinality"] = "one".into();
+        latest["reduction"] = "latest".into();
+        module["data_requirements"]
+            .as_array_mut()
+            .expect("the requirements")
+            .push(latest);
+        module["inputs"]
+            .as_array_mut()
+            .expect("the inputs")
+            .push(json!({
+                "_type": "INPUT_DEFINITION",
+                "name": "latest_diagnosis",
+                "type": "DV_CODED_TEXT",
+                "min": 1,
+                "data_requirement": "latest_problem",
+                "element": "diagnosis"
+            }));
+        for name in ["latest_problem", "latest_diagnosis"] {
+            crate::fixture::add_term(module, name);
+        }
+    }))
+}
+
+#[tokio::test]
+async fn an_entry_about_somebody_else_is_never_why_no_advice_could_be_given() {
+    let mother = about(diagnoses(), &related("10", "mother"));
+    let histories = vec![(OTHER, vec![("532", Some(mother))])];
+    let evaluation = evaluated_by(&of_one_value(), histories, None).await;
+    assert_eq!(
+        Some(vec!["latest_diagnosis".to_owned()]),
+        evaluation.result.unmet_requirements,
+        "the patient has no value of their own"
+    );
     assert_eq!(
         Some("2 entries about somebody else were not used".to_owned()),
+        notice(&evaluation, "en")
+    );
+}
+
+#[tokio::test]
+async fn a_draft_beside_an_entry_about_somebody_else_is_why_no_advice_could_be_given() {
+    let mother = about(diagnoses(), &related("10", "mother"));
+    let histories = vec![
+        (OBJECT, vec![("553", Some(diagnoses()))]),
+        (OTHER, vec![("532", Some(mother))]),
+    ];
+    let evaluation = evaluated_by(&of_one_value(), histories, None).await;
+    assert_eq!(
+        Some(
+            "No advice could be given: 1 unfinished document and 2 entries about somebody else \
+             were not used"
+                .to_owned()
+        ),
         notice(&evaluation, "en")
     );
 }
