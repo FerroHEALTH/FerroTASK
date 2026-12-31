@@ -279,6 +279,7 @@ export const nl: ConsoleMessages = {
         template: 'Template',
         cdrStatus: 'CDR-status',
         refusal: 'Soort weigering',
+        restored: 'Na een herstel: kijk in het dossier, de invoer kan verwijderd of afgeschermd zijn',
         request: 'Request-id',
         next: 'Volgende poging',
         attempts: 'Pogingen',
