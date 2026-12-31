@@ -326,12 +326,12 @@ pub struct Claimed {
     composition_sealed: Vec<u8>,
     act_sealed: Option<Vec<u8>>,
     data_category: Option<String>,
-    /// Whether the CDR's silence on the key proves nothing: the execution is
-    /// older than a restore, and no operator has released the point.
+    /// Whether the CDR's silence on the key proves nothing: the point or its
+    /// execution is older than a restore, and no operator has released the
+    /// point since that restore.
     ///
-    /// Such an execution can derive a key again that it committed under in
-    /// the lost window (`docs/architecture.md` section 9.4). A decision
-    /// record's key names a record made anew, so it is never one of those.
+    /// The lost window may have committed under the key (`docs/architecture.md`
+    /// section 9.4).
     pub restored: bool,
 }
 

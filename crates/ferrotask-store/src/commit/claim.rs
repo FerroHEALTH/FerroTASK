@@ -6,9 +6,12 @@
 /// The SQL column, over a `commit_point` row, of [`Claimed::restored`].
 macro_rules! restored_column {
     () => {
-        "(decided_by IS NULL AND EXISTS (SELECT 1 FROM work_plan_execution e \
-           JOIN restore_epoch r ON r.record_kind = 'epoch' AND e.created_at <= r.restored_at \
-         WHERE e.execution_id = commit_point.execution_id))"
+        "EXISTS (SELECT 1 FROM restore_epoch r WHERE r.record_kind = 'epoch' \
+           AND (released_at IS NULL OR released_at <= r.restored_at) \
+           AND (commit_point.created_at <= r.restored_at OR EXISTS ( \
+             SELECT 1 FROM work_plan_execution e \
+             WHERE e.execution_id = commit_point.execution_id \
+               AND e.created_at <= r.restored_at)))"
     };
 }
 
