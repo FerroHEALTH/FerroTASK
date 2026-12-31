@@ -15,7 +15,6 @@ use ferrotask_engine::change::poll;
 use ferrotask_engine::change::watch::{WatchSpec, specs};
 use ferrotask_engine::governance::Deployment;
 use ferrotask_engine::retrieve::templates::Templates;
-use ferrotask_engine::retrieve::versions::unfinished_query;
 use ferrotask_server::deploy::{DeployError, Deployer, Request, Unregistered, check_watched};
 use ferrotask_server::hooks::catalog::StoreCatalog;
 use ferrotask_server::registration;
@@ -246,7 +245,6 @@ async fn every_stored_query_is_registered_before_the_version() {
         vec![
             format!("register {}", queries[0].query().name()),
             format!("register {}", queries[1].query().name()),
-            format!("register {}", unfinished_query().query().name()),
             format!("register {}", key_query(Reads::Latest).query().name()),
         ],
         calls,
@@ -451,9 +449,7 @@ async fn a_start_registers_the_queries_on_a_cdr_that_holds_those_of_an_earlier_v
         "the earlier version's query stays as it is"
     );
     assert_eq!(
-        Some(unfinished_query().aql()),
-        registered
-            .get(unfinished_query().query())
-            .map(String::as_str)
+        Some(poll::stored().aql()),
+        registered.get(poll::stored().query()).map(String::as_str)
     );
 }

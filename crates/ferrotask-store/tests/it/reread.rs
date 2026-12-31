@@ -12,7 +12,7 @@
     reason = "a test fixture built as canonical JSON, the wire seam of the generated model"
 )]
 
-use ferrotask_engine::cdr::{Column, EhrId, Query, Rows};
+use ferrotask_engine::cdr::{Column, EhrId, Query, Rows, VersionUid};
 use ferrotask_engine::change::watch::{WatchSpec, specs};
 use ferrotask_engine::retrieve::templates::Templates;
 use ferrotask_store::execution;
@@ -24,7 +24,7 @@ use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::watch::{self, Due, NewWatch, Watched};
 use ferrotask_testkit::cdr::FixtureCdr;
-use ferrotask_testkit::seed::{NOTE_ARCHETYPE, NOTE_TEXT_PATH, TEMPLATE, TEMPLATE_ID};
+use ferrotask_testkit::seed::{self, NOTE_ARCHETYPE, NOTE_TEXT_PATH, TEMPLATE, TEMPLATE_ID};
 use ferrotask_testkit::systems::FixtureSystems;
 use jiff::{Timestamp, ZonedDateTime};
 use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
@@ -38,6 +38,9 @@ use crate::records::{self, EHR, plan_of, recording};
 use crate::support::{admitted, application_store};
 
 const EXECUTION: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0e11);
+
+/// The version of the one note the CDR holds.
+const NOTE_VERSION: &str = "8e7f6a5b-1c2d-4e3f-9a8b-7c6d5e4f3a2b::ferrotask::1";
 
 /// The context of the watched variable `notes`: every note's text, read by
 /// a stored query and watched on the notes with a currency of a day.
@@ -80,10 +83,12 @@ fn cell(json: &str) -> Box<RawValue> {
 }
 
 /// The CDR the variable is read from: its stored query gives `texts`, and
-/// the requirement's compiled query one note whose composition started at
+/// the requirement's compiled query the version of one note, started at
 /// `started`.
 fn cdr(texts: &[&str], started: &str) -> FixtureCdr {
     let ehr = EhrId::new(EHR);
+    let mut note: serde_json::Value = serde_json::from_str(&seed::note(1)).unwrap();
+    note["context"]["start_time"]["value"] = started.into();
     let spec = spec();
     let compiled = spec.requirements()[0]
         .request(
@@ -113,22 +118,17 @@ fn cdr(texts: &[&str], started: &str) -> FixtureCdr {
             &compiled,
             Some(&ehr),
             Rows {
-                columns: ["#0", "#1", "#2"]
-                    .map(|name| Column {
-                        name: name.to_owned(),
-                        path: None,
-                    })
-                    .to_vec(),
-                rows: vec![vec![
-                    cell(r#""8e7f6a5b-1c2d-4e3f-9a8b-7c6d5e4f3a2b::ferrotask::1""#),
-                    cell(&format!(
-                        r#"{{"_type":"DV_DATE_TIME","value":"{started}"}}"#
-                    )),
-                    cell(&format!(
-                        r#"{{"_type":"EVALUATION","archetype_node_id":"{NOTE_ARCHETYPE}"}}"#
-                    )),
-                ]],
+                columns: vec![Column {
+                    name: "#0".to_owned(),
+                    path: None,
+                }],
+                rows: vec![vec![cell(&format!(r#""{NOTE_VERSION}""#))]],
             },
+        )
+        .with_composition(
+            ehr,
+            VersionUid::new(NOTE_VERSION),
+            serde_json::from_value(note).unwrap(),
         )
 }
 

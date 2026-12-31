@@ -29,7 +29,7 @@ use ferrotask_cdr::error::{CdrError, Operation};
 use ferrotask_cdr::existence::ExistenceAnswer;
 use ferrotask_engine::cdr::{
     CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, QueryRequest, Rows, StoredQuery,
-    StoredVersion, Subject, Template, TemplateId, VersionUid,
+    StoredVersion, Subject, Template, TemplateId, VersionAt, VersionUid,
 };
 use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead};
 use openehr_rm::v1_2::composition::composition::Composition;
@@ -451,19 +451,25 @@ where
     async fn version(
         &self,
         ehr: &EhrId,
-        version: &VersionUid,
+        at: &VersionAt,
     ) -> Result<Option<StoredVersion>, CdrError> {
         let place = self.reserve(Operation::ReadVersion).await?;
-        let ended = self.port.version(ehr, version).await;
-        let read = ended
-            .as_ref()
-            .ok()
-            .and_then(Option::as_ref)
-            .and_then(|read| read.composition.as_ref());
+        let ended = self.port.version(ehr, at).await;
+        let found = ended.as_ref().ok().and_then(Option::as_ref);
+        let read = found.and_then(|found| Some((found.composition.as_ref()?, &found.uid)));
+        let (name, asked) = match at {
+            VersionAt::Uid(version) => {
+                ("versioned_composition_version_get_by_id", version.as_str())
+            }
+            VersionAt::LatestOf(version) => (
+                "versioned_composition_version_get_at_time",
+                version.object(),
+            ),
+        };
         let evidence = match read {
-            Some(read) => Evidence::reached(
+            Some((composition, uid)) => Evidence::reached(
                 Basis::Returned,
-                vec![root(read.composition(), Some(version.as_str()))],
+                vec![root(composition.composition(), Some(uid.as_str()))],
             ),
             None => Evidence::unreadable(Unreadable::NoObject),
         };
@@ -471,12 +477,12 @@ where
         let call = Call {
             operation: Operation::ReadVersion,
             action: Action::Read,
-            name: "versioned_composition_version_get_by_id",
+            name,
             subject: DataSubject {
                 ehrs: self.ehrs([ehr]),
                 ..DataSubject::default()
             },
-            resource: Some(version.as_str().to_owned()),
+            resource: Some(found.map_or(asked, |found| found.uid.as_str()).to_owned()),
             stored_query: None,
         };
         self.read_recorded(place, call, ended, evidence, delivered)

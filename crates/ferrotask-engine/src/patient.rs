@@ -23,7 +23,7 @@ use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 
-use crate::cdr::{CdrPort, EhrId, LifecycleCode, VersionUid};
+use crate::cdr::{CdrPort, EhrId, LifecycleCode, VersionAt, VersionUid};
 
 /// Why an entry or a commit is refused for the task's patient.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -172,7 +172,7 @@ pub async fn place<C: CdrPort>(
                 }),
         };
         let version = match named {
-            Some(uid) => cdr.version(&ehr, &uid).await?,
+            Some(uid) => cdr.version(&ehr, &VersionAt::Uid(uid)).await?,
             None => None,
         }
         .filter(|version| version.composition.is_some());

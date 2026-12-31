@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use ferrotask_cdr::error::Refusal;
 use ferrotask_engine::cdr::{
     CdrPort, Column, Commit, EhrId, Parameter, Query, QueryRequest, StoredQuery, Subject, Template,
-    TemplateId, VersionUid,
+    TemplateId, VersionAt, VersionUid,
 };
 use http::StatusCode;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -561,10 +561,11 @@ async fn a_version_is_read_with_its_state_and_its_predecessor() {
             .mount(&server)
             .await;
         let read = adapter(&server.uri())
-            .version(&EhrId::new(EHR), &VersionUid::new(VERSION))
+            .version(&EhrId::new(EHR), &VersionAt::Uid(VersionUid::new(VERSION)))
             .await
             .unwrap()
             .expect("the version");
+        assert_eq!(VERSION, read.uid.as_str());
         assert_eq!(state, read.state);
         assert_eq!(Some(VersionUid::new(below.clone())), read.preceding);
         assert_eq!(held, read.composition.is_some());
@@ -580,9 +581,47 @@ async fn a_version_the_cdr_does_not_know_is_absent_and_a_refused_read_is_an_erro
             .mount(&server)
             .await;
         let read = adapter(&server.uri())
-            .version(&EhrId::new(EHR), &VersionUid::new(VERSION))
+            .version(&EhrId::new(EHR), &VersionAt::Uid(VersionUid::new(VERSION)))
             .await;
         assert_eq!(absent, matches!(read, Ok(None)), "{status}");
         assert_eq!(!absent, read.is_err(), "{status}");
+    }
+}
+
+// NOTE: ITS-REST 1.1.0 versioned_composition_version_get_at_time: "otherwise retrieves the latest VERSION".
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures are the wire's JSON"
+)]
+async fn the_latest_version_is_asked_with_no_time_and_names_itself() {
+    let object = VERSION.split("::").next().unwrap();
+    let named = serde_json::json!({
+        "_type": "ORIGINAL_VERSION",
+        "uid": {"_type": "OBJECT_VERSION_ID", "value": VERSION}
+    });
+    let unnamed = serde_json::json!({"_type": "ORIGINAL_VERSION"});
+    for (body, answers) in [(named, true), (unnamed, false)] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/openehr/v1/ehr/{EHR}/versioned_composition/{object}/version"
+            )))
+            .and(wiremock::matchers::query_param_is_missing(
+                "version_at_time",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let older = VersionUid::new(format!("{object}::example.org::1"));
+        let read = adapter(&server.uri())
+            .version(&EhrId::new(EHR), &VersionAt::LatestOf(older))
+            .await;
+        assert_eq!(
+            answers.then(|| VersionUid::new(VERSION)),
+            read.ok().flatten().map(|version| version.uid),
+            "a version that names no identifier is unread"
+        );
     }
 }

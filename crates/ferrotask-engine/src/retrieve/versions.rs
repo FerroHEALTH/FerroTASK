@@ -11,10 +11,9 @@
 //! the retrieve can count its entries. An entry counts when it is about the
 //! subject of the EHR ([`about_subject`]).
 //!
-//! The compiled queries find an entry in latest versions alone, so an
-//! unfinished version that dropped an entry would hide a finished one.
-//! [`read`] therefore also asks [`unfinished_query`] for the compositions
-//! whose latest version is not known to be complete.
+//! The compiled queries name every version that holds an entry, so a finished
+//! version is found below a draft that dropped it, and [`read`] starts from
+//! the latest version of each composition they name.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,36 +25,10 @@ use serde_json::Value;
 use serde_json::value::to_raw_value;
 
 use crate::cdr::{
-    CdrPort, Column, CompositionVersion, EhrId, LifecycleCode, PagedError, Parameter, QueryRequest,
-    Rows, StoredQuery, VersionUid, query_all,
+    CdrPort, Column, CompositionVersion, EhrId, LifecycleCode, PagedError, Rows, VersionAt,
+    VersionUid,
 };
-use crate::retrieve::compile::{CompiledRequirement, EHR_PARAMETER, ENTRY_CLASSES};
-
-/// The AQL of [`unfinished_query`].
-const UNFINISHED: &str = "SELECT v/uid/value AS version_uid \
-FROM EHR e[ehr_id/value=$ehr_id] CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
-WHERE NOT EXISTS v/lifecycle_state/defining_code/code_string \
-OR v/lifecycle_state/defining_code/code_string != '532' \
-ORDER BY v/uid/value ASC";
-
-/// Returns the stored query that names the compositions of one EHR whose
-/// latest version is not known to be complete.
-#[must_use]
-pub fn unfinished_query() -> StoredQuery {
-    StoredQuery::named(UNFINISHED)
-}
-
-/// Returns the request that runs [`unfinished_query`] for `ehr`.
-#[must_use]
-pub fn unfinished_request(ehr: &EhrId) -> QueryRequest {
-    let mut request = QueryRequest::new(unfinished_query().query().clone());
-    request.ehr = Some(ehr.clone());
-    request.parameters.insert(
-        EHR_PARAMETER.to_owned(),
-        Parameter::Text(ehr.as_str().to_owned()),
-    );
-    request
-}
+use crate::retrieve::compile::{CompiledRequirement, ENTRY_CLASSES};
 
 /// What a version read is to the retrieve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,8 +56,8 @@ pub struct Held {
 /// Why the versions to read were not found.
 #[derive(Debug, thiserror::Error)]
 pub enum VersionsError<E: std::error::Error + 'static> {
-    /// The CDR failed the query for the unfinished versions.
-    #[error("the CDR did not answer the query for the unfinished versions")]
+    /// The CDR failed the query that names the versions.
+    #[error("the CDR did not answer the query that names the versions")]
     Query(#[source] PagedError<E>),
     /// The CDR failed the read of a version.
     #[error("the CDR did not answer the read of a composition version")]
@@ -115,13 +88,11 @@ pub fn named<E: std::error::Error + 'static>(
         .collect()
 }
 
-/// Reads through `cdr` each composition of `ehr` that `latest` names or
-/// whose latest version is not known to be complete, in the version the
-/// draft reads, with the versions passed over on the way.
+/// Reads through `cdr` each composition of `ehr` that `versions` names, in
+/// the version the draft reads, with the versions passed over on the way.
 ///
-/// One composition is read once: a later name of it replaces an earlier
-/// one, and the unfinished versions are asked for last. A version the CDR
-/// no longer answers ends the search as a deletion does.
+/// One composition is read once, from its latest version downwards. A
+/// version the CDR no longer answers ends the search as a deletion does.
 ///
 /// # Errors
 ///
@@ -129,31 +100,27 @@ pub fn named<E: std::error::Error + 'static>(
 pub async fn read<C: CdrPort + Sync>(
     cdr: &C,
     ehr: &EhrId,
-    latest: Vec<VersionUid>,
+    versions: Vec<VersionUid>,
 ) -> Result<Vec<Held>, VersionsError<C::Error>> {
-    let unfinished = query_all(cdr, &unfinished_request(ehr))
-        .await
-        .map_err(VersionsError::Query)?;
-    let heads: BTreeMap<String, VersionUid> = latest
+    let named: BTreeMap<String, VersionUid> = versions
         .into_iter()
-        .chain(named(&unfinished)?)
         .map(|uid| (uid.object().to_owned(), uid))
         .collect();
-    let mut held = Vec::with_capacity(heads.len());
-    for head in heads.into_values() {
+    let mut held = Vec::with_capacity(named.len());
+    for uid in named.into_values() {
         let mut seen = BTreeSet::new();
-        let mut next = Some(head);
-        while let Some(uid) = next.take() {
-            if !seen.insert(uid.clone()) {
-                break;
-            }
+        let mut next = Some(VersionAt::LatestOf(uid));
+        while let Some(at) = next.take() {
             let Some(version) = cdr
-                .version(ehr, &uid)
+                .version(ehr, &at)
                 .await
                 .map_err(VersionsError::Version)?
             else {
                 break;
             };
+            if !seen.insert(version.uid.clone()) {
+                break;
+            }
             let standing = match version.state {
                 LifecycleCode::Complete => Standing::Read,
                 LifecycleCode::Incomplete | LifecycleCode::Abandoned | LifecycleCode::Other => {
@@ -164,13 +131,13 @@ pub async fn read<C: CdrPort + Sync>(
             };
             if let Some(composition) = version.composition {
                 held.push(Held {
-                    uid,
+                    uid: version.uid,
                     standing,
                     composition,
                 });
             }
             if standing == Standing::Unfinished {
-                next = version.preceding;
+                next = version.preceding.map(VersionAt::Uid);
             }
         }
     }

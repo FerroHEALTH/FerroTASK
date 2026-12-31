@@ -200,8 +200,8 @@ async fn a_placement_says_when_an_entry_is_of_a_version_that_is_not_complete() {
             .unwrap();
         let cdr = cdr().with_version(
             EhrId::new(HELD_IN),
-            VersionUid::new(VERSION),
             StoredVersion {
+                uid: VersionUid::new(VERSION),
                 state: LifecycleCode::of(Some(code)),
                 preceding: None,
                 composition: read,

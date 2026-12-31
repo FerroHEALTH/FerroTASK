@@ -99,7 +99,7 @@ fn related(code: &str, rubric: &str) -> Value {
 }
 
 /// Evaluates the example over a CDR that holds `histories`, its query
-/// answering the latest version of each that holds an entry.
+/// answering every version of each that holds an entry.
 async fn evaluated(histories: Vec<(&str, History)>) -> Evaluation {
     edited(histories, None).await
 }
@@ -111,19 +111,18 @@ async fn edited(histories: Vec<(&str, History)>, open: Option<Value>) -> Evaluat
     let mut cdr = FixtureCdr::default();
     let mut rows = Vec::new();
     for (object, history) in histories {
-        let last = history.len();
         for (index, (code, content)) in history.into_iter().enumerate() {
             let n = index + 1;
             let entries = content.as_ref().is_some_and(|c| c.get("content").is_some());
-            if n == last && entries {
+            if entries {
                 rows.push(vec![
                     serde_json::value::to_raw_value(&uid(object, n)).expect("a cell"),
                 ]);
             }
             cdr = cdr.with_version(
                 ehr.clone(),
-                VersionUid::new(uid(object, n)),
                 StoredVersion {
+                    uid: VersionUid::new(uid(object, n)),
                     state: LifecycleCode::of(Some(code)),
                     preceding: (n > 1).then(|| VersionUid::new(uid(object, n - 1))),
                     composition: content.map(|content| {
@@ -383,7 +382,7 @@ async fn a_draft_and_an_abandoned_one_over_a_finished_version_give_the_finished_
     assert!(!evaluation.inputs_present, "A-INPUTS holds the act");
 }
 
-// NOTE: CDS 3.0.0 draft master06, "The compiled query": a draft that dropped the entry gives the query no row, and the finished version is still read.
+// NOTE: CDS 3.0.0 draft master06, "The compiled query": every version is asked, so a draft that dropped the entry leaves the finished version to be read.
 #[tokio::test]
 async fn a_draft_that_dropped_the_entries_hides_no_finished_one() {
     let evaluation = evaluated(vec![(
@@ -398,6 +397,25 @@ async fn a_draft_that_dropped_the_entries_hides_no_finished_one() {
         (ValueState::Present, None, vec![uid(OBJECT, 1)], Vec::new()),
         told(&evaluation)
     );
+}
+
+/// The entry was struck in a finished version, so an older one that still
+/// holds it is not read, with a draft above it or none.
+#[tokio::test]
+async fn a_finished_version_without_the_entries_wins_over_an_older_one_with_them() {
+    let struck = vec![
+        ("532", Some(diagnoses())),
+        ("532", Some(emptied(diagnoses()))),
+    ];
+    let mut edited = struck.clone();
+    edited.push(("553", Some(emptied(diagnoses()))));
+    for history in [struck, edited] {
+        let evaluation = evaluated(vec![(OBJECT, history)]).await;
+        assert_eq!(
+            (ValueState::Present, None, Vec::new(), Vec::new()),
+            told(&evaluation)
+        );
+    }
 }
 
 #[tokio::test]

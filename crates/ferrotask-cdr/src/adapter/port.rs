@@ -12,7 +12,7 @@ use crate::error::{CdrError, Operation, Refusal, RequestId};
 use crate::scoped::Needs;
 use ferrotask_engine::cdr::{
     CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, LifecycleCode, QueryRequest, Rows,
-    StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionUid,
+    StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionAt, VersionUid,
 };
 use http::{Method, StatusCode};
 use openehr_its::rest::client::{ClientError, Request, path_segment};
@@ -37,6 +37,7 @@ use openehr_rm::v1_2::composition::composition::Composition;
 /// composition the port reads.
 #[derive(serde::Deserialize)]
 struct WireVersion {
+    uid: Option<WireUid>,
     lifecycle_state: Option<WireState>,
     preceding_version_uid: Option<WireUid>,
     data: Option<Composition>,
@@ -63,13 +64,15 @@ struct WireUid {
 }
 
 impl WireVersion {
-    /// Returns the version as the port answers it.
-    fn stored(self) -> StoredVersion {
+    /// Returns the version as the port answers it, or `None` for one that
+    /// names no identifier.
+    fn stored(self) -> Option<StoredVersion> {
         // NOTE: RM Common IM, IMPORTED_VERSION: its state, predecessor and data are those of the version it wraps.
         if let Some(item) = self.item {
             return item.stored();
         }
-        StoredVersion {
+        Some(StoredVersion {
+            uid: VersionUid::new(self.uid?.value),
             state: LifecycleCode::of(
                 self.lifecycle_state
                     .as_ref()
@@ -79,7 +82,7 @@ impl WireVersion {
                 .preceding_version_uid
                 .map(|uid| VersionUid::new(uid.value)),
             composition: self.data.map(CompositionVersion::new),
-        }
+        })
     }
 }
 
@@ -200,15 +203,19 @@ impl CdrPort for ItsRestCdr {
     async fn version(
         &self,
         ehr: &EhrId,
-        version: &VersionUid,
+        at: &VersionAt,
     ) -> Result<Option<StoredVersion>, CdrError> {
         let operation = Operation::ReadVersion;
-        let path = format!(
-            "/ehr/{}/versioned_composition/{}/version/{}",
+        let (VersionAt::Uid(version) | VersionAt::LatestOf(version)) = at;
+        let mut path = format!(
+            "/ehr/{}/versioned_composition/{}/version",
             path_segment(&ehr.as_str()),
-            path_segment(&version.object()),
-            path_segment(&version.as_str())
+            path_segment(&version.object())
         );
+        // NOTE: ITS-REST 1.1.0 versioned_composition_version_get_at_time: with no `version_at_time` the answer is the latest version.
+        if let VersionAt::Uid(version) = at {
+            path = format!("{path}/{}", path_segment(&version.as_str()));
+        }
         let call = self.prepare(operation, Needs::Composition).await?;
         // NOTE: ITS-REST 1.1.0 versioned_composition_version_get_by_id: openehr-its 0.19.0's `VersionOfComposition` requires `data`, which a deleted version has not (RM Common IM), so the answer is read here.
         let answer = renewing!(call, options => {
@@ -219,8 +226,10 @@ impl CdrPort for ItsRestCdr {
         let status = answer.status();
         match status {
             StatusCode::OK => serde_json::from_slice::<WireVersion>(answer.body())
-                .map(|version| Some(version.stored()))
-                .map_err(|_shape| CdrError::Unread {
+                .ok()
+                .and_then(WireVersion::stored)
+                .map(Some)
+                .ok_or(CdrError::Unread {
                     operation,
                     status,
                     request_id: call.request_id,
