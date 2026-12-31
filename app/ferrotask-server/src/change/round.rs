@@ -19,6 +19,7 @@ use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead, poll};
 use ferrotask_store::feed::{self, ChangeSink, Erasures};
+use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
@@ -27,6 +28,16 @@ impl<S: ChangeSink> ChangeLane<S> {
     /// lane's access log (`docs/architecture.md` section 11.5).
     pub(super) fn recorded<P>(&self, port: P) -> Recorded<P> {
         self.recorder.wrap(port)
+    }
+
+    /// Whether the poller's token could read no template, so no change could
+    /// come back; a fixed client's grant is not this lane's to judge.
+    fn watches_nothing(&self, templates: &BTreeSet<String>) -> bool {
+        match &self.poller {
+            #[cfg(feature = "harness")]
+            Poller::Fixed { .. } => false,
+            Poller::Identity(_) => templates.is_empty(),
+        }
     }
 
     /// The poller's client for `scopes`, with the change query registered
@@ -80,8 +91,11 @@ impl<S: ChangeSink> ChangeLane<S> {
     /// time, until a page comes back short or [`PAGES_PER_ROUND`] pages are
     /// read, applying each page with the position.
     ///
-    /// Under the service identity, each watched template the token's
-    /// granted scope narrowed away is then reported.
+    /// Under the service identity, no watched template means no change to
+    /// look for: the CDR is asked nothing, and the position stays, recorded
+    /// on the first poll so the next one with a template reads from there.
+    /// Otherwise each watched template the token's granted scope narrowed
+    /// away is then reported.
     ///
     /// # Errors
     ///
@@ -92,6 +106,11 @@ impl<S: ChangeSink> ChangeLane<S> {
     pub async fn poll(&self) -> Result<Polled, RoundError> {
         let templates = ferrotask_store::poll::watched_templates(self.store.pool()).await?;
         let requested = ScopeSet::parse(&poll::scopes(&templates)).map_err(RoundError::Scope)?;
+        if self.watches_nothing(&templates) {
+            ferrotask_store::poll::since(self.store.pool()).await?;
+            self.narrowed.observe(&requested, &requested);
+            return Ok(Polled::default());
+        }
         let (cdr, token) = self.poll_client(&requested).await?;
         let cdr = self.recorded(cdr);
         let mut polled = Polled::default();
