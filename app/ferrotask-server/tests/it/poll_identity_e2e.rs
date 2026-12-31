@@ -5,9 +5,9 @@
 //! authentication on (`docs/architecture.md` section 9.3).
 //!
 //! The testkit's issuer signs each token with the scope its request asks
-//! for, so the CDR judges exactly what the lane asks. With no watched
-//! template the poll asks the CDR nothing, moves no position and is no
-//! error; the first poll after a deployment registers the change query and
+//! for, which the token endpoint grants when `docs/deployment.md` names it,
+//! so the CDR judges exactly what the lane asks. With no watched template
+//! the poll asks the CDR nothing, moves no position and is no error; the first poll after a deployment registers the change query and
 //! reads from the position held. The case says it skipped and returns at
 //! once without `FERROTASK_E2E=1`.
 
@@ -26,6 +26,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use crate::deploy_e2e::run_sql;
+use crate::documented_scopes;
 use crate::executing::{approve_setting, lookup};
 use crate::settings_e2e::{Stores, admitted, offered, seeded};
 use crate::support::read_settings;
@@ -33,8 +34,9 @@ use crate::support::read_settings;
 /// FerroTASK's service identity.
 const SERVICE: &str = "ferrotask";
 
-/// A token endpoint that grants the scope each request asks for (RFC 6749
-/// §4.4.2).
+/// A token endpoint that grants the scope a request asks for (RFC 6749
+/// §4.4.2) when `docs/deployment.md` names it for one of the client's calls,
+/// and refuses any other with `invalid_scope` (§5.2).
 struct Granting(TestIssuer, &'static str);
 
 impl Respond for Granting {
@@ -42,6 +44,10 @@ impl Respond for Granting {
         let scope = url::form_urlencoded::parse(&request.body)
             .find(|(name, _)| name == "scope")
             .map_or_default(|(_, scope)| scope.into_owned());
+        if documented_scopes::call(&scope).is_none() {
+            return ResponseTemplate::new(400)
+                .set_body_raw(r#"{"error":"invalid_scope"}"#, "application/json");
+        }
         let token = self.0.token(self.1, &scope, &[], None).unwrap();
         ResponseTemplate::new(200).set_body_raw(
             format!(

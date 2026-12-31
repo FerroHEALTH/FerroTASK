@@ -8,7 +8,7 @@ use openehr_query::ast::{
     ArchetypePredicate, ClassExprOperand, ColumnExpr, CompareOperand, ContainsConstraint,
     ContainsExpr, IdentifiedExpr, IdentifiedPath, NodePredicate, ObjectPath, OrderByExpr, PathPart,
     PathPredicate, PathPredicateOperand, Primitive, SelectClause, SelectExpr, SelectQuery,
-    StandardPredicate, Terminal, WhereExpr,
+    StandardPredicate, Terminal, VersionPredicate, WhereExpr,
 };
 use openehr_query::lexer::CompOp;
 
@@ -32,17 +32,8 @@ pub(super) fn build(
             })
             .collect(),
     };
-    let path = |root: &str, names: &[&str]| {
-        IdentifiedPath::new(
-            root.to_owned(),
-            None,
-            (!names.is_empty()).then(|| parts(names)),
-        )
-    };
-    let column = |root: &str, names: &[&str]| SelectExpr {
-        column: ColumnExpr::Path(path(root, names)),
-        alias: None,
-    };
+    let path =
+        |root: &str, names: &[&str]| IdentifiedPath::new(root.to_owned(), None, Some(parts(names)));
     // NOTE: CDS 3.0.0 draft master06, The time predicate: rows per event compare `v/time/value` below `CONTAINS EVENT v`.
     let event = time
         .filter(|time| time.root() == "v")
@@ -79,6 +70,17 @@ pub(super) fn build(
             expr: entry,
         })),
     };
+    // NOTE: CDS 3.0.0 draft master06, The compiled query: every version is asked, so a finished one is found below a draft without the entry.
+    let version = ContainsExpr::Contained {
+        operand: ClassExprOperand::Version {
+            variable: Some("o".to_owned()),
+            predicate: Some(VersionPredicate::All),
+        },
+        contains: Some(Box::new(ContainsConstraint {
+            negated: false,
+            expr: composition,
+        })),
+    };
     let ehr = ContainsExpr::Contained {
         operand: ClassExprOperand::Class {
             rm_type: "EHR".to_owned(),
@@ -91,19 +93,18 @@ pub(super) fn build(
         },
         contains: Some(Box::new(ContainsConstraint {
             negated: false,
-            expr: composition,
+            expr: version,
         })),
     };
     let where_ = where_clause(template_id, time);
     SelectQuery {
         select: SelectClause {
-            distinct: false,
+            distinct: true,
             top: None,
-            columns: vec![
-                column("c", &["uid", "value"]),
-                column("c", &["context", "start_time"]),
-                column("e", &[]),
-            ],
+            columns: vec![SelectExpr {
+                column: ColumnExpr::Path(path("c", &["uid", "value"])),
+                alias: None,
+            }],
         },
         from: ehr,
         where_,

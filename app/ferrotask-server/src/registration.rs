@@ -18,7 +18,6 @@ use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, StoredQuery};
 use ferrotask_engine::change::watch::WatchSpec;
-use ferrotask_engine::retrieve::versions::unfinished_query;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::deployment;
 use ferrotask_store::library;
@@ -61,7 +60,7 @@ pub async fn deployed(
     of: &Store,
     catalog: &StoreCatalog,
 ) -> Result<Vec<StoredQuery>, RegistrationError> {
-    let mut queries = vec![unfinished_query()];
+    let mut queries = Vec::new();
     for module in catalog.deployed().await.map_err(store)?.iter() {
         queries.extend(module.module.stored_queries());
     }

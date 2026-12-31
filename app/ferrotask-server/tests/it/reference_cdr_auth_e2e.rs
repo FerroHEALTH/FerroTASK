@@ -33,18 +33,17 @@ use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_cdr::commit::point::Outcome;
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
-use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_server::change::ChangeLane;
-use ferrotask_server::commit::{CommitLane, Committer, Ended, Intent};
+use ferrotask_server::commit::{CommitLane, Ended, Intent};
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{Cdr, CdrOptions, cdr_with};
 use ferrotask_testkit::issuer::{ISSUER, TestIssuer};
-use ferrotask_testkit::seed::{Plan, Seeder, TEMPLATE_ID};
+use ferrotask_testkit::seed::{Plan, Seeder};
 use ferrotask_testkit::tls::TlsMaterial;
 use openehr_its::rest::client::RetryPolicy;
 use rustls::pki_types::pem::PemObject as _;
@@ -54,8 +53,10 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::commit_e2e::{ARTEFACT, EXECUTION, execution, intend, template_shaped};
-use crate::executing::{kek_1, lookup};
-use crate::settings_e2e::{admitted, offered, stores};
+use crate::executing::{approve_setting, kek_1, lookup};
+use crate::poll_identity_e2e::granting;
+use crate::settings_e2e::{Stores, admitted, offered, stores};
+use crate::support::read_settings;
 
 /// FerroTASK's service identity, and the change feed reader it is granted.
 const SERVICE: &str = "ferrotask";
@@ -515,6 +516,27 @@ fn assert_composer_is_the_professional(composer: &Value) {
     );
 }
 
+/// The commit lane over `stores` at `cdr`, as `serve` builds it, its token
+/// endpoint granting the scopes the deployment page names as `issuer`; the
+/// endpoint lives as long as the lane is used.
+async fn commit_lane(stores: &Stores, cdr: &Cdr, issuer: TestIssuer) -> (CommitLane, MockServer) {
+    approve_setting(
+        stores,
+        "cdr",
+        &format!(r#"{{"base_url":"{}"}}"#, cdr.base_url()),
+    )
+    .await;
+    let (authorization, identity) = granting(issuer, SERVICE).await;
+    let lane = CommitLane::new(
+        stores.application.clone(),
+        read_settings(&stores.application).await,
+        (identity, CdrDeclaration::default()),
+        Arc::new(kek_1()),
+        crate::access::memory().0,
+    );
+    (lane, authorization)
+}
+
 #[tokio::test]
 async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_decision_record() {
     const CASE: &str =
@@ -545,7 +567,7 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
     let issuer = TestIssuer::new().unwrap();
     cdr.restart_authenticated(&issuer, "", None).await.unwrap();
 
-    let stores = stores().await;
+    let stores = crate::settings_e2e::seeded().await;
     execution(&stores).await;
     let subject = subject::key_for(stores.application.pool(), ehr.as_str(), &lookup(), &kek_1())
         .await
@@ -571,17 +593,9 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
     )
     .await
     .unwrap();
-    let scopes = CommitLane::scopes(&[TEMPLATE_ID.to_owned()].into());
-    let (service, _endpoint) =
-        adapter(&cdr, issuer.token(SERVICE, &scopes, &[], None).unwrap()).await;
-    let committer = Committer::new(
-        stores.application.clone(),
-        service.cdr().clone(),
-        SERVICE,
-        Arc::new(kek_1()),
-        Backoff::default(),
-    );
-    let pass = committer.pass().await.unwrap();
+    let reader = issuer.token(SERVICE, READ, &[], None).unwrap();
+    let (lane, _authorization) = commit_lane(&stores, &cdr, issuer).await;
+    let pass = lane.tick().await.unwrap();
     let Some(Ok(Ended::Commit(Outcome::Committed { version, .. }))) =
         pass.first().map(|ended| &ended.result)
     else {
@@ -596,7 +610,7 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
             ehr.as_str(),
             version.as_str()
         ))
-        .bearer_auth(issuer.token(SERVICE, READ, &[], None).unwrap())
+        .bearer_auth(reader)
         .send()
         .await
         .unwrap()

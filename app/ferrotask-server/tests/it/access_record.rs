@@ -14,7 +14,8 @@ use ferrohealth_secret::secret_url::SecretUrl;
 use ferrotask_cdr::error::{CdrError, Operation, RequestId};
 use ferrotask_engine::cdr::{
     CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, LifecycleCode, Parameter, Query,
-    QueryRequest, Rows, StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionUid,
+    QueryRequest, Rows, StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionAt,
+    VersionUid,
 };
 use ferrotask_engine::change::{
     ChangeEvent, ChangeFeed, ChangedVersion, EventKind, FeedDomain, FeedRead,
@@ -119,10 +120,11 @@ impl CdrPort for Stub {
     async fn version(
         &self,
         _ehr: &EhrId,
-        _version: &VersionUid,
+        _at: &VersionAt,
     ) -> Result<Option<StoredVersion>, CdrError> {
         self.answer(
             Some(StoredVersion {
+                uid: VersionUid::new(VERSION),
                 state: LifecycleCode::Complete,
                 preceding: None,
                 composition: Some(CompositionVersion::new(composition())),

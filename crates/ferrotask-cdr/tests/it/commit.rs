@@ -19,7 +19,7 @@ use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Outcome};
 use ferrotask_cdr::error::{CdrError, Operation, Refusal, RequestId};
 use ferrotask_engine::cdr::{
     CdrPort, Column, Commit, CompositionVersion, ContributionUid, EhrId, Parameter, QueryRequest,
-    Rows, StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionUid,
+    Rows, StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionAt, VersionUid,
 };
 use http::StatusCode;
 use jiff::Timestamp;
@@ -395,7 +395,7 @@ impl CdrPort for HoldingCdr {
     fn version(
         &self,
         _ehr: &EhrId,
-        _version: &VersionUid,
+        _at: &VersionAt,
     ) -> impl Future<Output = Result<Option<StoredVersion>, CdrError>> + Send {
         ready(Ok(None))
     }

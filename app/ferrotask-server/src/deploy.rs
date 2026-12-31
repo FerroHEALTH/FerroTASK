@@ -36,7 +36,6 @@ use ferrotask_engine::change::watch::specs;
 use ferrotask_engine::governance::{Deployment, ParameterRefusal};
 use ferrotask_engine::retrieve::compile::CompiledRequirement;
 use ferrotask_engine::retrieve::templates::Templates;
-use ferrotask_engine::retrieve::versions::unfinished_query;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::artefact::ArtefactError;
@@ -382,7 +381,7 @@ impl Deployer {
             .await?
             .map_err(DeployError::Unready)?;
         drop(conn);
-        for stored in request.stored_queries.iter().chain([&unfinished_query()]) {
+        for stored in &request.stored_queries {
             cdr.register_query(stored)
                 .await
                 .map_err(|source| DeployError::Register {

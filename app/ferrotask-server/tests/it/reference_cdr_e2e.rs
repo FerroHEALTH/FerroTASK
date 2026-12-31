@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+use ferrotask_cdr::error::CdrError;
 use ferrotask_cdr::feed::ItsRestFeed;
 use ferrotask_engine::cdr::{CdrPort, Query, StoredQuery, Template, TemplateId};
 use ferrotask_engine::change::FeedDomain;
@@ -281,13 +282,26 @@ async fn a_draft_saved_on_the_cdr_is_passed_over_for_the_finished_version() {
         .unwrap();
     let alone = seeder.draft(&ehr.ehr_id, None, &note(8)).await.unwrap();
     let adapter = adapter(&cdr);
+    let compiled = CompiledRequirement::compile(
+        &requirement(NOTE_TEXT_PATH),
+        Reader::Retrieve,
+        Generation::V1_2,
+        &templates(&adapter).await,
+        "/data_requirements/0",
+    )
+    .unwrap();
     adapter
-        .register_query(&versions::unfinished_query())
+        .register_query(&compiled.stored_query())
         .await
         .unwrap();
-    let held = versions::read(&adapter, &ehr.ehr_id, vec![ehr.versions[1].clone()])
+    let now: jiff::ZonedDateTime = "2026-03-31T10:00:00+00:00[UTC]".parse().unwrap();
+    let rows = adapter
+        .query(&compiled.request(&ehr.ehr_id, &now).unwrap())
         .await
         .unwrap();
+    assert_eq!(4, rows.rows.len(), "each version that holds the entry");
+    let named = versions::named::<CdrError>(&rows).unwrap();
+    let held = versions::read(&adapter, &ehr.ehr_id, named).await.unwrap();
     let mut read: Vec<_> = held
         .iter()
         .map(|version| (version.uid.as_str().to_owned(), version.standing))

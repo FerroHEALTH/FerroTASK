@@ -454,11 +454,22 @@ impl LifecycleCode {
     }
 }
 
+/// Which version of a composition a read asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VersionAt {
+    /// The version with this identifier.
+    Uid(VersionUid),
+    /// The latest version of the composition this version is of.
+    LatestOf(VersionUid),
+}
+
 /// One version of a composition with its place among the versions, as
-/// `GET /ehr/{ehr_id}/versioned_composition/{id}/version/{version_uid}`
-/// answers it.
+/// ITS-REST 1.1.0 answers it under `versioned_composition`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredVersion {
+    /// Its identifier; an imported version has that of the version it wraps
+    /// (RM Common IM, `IMPORTED_VERSION.uid`).
+    pub uid: VersionUid,
     /// Its lifecycle state; an imported version has that of the version it
     /// wraps (RM Common IM, `IMPORTED_VERSION.lifecycle_state`).
     pub state: LifecycleCode,
@@ -612,13 +623,13 @@ pub trait CdrPort {
         version: &VersionUid,
     ) -> impl Future<Output = Result<Option<CompositionVersion>, Self::Error>> + Send;
 
-    /// Reads the version `version` of a composition in the EHR `ehr` with its
-    /// lifecycle state; `None` when the CDR answers `404` for the EHR or the
-    /// version.
+    /// Reads the version of a composition in the EHR `ehr` that `at` names
+    /// with its lifecycle state; `None` when the CDR answers `404` for the
+    /// EHR or the version.
     fn version(
         &self,
         ehr: &EhrId,
-        version: &VersionUid,
+        at: &VersionAt,
     ) -> impl Future<Output = Result<Option<StoredVersion>, Self::Error>> + Send;
 
     /// Fetches the operational template `id`.

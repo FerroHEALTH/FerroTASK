@@ -57,7 +57,7 @@ The owner decided on 2026-12-10 that this draft builds on the openEHR developmen
 |QUERY (AQL)
 |Release-1.1.0
 |`openEHR/specifications-QUERY` at `28575a39d6cda11b588892cc8d3376724e645b2e` (2026-10-30)
-|The AQL a data requirement compiles to. The development line states that a `VERSION` class expression without a predicate selects the latest version (SPECQUERY-38); the compiled queries of <<_data_requirements_and_the_retrieve>> select `COMPOSITION` directly and so read the latest version under both texts.
+|The AQL a data requirement compiles to. The development line states that a `VERSION` class expression without a predicate selects the latest version (SPECQUERY-38); the compiled queries of <<_data_requirements_and_the_retrieve>> name `ALL_VERSIONS`, which both texts have.
 
 |LANG (EL, BMM 3)
 |Release-1.0.0 (predates EL)
