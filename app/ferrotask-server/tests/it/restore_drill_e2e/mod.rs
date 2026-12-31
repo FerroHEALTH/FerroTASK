@@ -29,6 +29,7 @@
     reason = "the plan is built as canonical JSON, the wire seam of the generated model"
 )]
 
+mod deleted;
 mod lost_window;
 mod outbox;
 mod replay;
@@ -372,7 +373,7 @@ impl Commits {
     /// Whether the CDR holds a composition under `key`; a key on two
     /// compositions fails the read.
     async fn held(&self, key: &CommitKey) -> bool {
-        point::lookup(&self.adapter, &self.ehr, key)
+        point::lookup(&self.adapter, &self.ehr, key, point::Reads::Every)
             .await
             .unwrap()
             .is_some()

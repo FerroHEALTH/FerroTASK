@@ -25,6 +25,7 @@ pub mod artefact;
 pub mod audit;
 pub mod authority;
 pub mod callback;
+pub mod cause;
 pub mod cdr;
 pub mod change;
 pub mod cli;

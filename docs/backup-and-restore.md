@@ -113,8 +113,35 @@ FerroTASK's own design.
    restored position.
 
 After the lift, a clinical approver or an administrator releases or
-discards each held commit point, and the operator decides whether to start
-a new execution for each lost one.
+discards each held commit point. One held with the class `restored` may be
+an entry that somebody deleted for good or restricted in the CDR: look in the
+patient's record before you release it. These points are held in the same
+way when the CDR shows nothing of them:
+
+- each point that was in the backup, also one you released before the restore;
+- each new engine commit of a plan that ran before the restore, until it ends;
+- each unattended score whose newest input is older than the restore.
+
+While a point waits, the page of its execution and the record of its task say
+that the document is not in the record yet.
+
+A discarded point is never written, and the mark on its task ends with it: the
+task then reads as completed, and nothing there says that its document will
+never come. Tell the people who rely on that document.
+
+An unattended score is written once for the same data, value and module. If
+somebody deleted one, FerroTASK does not write it again until one of these
+changes, also after a restore. If it was deleted by mistake, restore it in the
+CDR. When another score has taken its place since and the first value is right
+again, FerroTASK writes it once more, so the newest score is the right one. One
+case escapes this: a score written and overtaken within the lost window alone.
+Its value can stay the newest until the patient's data changes.
+
+A held score names its decision record and no patient. `GET
+/decision_record/{uid}` answers the record, for a caller with the scope
+`user/evaluation-*.r` and access to that patient's EHR.
+
+The operator decides whether to start a new execution for each lost one.
 
 ## When the lift is refused
 

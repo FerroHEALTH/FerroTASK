@@ -29,25 +29,25 @@ use crate::support::{admitted, login_as, migrated, run, signer};
 const ARTEFACT: [u8; 32] = crate::support::EMPTY_OBJECT;
 
 /// No halt in force.
-const CALM: Halts = Halts {
+pub(crate) const CALM: Halts = Halts {
     global: false,
     safe_mode: false,
     artefacts: std::collections::BTreeSet::new(),
 };
-const EXECUTION: Uuid = Uuid::from_u128(0x0c01);
+pub(crate) const EXECUTION: Uuid = Uuid::from_u128(0x0c01);
 const OTHER: Uuid = Uuid::from_u128(0x0c02);
 const EHR: &str = "7d44b88c-4199-4bad-97dc-d78268e01398";
 const COMPOSITION: &[u8] = br#"{"_type":"COMPOSITION","name":{"value":"14 days"}}"#;
 
-fn kek() -> Kek {
+pub(crate) fn kek() -> Kek {
     Kek::new("kek-a", &[0x4b; 32]).unwrap()
 }
 
-fn lookup() -> LookupKeys {
+pub(crate) fn lookup() -> LookupKeys {
     LookupKeys::new(vec![LookupKey::new("lookup-a", &[0x6c; 32]).unwrap()]).unwrap()
 }
 
-async fn executions(owner: &Store) {
+pub(crate) async fn executions(owner: &Store) {
     run(
         owner,
         "INSERT INTO artefact (content_hash, kind, declared_id, version_label, canonical, authors, uploader, journal_entry) \
@@ -71,7 +71,7 @@ async fn executions(owner: &Store) {
     }
 }
 
-fn point(execution: Uuid, key: &str) -> NewPoint<'_> {
+pub(crate) fn point(execution: Uuid, key: &str) -> NewPoint<'_> {
     NewPoint {
         owner: Owner::Execution(execution),
         artefact_hash: &ARTEFACT,
@@ -104,7 +104,7 @@ async fn sealed(pool: &sqlx::PgPool, id: Uuid) {
 
 /// Claims the next point for one test replica, as a pass of one claims
 /// it.
-async fn claim_one(
+pub(crate) async fn claim_one(
     tx: &mut sqlx::PgConnection,
     attempted: &[Uuid],
     halts: &Halts,
@@ -393,7 +393,16 @@ async fn an_attempt_of_a_decision_is_retained_as_its_records_data_category() {
     let uid = Uuid::from_u128(0x0d01);
     held_decision(pool, uid).await;
     let act = br#"{"_type":"UNATTENDED_ACT_RECORD"}"#;
-    let (outcome, rows) = attempted(pool, Owner::Decision { uid, act }, "k::decided").await;
+    let (outcome, rows) = attempted(
+        pool,
+        Owner::Decision {
+            uid,
+            act,
+            caused_at: None,
+        },
+        "k::decided",
+    )
+    .await;
     outcome.unwrap();
     assert_eq!(
         vec!["local|screening"],
@@ -405,7 +414,7 @@ async fn an_attempt_of_a_decision_is_retained_as_its_records_data_category() {
 
 /// Writes the decision record `uid` in `pool`, retained as
 /// `local|screening`.
-async fn held_decision(pool: &sqlx::PgPool, uid: Uuid) {
+pub(crate) async fn held_decision(pool: &sqlx::PgPool, uid: Uuid) {
     let subject = subject::key_for(pool, EHR, &lookup(), &kek())
         .await
         .unwrap();
@@ -461,7 +470,16 @@ async fn an_attempt_of_a_decision_names_the_decision_module_kind() {
     let uid = Uuid::from_u128(0x0d03);
     held_decision(pool, uid).await;
     let act = br#"{"_type":"UNATTENDED_ACT_RECORD"}"#;
-    let (outcome, rows) = attempted(pool, Owner::Decision { uid, act }, "k::cds-kind").await;
+    let (outcome, rows) = attempted(
+        pool,
+        Owner::Decision {
+            uid,
+            act,
+            caused_at: None,
+        },
+        "k::cds-kind",
+    )
+    .await;
     outcome.unwrap();
     assert_eq!(
         vec!["cds"],
@@ -484,7 +502,11 @@ async fn an_attempt_of_a_decision_record_not_held_is_refused() {
     let act = br#"{"_type":"UNATTENDED_ACT_RECORD"}"#;
     let (outcome, rows) = attempted(
         application.pool(),
-        Owner::Decision { uid, act },
+        Owner::Decision {
+            uid,
+            act,
+            caused_at: None,
+        },
         "k::unheld",
     )
     .await;

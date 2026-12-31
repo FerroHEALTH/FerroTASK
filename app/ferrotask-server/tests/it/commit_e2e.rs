@@ -231,7 +231,7 @@ async fn an_intent_is_committed_once_and_reads_back_by_its_key() {
             let version = commit::version(case.stores.application.pool(), &case.subject, id)
                 .await
                 .unwrap();
-            let held = point::lookup(&case.adapter, &case.ehr, &key)
+            let held = point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
                 .await
                 .unwrap()
                 .expect("the CDR holds the key");
@@ -296,7 +296,7 @@ async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
                     .unwrap()
                     .state
             );
-            point::lookup(&case.adapter, &case.ehr, &key)
+            point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
                 .await
                 .expect("the key reads back on exactly one composition")
                 .expect("the CDR holds the key");
@@ -310,38 +310,32 @@ async fn a_refused_attempt_keeps_the_status_class_and_request_id_and_stays_for_t
     if !admitted("a_refused_attempt_keeps_the_status_class_and_request_id_and_stays_for_the_next") {
         return;
     }
-    deviates_on_ehrbase(
-        &[655, 656],
-        "a_refused_attempt_keeps_the_status_class_and_request_id_and_stays_for_the_next",
-        async move {
-            let mut case = case().await;
-            // An EHR the CDR does not hold: the key query reads nothing and the
-            // commit is refused.
-            case.ehr = EhrId::new("00000000-0000-4000-8000-0000000000e7");
-            case.subject = subject::key_for(
-                case.stores.application.pool(),
-                case.ehr.as_str(),
-                &lookup(),
-                &kek(),
-            )
-            .await
-            .unwrap();
-            let id = case.intend(&key("refused")).await;
-            let pass = case.committer().pass().await.unwrap();
-            assert_eq!(1, pass.len());
-            assert!(pass[0].result.is_err(), "{:?}", pass[0].result);
-            let stored = commit::point(case.stores.application.pool(), id)
-                .await
-                .unwrap();
-            assert_eq!(State::Intent, stored.state, "the point is kept");
-            assert_eq!(1, stored.attempts);
-            assert!(stored.cdr_status.is_some(), "{stored:?}");
-            assert!(stored.refusal_class.is_some(), "{stored:?}");
-            assert!(stored.request_id.is_some(), "{stored:?}");
-            assert!(!stored.has_version);
-        },
+    // NOTE: on EHRbase the key query itself is the refused call (#1502).
+    let mut case = case().await;
+    // An EHR the CDR does not hold: the key query reads nothing and the
+    // commit is refused.
+    case.ehr = EhrId::new("00000000-0000-4000-8000-0000000000e7");
+    case.subject = subject::key_for(
+        case.stores.application.pool(),
+        case.ehr.as_str(),
+        &lookup(),
+        &kek(),
     )
-    .await;
+    .await
+    .unwrap();
+    let id = case.intend(&key("refused")).await;
+    let pass = case.committer().pass().await.unwrap();
+    assert_eq!(1, pass.len());
+    assert!(pass[0].result.is_err(), "{:?}", pass[0].result);
+    let stored = commit::point(case.stores.application.pool(), id)
+        .await
+        .unwrap();
+    assert_eq!(State::Intent, stored.state, "the point is kept");
+    assert_eq!(1, stored.attempts);
+    assert!(stored.cdr_status.is_some(), "{stored:?}");
+    assert!(stored.refusal_class.is_some(), "{stored:?}");
+    assert!(stored.request_id.is_some(), "{stored:?}");
+    assert!(!stored.has_version);
 }
 
 /// The adapter over a CDR stub that answers `503` to every call.
@@ -445,7 +439,7 @@ async fn an_outage_backs_off_moves_the_point_to_commit_pending_and_loses_nothing
                 attempts_in_history(&case, id).await,
                 "every attempt is in the history"
             );
-            point::lookup(&case.adapter, &case.ehr, &key)
+            point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
                 .await
                 .expect("the key reads back on exactly one composition")
                 .expect("the CDR holds the key");
@@ -480,7 +474,7 @@ impl Case {
     }
 
     async fn held_by_the_cdr(&self, key: &CommitKey) -> bool {
-        point::lookup(&self.adapter, &self.ehr, key)
+        point::lookup(&self.adapter, &self.ehr, key, point::Reads::Every)
             .await
             .unwrap()
             .is_some()
@@ -663,7 +657,7 @@ async fn a_performers_commit_during_a_halt_reaches_the_cdr_and_is_never_a_commit
                 )
                 .unwrap();
             case.adapter
-                .register_query(&point::key_query())
+                .register_query(&point::key_query(point::Reads::Every))
                 .await
                 .unwrap();
             // A performer's commit is made in the performer's own request, through
@@ -673,6 +667,7 @@ async fn a_performers_commit_during_a_halt_reaches_the_cdr_and_is_never_a_commit
                 point::Attempt {
                     ehr: &case.ehr,
                     key: &key,
+                    reads: point::Reads::Every,
                     composition: serde_json::value::to_raw_value(&composition).unwrap(),
                     committer: &serde_json::from_str(r#"{"_type":"PARTY_SELF"}"#).unwrap(),
                     description: None,

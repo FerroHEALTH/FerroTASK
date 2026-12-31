@@ -194,6 +194,11 @@ export const nl: ConsoleMessages = {
         overdueStarted: 'Onderweg sinds {when}.',
         failed: '{item}, uitvoering {number}, is mislukt en geen nieuwe poging volgt.',
         executionFailed: 'Deze uitvoering is mislukt.',
+        documentWaits: 'Het document van {item}, uitvoering {number}, staat nog niet in het dossier.',
+        documentWaitsOwn: 'Een document van deze uitvoering staat nog niet in het dossier.',
+        documentWaitsLine: 'De commit is vastgehouden of wacht. De pagina Wachtrijen toont hem.',
+        document: 'Document',
+        documentNotYet: 'Nog niet in het dossier',
         seq: 'Nr.',
         time: 'Tijd',
         item: 'Onderdeel',
@@ -320,7 +325,7 @@ export const nl: ConsoleMessages = {
         discardTitle: (n: number, count: string) =>
             n === 1 ? '1 vastgehouden document verwerpen?' : `${count} vastgehouden documenten verwerpen?`,
         discardLine:
-            'Een verworpen document wordt nooit in het CDR vastgelegd. De reden wordt bij elk document vastgelegd.',
+            'Een verworpen document wordt nooit in het CDR vastgelegd, en de taak zegt niet meer dat er een document ontbreekt. De reden wordt bij elk document vastgelegd.',
         confirmDiscard: 'Verwerpen',
         cancel: 'Annuleren',
     },

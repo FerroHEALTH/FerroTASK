@@ -7,8 +7,8 @@
 //!
 //! [`Scores::prepare`] runs the run-time checks of section 10.3 for one
 //! present `score` value, then builds the composition its target names through the approved OPT, with
-//! the module in `guideline_id` and the key `<decision>::<output>::score::1`
-//! in `workflow_id`, and re-checks its entries by action class and RM class
+//! the module in `guideline_id` and the key of its cause
+//! ([`crate::cause`]) in `workflow_id`, and re-checks its entries by action class and RM class
 //! (`automation::commit`, `Mode::Score`). A value that passes is a commit
 //! point keyed to the decision record, carrying the act's
 //! `UNATTENDED_ACT_RECORD` (master10), which the commit lane completes with
@@ -28,7 +28,6 @@ use ferrotask_engine::automation::run::{
 };
 use ferrotask_engine::cdr::{EhrId, EngineAudit};
 use ferrotask_store::artefact;
-use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::store::Store;
 use jiff::ZonedDateTime;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -76,10 +75,13 @@ pub struct Scoring<'a> {
     pub output: &'a OutputDefinition,
     /// Its written value (`OUTPUT_VALUE.value`, master10).
     pub written: &'a str,
+    /// Its commit key, of the cause that gave the value.
+    pub key: &'a CommitKey,
+    /// When the newest version of that cause was committed, `None` when
+    /// that is not known.
+    pub caused_at: Option<jiff::Timestamp>,
     /// The evaluation's result.
     pub result: &'a EvaluationResult,
-    /// The subject's key.
-    pub subject: &'a SubjectKey,
     /// The subject's EHR.
     pub ehr: &'a EhrId,
     /// Whether every input was read present (master13, `A-INPUTS`).
@@ -160,13 +162,12 @@ impl Scores {
         };
         let decision = Uuid::parse_str(scoring.result.uid.value())
             .map_err(|error| ScoreError::Encode(Box::new(error)))?;
-        let key = CommitKey::new(decision, scoring.output.name.as_str(), POINT, 1)
-            .map_err(|error| ScoreError::Encode(Box::new(error)))?;
         let origin = Origin::Module {
             id: scoring.module.module.module().id.value.clone(),
             hash: artefact_hash,
         };
-        let Ok(composition) = template.compose(&flat, &key, &origin, scoring.now.timestamp())
+        let Ok(composition) =
+            template.compose(&flat, scoring.key, &origin, scoring.now.timestamp())
         else {
             return Ok(refused(COMPOSITION));
         };
@@ -203,7 +204,8 @@ impl Scores {
             decision,
             act: &act,
             artefact_hash: &artefact_hash,
-            key: &key,
+            caused_at: scoring.caused_at,
+            key: scoring.key,
             template_id: template.template_id(),
             ehr: scoring.ehr,
             composition: &composition,

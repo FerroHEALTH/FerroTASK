@@ -191,6 +191,11 @@ export const en = {
         overdueStarted: 'Underway since {when}.',
         failed: '{item}, execution {number}, failed and no retry answers it.',
         executionFailed: 'This execution failed.',
+        documentWaits: 'The document of {item}, execution {number}, is not in the record yet.',
+        documentWaitsOwn: 'A document of this execution is not in the record yet.',
+        documentWaitsLine: 'Its commit is held or waits. The Queues page shows it.',
+        document: 'Document',
+        documentNotYet: 'Not in the record yet',
         seq: 'Seq',
         time: 'Time',
         item: 'Item',
@@ -312,7 +317,8 @@ export const en = {
         confirmRelease: 'Release',
         discardTitle: (n: number, count: string) =>
             n === 1 ? 'Discard 1 held document?' : `Discard ${count} held documents?`,
-        discardLine: 'A discarded document is never committed to the CDR. The reason is recorded with each document.',
+        discardLine:
+            'A discarded document is never committed to the CDR, and its task no longer says that a document is missing. The reason is recorded with each document.',
         confirmDiscard: 'Discard',
         cancel: 'Cancel',
     },

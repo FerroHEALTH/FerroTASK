@@ -12,6 +12,9 @@
 //! key is read back once, so the outcome is always the version the CDR
 //! holds. Our own design.
 
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+
 use openehr_query::ast::{
     ClassExprOperand, ColumnExpr, CompareOperand, ContainsConstraint, ContainsExpr, IdentifiedExpr,
     IdentifiedPath, ObjectPath, PathPart, PathPredicate, PathPredicateOperand, Primitive,
@@ -24,6 +27,7 @@ use serde_json::value::RawValue;
 use ferrotask_engine::cdr::{
     CdrPort, Commit, ContributionUid, EhrId, Parameter, QueryRequest, Rows, StoredQuery, VersionUid,
 };
+use ferrotask_engine::retrieve::versions::every_version;
 
 use crate::commit::key::{CommitKey, NAMESPACE};
 use crate::error::CdrError;
@@ -81,12 +85,29 @@ pub enum AttemptError {
     TooMany,
 }
 
+/// The versions of a composition the key query reads.
+///
+/// A composition a person deleted holds its key in an earlier version alone
+/// (RM Release-1.1.0, Common IM, 6.3.2: a deleted version has no data).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reads {
+    /// Every version: an engine commit whose composition a person deleted
+    /// since counts as made.
+    Every,
+    /// The latest version alone: a performer who works a task again after a
+    /// deletion writes a new composition, which is that person's act.
+    Latest,
+}
+
 /// One commit: its key, the EHR, the composition and its audit.
 pub struct Attempt<'a> {
     /// The EHR the composition goes to.
     pub ehr: &'a EhrId,
     /// The key every entry of the composition carries.
     pub key: &'a CommitKey,
+    /// The versions in which a composition with the key counts as this
+    /// commit.
+    pub reads: Reads,
     /// The composition, stamped with the key, as the canonical JSON the CDR
     /// receives.
     pub composition: Box<RawValue>,
@@ -120,7 +141,7 @@ pub async fn attempt<P>(port: &P, attempt: Attempt<'_>) -> Result<Outcome, Attem
 where
     P: CdrPort<Error = CdrError> + Sync,
 {
-    if let Some(version) = lookup(port, attempt.ehr, attempt.key).await? {
+    if let Some(version) = lookup(port, attempt.ehr, attempt.key, attempt.reads).await? {
         return Ok(Outcome::Adopted(version));
     }
     let commit = Commit {
@@ -129,7 +150,7 @@ where
         description: attempt.description.map(str::to_owned),
     };
     let contribution = port.commit(attempt.ehr, &commit).await?;
-    match lookup(port, attempt.ehr, attempt.key).await? {
+    match lookup(port, attempt.ehr, attempt.key, attempt.reads).await? {
         Some(version) => Ok(Outcome::Committed {
             contribution,
             version,
@@ -140,6 +161,12 @@ where
 
 /// Asks the CDR for the composition that carries `key` in the EHR `ehr`.
 ///
+/// It reads the versions `reads` names and returns the first that carries
+/// the key: FerroTASK creates compositions only, so that one is its commit.
+///
+/// A composition the CDR deleted for good, or one restricted for the
+/// service identity, answers nothing, as a key never written does.
+///
 /// # Errors
 ///
 /// Returns [`AttemptError`] for a failed call, a key on more than one
@@ -148,11 +175,12 @@ pub async fn lookup<P>(
     port: &P,
     ehr: &EhrId,
     key: &CommitKey,
+    reads: Reads,
 ) -> Result<Option<VersionUid>, AttemptError>
 where
     P: CdrPort<Error = CdrError> + Sync,
 {
-    let rows = ferrotask_engine::cdr::query_all(port, &key_request(ehr, key))
+    let rows = ferrotask_engine::cdr::query_all(port, &key_request(ehr, key, reads))
         .await
         .map_err(|failed| match failed {
             ferrotask_engine::cdr::PagedError::Cdr(error) => AttemptError::Cdr(error),
@@ -161,28 +189,49 @@ where
     versions(&rows)
 }
 
-/// Returns the one version the key query's rows name, if any.
+/// Returns the first version of the one composition the key query's rows
+/// name, if any.
 fn versions(rows: &Rows) -> Result<Option<VersionUid>, AttemptError> {
-    let mut found: Vec<String> = Vec::new();
+    let mut found: BTreeMap<String, VersionUid> = BTreeMap::new();
     for row in &rows.rows {
         let cell = row.first().ok_or(AttemptError::Unread)?;
         let uid: String =
             serde_json::from_str(cell.get()).map_err(|_unread| AttemptError::Unread)?;
-        if !found.contains(&uid) {
-            found.push(uid);
+        let uid = VersionUid::new(uid);
+        match found.entry(uid.object().to_owned()) {
+            Entry::Vacant(first) => {
+                first.insert(uid);
+            }
+            Entry::Occupied(mut first) => {
+                if tree(&uid) < tree(first.get()) {
+                    first.insert(uid);
+                }
+            }
         }
     }
-    match found.len() {
-        0 => Ok(None),
-        1 => Ok(found.pop().map(VersionUid::new)),
-        more => Err(AttemptError::Ambiguous(more)),
+    if found.len() > 1 {
+        return Err(AttemptError::Ambiguous(found.len()));
     }
+    Ok(found.into_values().next())
 }
 
-/// Returns the request that asks for `key` in the EHR `ehr`.
+/// Returns the numbers of `uid`'s version tree id, which order the versions
+/// of one composition (BASE, `VERSION_TREE_ID`).
+fn tree(uid: &VersionUid) -> Vec<Option<u64>> {
+    uid.as_str()
+        .rsplit("::")
+        .next()
+        .unwrap_or_default()
+        .split('.')
+        .map(|number| number.parse().ok())
+        .collect()
+}
+
+/// Returns the request that asks for `key` in the EHR `ehr`, in the
+/// versions `reads` names.
 #[must_use]
-pub fn key_request(ehr: &EhrId, key: &CommitKey) -> QueryRequest {
-    let mut request = QueryRequest::new(key_query().query().clone());
+pub fn key_request(ehr: &EhrId, key: &CommitKey, reads: Reads) -> QueryRequest {
+    let mut request = QueryRequest::new(key_query(reads).query().clone());
     request.ehr = Some(ehr.clone());
     request.parameters.insert(
         EHR_PARAMETER.to_owned(),
@@ -195,11 +244,13 @@ pub fn key_request(ehr: &EhrId, key: &CommitKey) -> QueryRequest {
 }
 
 /// Returns the stored query that finds the composition carrying a commit
-/// key, named in `eu.ferrotask` by the hex SHA-256 of its text, so one name
+/// key in the versions `reads` names.
+///
+/// It is named in `eu.ferrotask` by the hex SHA-256 of its text, so one name
 /// never holds two texts (section 9.2).
 #[must_use]
-pub fn key_query() -> StoredQuery {
-    StoredQuery::named(openehr_query::printer::to_aql(&key_select(), None))
+pub fn key_query(reads: Reads) -> StoredQuery {
+    StoredQuery::named(openehr_query::printer::to_aql(&key_select(reads), None))
 }
 
 /// Returns the plain object path of `names`.
@@ -222,8 +273,9 @@ pub(crate) fn path(root: &str, names: &[&str]) -> IdentifiedPath {
 
 /// Builds `SELECT DISTINCT c/uid/value FROM EHR h[ehr_id/value=$ehr_id]
 /// CONTAINS COMPOSITION c CONTAINS ENTRY n WHERE n/workflow_id/namespace =
-/// 'ferrotask' AND n/workflow_id/id/value = $commit_key`.
-fn key_select() -> SelectQuery {
+/// 'ferrotask' AND n/workflow_id/id/value = $commit_key`, with `CONTAINS
+/// VERSION v[ALL_VERSIONS]` above the composition for [`Reads::Every`].
+fn key_select(reads: Reads) -> SelectQuery {
     let class = |rm_type: &str,
                  variable: &str,
                  predicate: Option<PathPredicate>,
@@ -242,6 +294,10 @@ fn key_select() -> SelectQuery {
     };
     let entry = class("ENTRY", "n", None, None);
     let composition = class("COMPOSITION", "c", None, Some(entry));
+    let below = match reads {
+        Reads::Latest => composition,
+        Reads::Every => every_version("v", composition),
+    };
     let ehr = class(
         "EHR",
         "h",
@@ -250,7 +306,7 @@ fn key_select() -> SelectQuery {
             op: CompOp::Eq,
             operand: PathPredicateOperand::Parameter(format!("${EHR_PARAMETER}")),
         }))),
-        Some(composition),
+        Some(below),
     );
     let namespace = WhereExpr::identified(IdentifiedExpr::Compare {
         lhs: CompareOperand::Path(path("n", &["workflow_id", "namespace"])),

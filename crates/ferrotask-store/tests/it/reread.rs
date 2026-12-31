@@ -41,6 +41,8 @@ const EXECUTION: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0e1
 
 /// The version of the one note the CDR holds.
 const NOTE_VERSION: &str = "8e7f6a5b-1c2d-4e3f-9a8b-7c6d5e4f3a2b::ferrotask::1";
+/// The version of the note about the mother.
+const MOTHER_VERSION: &str = "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e::ferroehr.test::1";
 
 /// The context of the watched variable `notes`: every note's text, read by
 /// a stored query and watched on the notes with a currency of a day.
@@ -83,12 +85,46 @@ fn cell(json: &str) -> Box<RawValue> {
 }
 
 /// The CDR the variable is read from: its stored query gives `texts`, and
-/// the requirement's compiled query the version of one note, started at
-/// `started`.
+/// the requirement's compiled query the version of one note of the
+/// patient's own, started at `started`.
 fn cdr(texts: &[&str], started: &str) -> FixtureCdr {
     let ehr = EhrId::new(EHR);
+    noted(texts, &[NOTE_VERSION]).with_composition(
+        ehr,
+        VersionUid::new(NOTE_VERSION),
+        serde_json::from_value(started_note(started)).unwrap(),
+    )
+}
+
+/// A note started at `started`.
+fn started_note(started: &str) -> serde_json::Value {
     let mut note: serde_json::Value = serde_json::from_str(&seed::note(1)).unwrap();
     note["context"]["start_time"]["value"] = started.into();
+    note
+}
+
+/// `cdr` holding a note about the patient's mother, started at `started`.
+fn with_the_mothers(cdr: FixtureCdr, started: &str) -> FixtureCdr {
+    let mut note = started_note(started);
+    note["content"][0]["subject"] = serde_json::json!({
+        "_type": "PARTY_RELATED",
+        "relationship": {"_type": "DV_CODED_TEXT", "value": "mother", "defining_code": {
+            "_type": "CODE_PHRASE",
+            "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
+            "code_string": "10"
+        }}
+    });
+    cdr.with_composition(
+        EhrId::new(EHR),
+        VersionUid::new(MOTHER_VERSION),
+        serde_json::from_value(note).unwrap(),
+    )
+}
+
+/// A CDR whose stored query of the variable gives `texts` and whose
+/// compiled query names `versions`, which it does not hold yet.
+fn noted(texts: &[&str], versions: &[&str]) -> FixtureCdr {
+    let ehr = EhrId::new(EHR);
     let spec = spec();
     let compiled = spec.requirements()[0]
         .request(
@@ -122,13 +158,11 @@ fn cdr(texts: &[&str], started: &str) -> FixtureCdr {
                     name: "#0".to_owned(),
                     path: None,
                 }],
-                rows: vec![vec![cell(&format!(r#""{NOTE_VERSION}""#))]],
+                rows: versions
+                    .iter()
+                    .map(|version| vec![cell(&format!(r#""{version}""#))])
+                    .collect(),
             },
-        )
-        .with_composition(
-            ehr,
-            VersionUid::new(NOTE_VERSION),
-            serde_json::from_value(note).unwrap(),
         )
 }
 
@@ -306,6 +340,45 @@ async fn a_pending_re_read_reads_the_variable_and_settles() {
         Some("2027-01-05T10:00:00Z".to_owned()),
         stale_at(&store, &watched).await,
         "the newest note passes its currency a day after it started"
+    );
+}
+
+// NOTE: PROC 2.0.0 draft, "Data requirements and change detection": the currency of a watch follows the CDS draft's rule on whose entry counts.
+#[tokio::test]
+async fn an_entry_about_the_mother_alone_sets_no_currency_of_a_plan() {
+    if !admitted("an_entry_about_the_mother_alone_sets_no_currency_of_a_plan") {
+        return;
+    }
+    let (_postgres, _owner, store) = application_store().await;
+    let (key, watched) = watched(&store).await;
+    let now = at("2027-01-04T12:00:00Z");
+    note(&store, &watched, "contribution-1").await;
+    let [pending] = due(&store, &now).await.try_into().unwrap();
+    let cdr = with_the_mothers(noted(&[], &[MOTHER_VERSION]), "2027-01-04T10:00:00Z");
+    run(&store, &key, &pending, &cdr, &now).await.unwrap();
+    assert_eq!(None, stale_at(&store, &watched).await);
+}
+
+#[tokio::test]
+async fn a_newer_entry_about_the_mother_leaves_the_currency_to_the_patient_s_own() {
+    if !admitted("a_newer_entry_about_the_mother_leaves_the_currency_to_the_patient_s_own") {
+        return;
+    }
+    let (_postgres, _owner, store) = application_store().await;
+    let (key, watched) = watched(&store).await;
+    let now = at("2027-01-04T12:00:00Z");
+    note(&store, &watched, "contribution-1").await;
+    let [pending] = due(&store, &now).await.try_into().unwrap();
+    let own = noted(&["first"], &[NOTE_VERSION, MOTHER_VERSION]).with_composition(
+        EhrId::new(EHR),
+        VersionUid::new(NOTE_VERSION),
+        serde_json::from_value(started_note("2027-01-04T10:00:00Z")).unwrap(),
+    );
+    let cdr = with_the_mothers(own, "2027-01-04T11:00:00Z");
+    run(&store, &key, &pending, &cdr, &now).await.unwrap();
+    assert_eq!(
+        Some("2027-01-05T10:00:00Z".to_owned()),
+        stale_at(&store, &watched).await
     );
 }
 

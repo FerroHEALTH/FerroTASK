@@ -523,6 +523,7 @@ async fn a_version_is_read_with_its_state_and_its_predecessor() {
             "_type": "ORIGINAL_VERSION",
             "uid": {"_type": "OBJECT_VERSION_ID", "value": VERSION},
             "preceding_version_uid": {"_type": "OBJECT_VERSION_ID", "value": below},
+            "commit_audit": {"time_committed": {"value": "2026-01-01T00:00:00Z"}},
             "lifecycle_state": {
                 "_type": "DV_CODED_TEXT",
                 "value": "a state",
@@ -541,16 +542,24 @@ async fn a_version_is_read_with_its_state_and_its_predecessor() {
     let content = serde_json::to_value(composition()).unwrap();
     let imported = serde_json::json!({
         "_type": "IMPORTED_VERSION",
+        "commit_audit": {"time_committed": {"value": "2026-12-31T10:00:00+01:00"}},
         "item": original("553", Some(content.clone()))
     });
-    for (body, state, held) in [
+    let own = "2026-01-01T00:00:00Z";
+    for (body, state, held, committed) in [
         (
             original("532", Some(content.clone())),
             LifecycleCode::Complete,
             true,
+            own,
         ),
-        (original("523", None), LifecycleCode::Deleted, false),
-        (imported, LifecycleCode::Incomplete, true),
+        (original("523", None), LifecycleCode::Deleted, false, own),
+        (
+            imported,
+            LifecycleCode::Incomplete,
+            true,
+            "2026-12-31T09:00:00Z",
+        ),
     ] {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
@@ -567,6 +576,11 @@ async fn a_version_is_read_with_its_state_and_its_predecessor() {
             .expect("the version");
         assert_eq!(VERSION, read.uid.as_str());
         assert_eq!(state, read.state);
+        assert_eq!(
+            Some(committed.parse().unwrap()),
+            read.committed,
+            "{state:?}: when this CDR took it"
+        );
         assert_eq!(Some(VersionUid::new(below.clone())), read.preceding);
         assert_eq!(
             held,

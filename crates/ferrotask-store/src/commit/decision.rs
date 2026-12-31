@@ -111,8 +111,17 @@ pub async fn decide(
     })
     .map_err(CommitPointError::Entry)?;
     let appended = append(tx, signer, &entry, view).await?;
-    apply(tx, &decided, &appended.entry_hash).await?;
+    apply(tx, &decided, &appended.entry_hash, Taken::Now).await?;
     Ok(appended)
+}
+
+/// When an operator took a decision that is applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Taken {
+    /// In this transaction.
+    Now,
+    /// Before the restore whose replay applies it.
+    BeforeRestore,
 }
 
 /// Applies `decided`, under the journal entry `entry_hash`, to its point
@@ -121,6 +130,7 @@ async fn apply(
     tx: &mut PgConnection,
     decided: &PointDecision<'_>,
     entry_hash: &[u8; 32],
+    taken: Taken,
 ) -> Result<(), CommitPointError> {
     let state = match decided.decision {
         Decision::Release => State::Intent,
@@ -129,7 +139,8 @@ async fn apply(
     let (category, owner): (Option<String>, Option<Uuid>) = sqlx::query_as(concat!(
         "UPDATE commit_point SET commit_state = $2, decided_by = $3, decision_reason = $4, \
          decision_entry = $5, next_attempt_at = clock_timestamp(), \
-         updated_at = clock_timestamp() WHERE commit_id = $1 RETURNING ",
+         updated_at = clock_timestamp(), \
+         released_at = CASE WHEN $7 THEN clock_timestamp() END WHERE commit_id = $1 RETURNING ",
         category_column!("6"),
         ", decision_uid"
     ))
@@ -139,6 +150,7 @@ async fn apply(
     .bind(decided.reason)
     .bind(entry_hash.as_slice())
     .bind(history::DECISION_RECORD)
+    .bind(decided.decision == Decision::Release && taken == Taken::Now)
     .fetch_one(&mut *tx)
     .await?;
     let body = serde_json::to_vec(&DecisionRecord {
@@ -212,6 +224,7 @@ pub async fn replay(
             reason: read.reason,
         },
         entry_hash,
+        Taken::BeforeRestore,
     )
     .await?;
     Ok(true)

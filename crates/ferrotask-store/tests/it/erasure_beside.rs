@@ -88,7 +88,11 @@ async fn keep(tx: &mut PgConnection, key: &SubjectKey) -> Result<Uuid, commit::C
         tx,
         key,
         &NewPoint {
-            owner: Owner::Decision { uid, act: b"{}" },
+            owner: Owner::Decision {
+                uid,
+                act: b"{}",
+                caused_at: None,
+            },
             artefact_hash: &ARTEFACT,
             key: &format!("{uid}::/outputs/score::0"),
             template_id: "ferrotask.score.v1",

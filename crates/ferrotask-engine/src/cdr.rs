@@ -498,6 +498,10 @@ pub struct StoredVersion {
     pub state: LifecycleCode,
     /// The version it follows, none for a first version.
     pub preceding: Option<VersionUid>,
+    /// When it was committed to this CDR (`VERSION.commit_audit`), an
+    /// imported version when it was imported; `None` when the CDR does not
+    /// say it.
+    pub committed: Option<jiff::Timestamp>,
     /// What it holds.
     pub content: VersionContent,
 }

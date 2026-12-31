@@ -26,6 +26,7 @@ use uuid::Uuid;
 use ferrotask_engine::cdr::{
     CdrPort, PagedError, Parameter, QueryRequest, Rows, StoredQuery, VersionUid,
 };
+use ferrotask_engine::retrieve::versions::every_version;
 
 use crate::commit::key::{CommitKey, NAMESPACE, SCHEME};
 use crate::commit::point::path;
@@ -150,7 +151,8 @@ where
     Ok(commits.into_values().collect())
 }
 
-/// Returns the executions the keys of `rows` name, sorted, each once.
+/// Returns the executions the keys of `rows` name, sorted, each once; the
+/// key of an unattended score names none.
 ///
 /// # Errors
 ///
@@ -162,7 +164,7 @@ pub fn read(rows: &Rows) -> Result<Vec<Uuid>, LostError> {
         let value: String =
             serde_json::from_str(cell.get()).map_err(|_unread| LostError::Unread)?;
         let key = CommitKey::parse(&value).map_err(|_unread| LostError::Unread)?;
-        executions.insert(key.execution());
+        executions.extend(key.execution());
     }
     Ok(executions.into_iter().collect())
 }
@@ -190,7 +192,8 @@ fn select() -> SelectQuery {
         };
     let entry = class("ENTRY", "n", None);
     let composition = class("COMPOSITION", "c", Some(entry));
-    let version = class("VERSION", "v", Some(composition));
+    // NOTE: RM Release-1.1.0, Common IM, 6.3.2: a deleted version has no data, so a commit deleted since is found in an earlier version alone.
+    let version = every_version("v", composition);
     let ehr = class("EHR", "h", Some(version));
     let equals = |root: &str, names: &[&str], value: &str| {
         WhereExpr::identified(IdentifiedExpr::Compare {
@@ -246,6 +249,7 @@ fn select() -> SelectQuery {
 #[cfg(test)]
 mod tests {
     use super::{query, read};
+    use crate::commit::key::CommitKey;
     use ferrotask_engine::cdr::{Column, Rows};
     use serde_json::value::RawValue;
     use uuid::Uuid;
@@ -254,7 +258,7 @@ mod tests {
     fn the_query_reads_every_ferrotask_key_since_the_restore_point() {
         let stored = query();
         let aql = stored.aql();
-        assert!(aql.contains("CONTAINS VERSION v"), "{aql}");
+        assert!(aql.contains("CONTAINS VERSION v[ALL_VERSIONS]"), "{aql}");
         assert!(aql.contains("'ferrotask-commit-key'"), "{aql}");
         assert!(aql.contains(">= $since"), "{aql}");
         assert!(stored.query().name().starts_with("eu.ferrotask::"));
@@ -275,6 +279,13 @@ mod tests {
             ],
         };
         assert_eq!(vec![one], read(&rows).unwrap());
+        let cause = uuid::Builder::from_custom_bytes([7; 16]).into_uuid();
+        let score = CommitKey::new(cause, "risk", "score", 1).unwrap();
+        let scored = Rows {
+            columns: rows.columns.clone(),
+            rows: vec![vec![cell(&score.value())]],
+        };
+        assert_eq!(Vec::<Uuid>::new(), read(&scored).unwrap());
         let foreign = Rows {
             columns: rows.columns.clone(),
             rows: vec![vec![cell("not-a-key")]],

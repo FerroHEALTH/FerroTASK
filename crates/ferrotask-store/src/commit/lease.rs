@@ -74,7 +74,9 @@ pub async fn claim(
          RETURNING commit_id, execution_id, decision_uid, artefact_hash, commit_key, template_id, \
          commit_state, attempts, description, key_id, seal_algorithm, ehr_id_sealed, \
          composition_sealed, act_sealed, ",
-        category_column!("7")
+        category_column!("7"),
+        ", ",
+        restored_column!()
     ))
     .bind(claimant)
     .bind(until)

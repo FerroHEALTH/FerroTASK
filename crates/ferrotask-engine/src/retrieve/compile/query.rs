@@ -8,9 +8,11 @@ use openehr_query::ast::{
     ArchetypePredicate, ClassExprOperand, ColumnExpr, CompareOperand, ContainsConstraint,
     ContainsExpr, IdentifiedExpr, IdentifiedPath, NodePredicate, ObjectPath, OrderByExpr, PathPart,
     PathPredicate, PathPredicateOperand, Primitive, SelectClause, SelectExpr, SelectQuery,
-    StandardPredicate, Terminal, VersionPredicate, WhereExpr,
+    StandardPredicate, Terminal, WhereExpr,
 };
 use openehr_query::lexer::CompOp;
+
+use crate::retrieve::versions::every_version;
 
 use super::{BEFORE_PARAMETER, EHR_PARAMETER, FROM_PARAMETER, TimePredicate};
 
@@ -71,16 +73,7 @@ pub(super) fn build(
         })),
     };
     // NOTE: CDS 3.0.0 draft master06, The compiled query: every version is asked, so a finished one is found below a draft without the entry.
-    let version = ContainsExpr::Contained {
-        operand: ClassExprOperand::Version {
-            variable: Some("o".to_owned()),
-            predicate: Some(VersionPredicate::All),
-        },
-        contains: Some(Box::new(ContainsConstraint {
-            negated: false,
-            expr: composition,
-        })),
-    };
+    let version = every_version("o", composition);
     let ehr = ContainsExpr::Contained {
         operand: ClassExprOperand::Class {
             rm_type: "EHR".to_owned(),

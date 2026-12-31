@@ -37,7 +37,7 @@ use ferrotask_operator_api::settings::rights::Role;
 
 use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument, Origin};
 use ferrotask_cdr::commit::key::{CommitKey, KeyError};
-use ferrotask_cdr::commit::point::{self, AttemptError, Outcome};
+use ferrotask_cdr::commit::point::{self, AttemptError, Outcome, Reads};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
@@ -194,6 +194,7 @@ impl Composed {
             owner: Owned::Decision {
                 uid: scored.decision,
                 act: scored.act.to_vec(),
+                caused_at: scored.caused_at,
             },
             artefact_hash: *scored.artefact_hash,
             key: scored.key.value(),
@@ -210,7 +211,15 @@ impl Composed {
         NewPoint {
             owner: match &self.owner {
                 Owned::Execution(execution) => commit::Owner::Execution(*execution),
-                Owned::Decision { uid, act } => commit::Owner::Decision { uid: *uid, act },
+                Owned::Decision {
+                    uid,
+                    act,
+                    caused_at,
+                } => commit::Owner::Decision {
+                    uid: *uid,
+                    act,
+                    caused_at: *caused_at,
+                },
             },
             artefact_hash: &self.artefact_hash,
             key: &self.key,
@@ -226,7 +235,11 @@ impl Composed {
 #[derive(Clone)]
 enum Owned {
     Execution(Uuid),
-    Decision { uid: Uuid, act: Vec<u8> },
+    Decision {
+        uid: Uuid,
+        act: Vec<u8>,
+        caused_at: Option<Timestamp>,
+    },
 }
 
 impl std::fmt::Debug for Owned {
@@ -247,6 +260,9 @@ pub struct Scored<'a> {
     pub decision: Uuid,
     /// The act as the point keeps it until the CDR holds its composition.
     pub act: &'a [u8],
+    /// When the newest version it rests on was committed, `None` when that
+    /// is not known.
+    pub caused_at: Option<Timestamp>,
     /// The module's content hash.
     pub artefact_hash: &'a [u8; 32],
     /// The commit key.
@@ -384,6 +400,11 @@ fn canonical_act(
 /// authorisation no longer holds at the write.
 pub const UNAUTHORISED: &str = "unauthorised";
 
+/// The refusal class of a point held after a restore, because the CDR shows
+/// no composition with its key and cannot say whether one was deleted for
+/// good or restricted.
+pub const RESTORED: &str = "restored";
+
 /// Returns the committer an engine commit's audit names: the service
 /// identity's `client_id` as its name, which is all the CDR's own committer
 /// for that client states beside its identifier and its `AGENT` (section 9.5).
@@ -469,7 +490,7 @@ pub fn start(
 mod tests {
     use std::collections::BTreeSet;
 
-    use ferrotask_cdr::commit::point;
+    use ferrotask_cdr::commit::point::{self, Reads};
 
     use super::CommitLane;
 
@@ -479,7 +500,7 @@ mod tests {
         assert_eq!(
             format!(
                 "system/aql-{}.crs system/composition-*.c system/composition-a.v1.r system/composition-b.v1.r",
-                point::key_query().query().name()
+                point::key_query(Reads::Every).query().name()
             ),
             CommitLane::scopes(&templates)
         );
@@ -689,10 +710,10 @@ impl<P: CdrPort<Error = CdrError> + Sync> HeldPoints<P> {
         let key = CommitKey::parse(stored)
             .map_err(|error| DecisionRefusal::Store(CommitError::Key(error)))?;
         self.cdr
-            .register_query(&point::key_query())
+            .register_query(&point::key_query(Reads::Every))
             .await
             .map_err(|error| DecisionRefusal::Cdr(AttemptError::Cdr(error)))?;
-        point::lookup(&self.cdr, &ehr, &key)
+        point::lookup(&self.cdr, &ehr, &key, Reads::Every)
             .await
             .map_err(DecisionRefusal::Cdr)
     }

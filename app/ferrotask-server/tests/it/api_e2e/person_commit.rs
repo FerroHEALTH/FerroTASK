@@ -130,7 +130,7 @@ async fn a_start_registers_the_query_the_commits_of_a_deployed_plan_ask_first() 
         .await
         .unwrap();
     assert!(
-        queries.contains(&point::key_query()),
+        queries.contains(&point::key_query(point::Reads::Latest)),
         "the key query is among those a start registers: {queries:?}"
     );
 }

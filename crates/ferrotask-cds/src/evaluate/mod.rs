@@ -53,7 +53,7 @@ use uuid::Uuid;
 use crate::check::items;
 use crate::evaluate::expr::{Fault, Reasons, Run, Shared, literal_value, truth};
 use crate::evaluate::request::Admitted;
-use crate::evaluate::retrieve::{Ehr, value_state};
+use crate::evaluate::retrieve::{Basis, Ehr, value_state};
 use crate::evaluate::terminology::{Answers, TerminologyServer};
 use crate::evaluate::time::Clock;
 use crate::evaluate::value::State;
@@ -106,6 +106,8 @@ pub struct Evaluation {
     /// none unknown, which an unattended act needs (master03, "Automation
     /// ceiling and action classes"; master13, `A-INPUTS`).
     pub inputs_present: bool,
+    /// The committed versions the evaluation rests on.
+    pub basis: Basis,
     /// What the retrieve left out of what the module asked for.
     pub left_out: LeftOut,
 }
@@ -213,6 +215,7 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
                     result,
                     placeholders,
                     inputs_present: present,
+                    basis: ehr.basis().clone(),
                 },
                 present,
             );
@@ -244,6 +247,7 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
                             result,
                             placeholders: Placeholders::new(),
                             inputs_present: false,
+                            basis: ehr.basis().clone(),
                             left_out: LeftOut::default(),
                         },
                         false,

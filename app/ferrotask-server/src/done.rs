@@ -49,8 +49,10 @@ where
         .into_iter()
         .filter_map(|commit| {
             // NOTE: crates/ferrotask-store/migrations/0003_runtime.sql: an execution number is an integer, so a key whose iteration exceeds it names no task the store holds.
+            // NOTE: docs/architecture.md section 9.4: the key of a score names its cause and no execution.
+            let execution = commit.key.execution()?;
             Some(Recovered {
-                execution: commit.key.execution(),
+                execution,
                 item_id: commit.key.path().to_owned(),
                 execution_number: i32::try_from(commit.key.iteration()).ok()?,
                 version: commit.version.as_str().to_owned(),

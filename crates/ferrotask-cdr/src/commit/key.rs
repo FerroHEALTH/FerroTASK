@@ -10,7 +10,10 @@
 //! every write. The PROC 2.0.0 draft ("Relationship to the openEHR RM") has
 //! `ENTRY.workflow_id` name the task execution that produced the entry; the
 //! key names that execution by its work plan execution, its task path and
-//! its iteration, and adds the commit point's name. Our own design.
+//! its iteration, and adds the commit point's name. An unattended score
+//! belongs to no execution: its key names its cause in that place, a UUID
+//! of version 8, and counts how often that cause was written. Our own
+//! design.
 
 use std::fmt;
 
@@ -48,9 +51,12 @@ pub enum KeyError {
 
 /// The key of one engine commit: the work plan execution, the task path,
 /// the commit point's name and the iteration.
+///
+/// The key of an unattended score names its cause in place of the execution
+/// and its output in place of the path.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommitKey {
-    execution: Uuid,
+    owner: Uuid,
     path: String,
     point: String,
     iteration: u32,
@@ -85,7 +91,7 @@ impl CommitKey {
             return Err(KeyError::Point);
         }
         Ok(Self {
-            execution,
+            owner: execution,
             path,
             point,
             iteration,
@@ -114,10 +120,11 @@ impl CommitKey {
         Self::new(execution, path, point, iteration)
     }
 
-    /// Returns the work plan execution.
+    /// Returns the work plan execution, or `None` for the key of a cause.
     #[must_use]
-    pub fn execution(&self) -> Uuid {
-        self.execution
+    pub fn execution(&self) -> Option<Uuid> {
+        // NOTE: RFC 9562 section 5.8: version 8 holds custom bits, so no execution has such an id.
+        (self.owner.get_version() != Some(uuid::Version::Custom)).then_some(self.owner)
     }
 
     /// Returns the task path.
@@ -144,7 +151,7 @@ impl CommitKey {
     pub fn value(&self) -> String {
         format!(
             "{}{SEPARATOR}{}{SEPARATOR}{}{SEPARATOR}{}",
-            self.execution, self.path, self.point, self.iteration
+            self.owner, self.path, self.point, self.iteration
         )
     }
 

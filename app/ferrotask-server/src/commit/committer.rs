@@ -6,7 +6,7 @@
 
 use super::{CommitError, Committer, Ended, IN_FLIGHT, Kept, LEASE, service};
 use ferrotask_cdr::commit::key::CommitKey;
-use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Outcome};
+use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Outcome, Reads};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
@@ -90,7 +90,9 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         if self.registered.load(Ordering::Acquire) {
             return Ok(());
         }
-        self.cdr.register_query(&point::key_query()).await?;
+        self.cdr
+            .register_query(&point::key_query(Reads::Every))
+            .await?;
         self.registered.store(true, Ordering::Release);
         Ok(())
     }
@@ -135,6 +137,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             Attempt {
                 ehr,
                 key,
+                reads: Reads::Every,
                 composition,
                 committer: &self.audit_party,
                 description,
@@ -143,24 +146,26 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         .await
     }
 
-    /// Asks the CDR for `key` only, for a point a halt holds: a composition
-    /// found is adopted, and otherwise the point is held, keeping the
-    /// failure when the CDR could not be asked (section 25.10).
+    /// Asks the CDR for `key` only: a composition found is adopted, and
+    /// otherwise the point is held.
+    pub(super) async fn ask(&self, ehr: &EhrId, key: &CommitKey) -> Result<Ended, AttemptError> {
+        self.register().await?;
+        let found = point::lookup(&self.cdr, ehr, key, Reads::Every).await?;
+        Ok(found.map_or(Ended::Held, |version| {
+            Ended::Commit(Outcome::Adopted(version))
+        }))
+    }
+
+    /// Asks the CDR for `key` as `ask` does, for a point a halt
+    /// holds, and holds it too when the CDR could not be asked, keeping the
+    /// failure (section 25.10).
     pub(super) async fn reconcile(
         &self,
         ehr: &EhrId,
         key: &CommitKey,
     ) -> (Result<Ended, AttemptError>, Kept) {
-        let found = match self.register().await {
-            Ok(()) => point::lookup(&self.cdr, ehr, key).await,
-            Err(error) => Err(AttemptError::Cdr(error)),
-        };
-        match found {
-            Ok(Some(version)) => (
-                Ok(Ended::Commit(Outcome::Adopted(version))),
-                Kept::default(),
-            ),
-            Ok(None) => (Ok(Ended::Held), Kept::default()),
+        match self.ask(ehr, key).await {
+            Ok(ended) => (Ok(ended), Kept::default()),
             Err(error) => (Ok(Ended::Held), Kept::of(&error)),
         }
     }

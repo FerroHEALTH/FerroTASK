@@ -529,11 +529,13 @@ async fn ended() {
 // NOTE: PROC 2.0.0 draft, REST binding, UPDATE_TASK_TRANSITION.composition: a completed callback names no entry of a version that is not complete.
 #[tokio::test]
 async fn a_completed_callback_with_an_entry_of_a_draft_is_refused_and_an_operator_sees_it() {
-    if !admitted("a_completed_callback_with_an_entry_of_a_draft_is_refused_and_an_operator_sees_it")
-    {
+    const CASE: &str =
+        "a_completed_callback_with_an_entry_of_a_draft_is_refused_and_an_operator_sees_it";
+    if !admitted(CASE) {
         return;
     }
-    Box::pin(refused_with_a_draft()).await;
+    // NOTE: EHRbase stores a draft as a finished version (#1511).
+    deviates_on_ehrbase(&[1511], CASE, Box::pin(refused_with_a_draft())).await;
 }
 
 /// The body of the refused callback case.

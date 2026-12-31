@@ -1192,6 +1192,10 @@
             "format": "date-time",
             "description": "When it ended."
           },
+          "document_waits": {
+            "type": "boolean",
+            "description": "Present and true while a document of the execution is not in the record yet: a commit point of it is held or in commit pending."
+          },
           "plans": {
             "type": "array",
             "items": {
@@ -1490,6 +1494,10 @@
               "type": "string"
             },
             "description": "The discretionary items added to a group."
+          },
+          "document_waits": {
+            "type": "boolean",
+            "description": "Present and true while the document of the task is not in the record yet: a commit point of it is held or in commit pending."
           }
         }
       },

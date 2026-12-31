@@ -127,6 +127,7 @@ impl CdrPort for Stub {
                 uid: VersionUid::new(VERSION),
                 state: LifecycleCode::Complete,
                 preceding: None,
+                committed: None,
                 content: VersionContent::Composition(CompositionVersion::new(composition())),
             }),
             Operation::ReadVersion,

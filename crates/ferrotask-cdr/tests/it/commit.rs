@@ -275,16 +275,26 @@ fn a_template_that_constrains_workflow_id_is_refused() {
     );
 }
 
+// NOTE: RM Release-1.1.0, Common IM, 6.3.2: a deleted version has no data, so the engine's question reads the versions below it too.
+#[test]
+fn the_engine_s_key_query_reads_every_version() {
+    let query = point::key_query(point::Reads::Every);
+    assert_eq!(
+        "SELECT DISTINCT c/uid/value FROM EHR h[ehr_id/value=$ehr_id] CONTAINS VERSION v[ALL_VERSIONS] CONTAINS COMPOSITION c CONTAINS ENTRY n WHERE n/workflow_id/namespace = 'ferrotask' AND n/workflow_id/id/value = $commit_key ORDER BY c/uid/value",
+        query.aql()
+    );
+}
+
 #[test]
 fn the_key_query_is_one_stored_text_named_by_its_hash() {
-    let query = point::key_query();
+    let query = point::key_query(point::Reads::Latest);
     assert_eq!(
         "SELECT DISTINCT c/uid/value FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c CONTAINS ENTRY n WHERE n/workflow_id/namespace = 'ferrotask' AND n/workflow_id/id/value = $commit_key ORDER BY c/uid/value",
         query.aql()
     );
     assert!(query.query().name().starts_with("eu.ferrotask::"));
     assert_eq!("1.0.0", query.query().version());
-    let request = point::key_request(&EhrId::new(EHR), &key());
+    let request = point::key_request(&EhrId::new(EHR), &key(), point::Reads::Every);
     assert_eq!(Some(EhrId::new(EHR)), request.ehr);
     assert_eq!(
         Some(&Parameter::Text(key().value())),
@@ -358,7 +368,10 @@ impl CdrPort for HoldingCdr {
     }
 
     fn query(&self, request: &QueryRequest) -> impl Future<Output = Result<Rows, CdrError>> + Send {
-        assert_eq!(point::key_query().query(), &request.query);
+        assert_eq!(
+            point::key_query(point::Reads::Every).query(),
+            &request.query
+        );
         let Some(Parameter::Text(wanted)) = request.parameters.get("commit_key") else {
             panic!("the key query names its key");
         };
@@ -457,6 +470,7 @@ fn attempt<'a>(
     Attempt {
         ehr,
         key,
+        reads: point::Reads::Every,
         composition: serde_json::value::to_raw_value(composition).unwrap(),
         committer,
         description: Some("decision record dr-1"),
@@ -544,6 +558,24 @@ async fn a_refusal_is_the_typed_failure_with_its_status_class_and_request_id() {
 }
 
 #[tokio::test]
+async fn two_versions_of_one_composition_are_one_commit_named_by_the_first() {
+    let ehr = EhrId::new(EHR);
+    let cdr = HoldingCdr::holding(&ehr, "a::ferroehr.test::10", composition());
+    for version in ["a::ferroehr.test::9", "a::ferroehr.test::11"] {
+        cdr.held
+            .lock()
+            .unwrap()
+            .push((ehr.clone(), version.to_owned(), composition()));
+    }
+    assert_eq!(
+        Some(VersionUid::new("a::ferroehr.test::9")),
+        point::lookup(&cdr, &ehr, &key(), point::Reads::Every)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
 async fn a_key_held_by_two_compositions_is_refused() {
     let ehr = EhrId::new(EHR);
     let cdr = HoldingCdr::holding(&ehr, "a::ferroehr.test::1", composition());
@@ -551,7 +583,9 @@ async fn a_key_held_by_two_compositions_is_refused() {
         .lock()
         .unwrap()
         .push((ehr.clone(), "b::ferroehr.test::1".to_owned(), composition()));
-    let refused = point::lookup(&cdr, &ehr, &key()).await.unwrap_err();
+    let refused = point::lookup(&cdr, &ehr, &key(), point::Reads::Every)
+        .await
+        .unwrap_err();
     assert!(matches!(refused, AttemptError::Ambiguous(2)));
 }
 

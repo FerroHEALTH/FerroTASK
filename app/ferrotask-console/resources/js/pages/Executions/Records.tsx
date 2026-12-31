@@ -92,6 +92,9 @@ function ItemSheet({
                                             </StatusBadge>
                                         ),
                                     },
+                                    ...(item.documentWaits
+                                        ? [{ id: 'document', label: x.document, value: x.documentNotYet }]
+                                        : []),
                                     { id: 'number', label: x.number, value: item.number },
                                     { id: 'iteration', label: x.iteration, value: item.iteration ?? x.none },
                                     { id: 'priority', label: x.priority, value: item.priority ?? x.none },

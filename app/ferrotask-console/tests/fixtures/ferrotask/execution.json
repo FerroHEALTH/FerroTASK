@@ -5,6 +5,7 @@
     "created_time": "2026-12-18T08:12:29Z",
     "activation_time": "2026-12-18T08:12:30Z",
     "timeline_origin": "2026-12-18T08:10:00Z",
+    "document_waits": true,
     "plans": [
         {
             "uid": "31f80a4b-2c3d-4e5f-8a9b-0c1d2e3f4a01",
@@ -37,7 +38,8 @@
             "available_time": "2026-12-18T08:20:44Z",
             "start_time": "2026-12-18T08:57:58Z",
             "end_time": "2026-12-18T08:58:01Z",
-            "chosen_branch": "yes"
+            "chosen_branch": "yes",
+            "document_waits": true
         },
         {
             "kind": "TASK_EXECUTION",

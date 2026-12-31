@@ -13,7 +13,7 @@ use crate::scheduler::TICK;
 use crate::settings::snapshot::SettingsCache;
 use crate::wake::Wake;
 use ferrohealth_smart::scope::ScopeSet;
-use ferrotask_cdr::commit::point::{self};
+use ferrotask_cdr::commit::point::{self, Reads};
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_store::commit;
 use ferrotask_store::seal::Kek;
@@ -65,7 +65,7 @@ impl CommitLane {
     #[must_use]
     pub fn scopes(templates: &BTreeSet<String>) -> String {
         let mut scopes = vec![
-            point::key_query().system_scope(),
+            point::key_query(Reads::Every).system_scope(),
             "system/composition-*.c".to_owned(),
         ];
         scopes.extend(

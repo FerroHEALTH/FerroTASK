@@ -11,7 +11,7 @@
 //! (section 9.1). No specification governs the listing: our own design.
 
 use ferrotask_operator_api::governance::WaitingState;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{CommitPointError, State};
@@ -51,6 +51,25 @@ const fn stored(state: WaitingState) -> &'static str {
         WaitingState::CommitPending => State::CommitPending.as_str(),
         WaitingState::Held => State::Held.as_str(),
     }
+}
+
+/// Returns the commit keys of the points of `execution` that are held or in
+/// `commit pending`, in key order.
+///
+/// # Errors
+///
+/// Returns [`CommitPointError::Store`] when the read fails.
+pub async fn keys(
+    conn: &mut PgConnection,
+    execution: Uuid,
+) -> Result<Vec<String>, CommitPointError> {
+    Ok(sqlx::query_scalar(
+        "SELECT commit_key FROM commit_point WHERE execution_id = $1 \
+         AND commit_state IN ('held', 'commit pending') ORDER BY commit_key",
+    )
+    .bind(execution)
+    .fetch_all(conn)
+    .await?)
 }
 
 /// Returns the points in any of `states` that `window` selects, by state

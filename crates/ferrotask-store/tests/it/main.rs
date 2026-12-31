@@ -106,6 +106,8 @@ mod roles;
 #[cfg(test)]
 mod scopes;
 #[cfg(test)]
+mod scores;
+#[cfg(test)]
 mod signed_frames;
 #[cfg(test)]
 mod sink;

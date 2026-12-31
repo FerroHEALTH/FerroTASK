@@ -18,20 +18,25 @@
 //! declaration) recorded as a message of the result. A result with a score
 //! committed or proposed, or a card or an action, is kept as the sealed
 //! decision record of its `uid`, and each score that passes is
-//! written as a commit point beside it, whose act joins that record's chain
+//! written as a commit point beside it, under the key of its cause
+//! ([`crate::cause`]), whose act joins that record's chain
 //! as its `UNATTENDED_ACT_RECORD` once the CDR holds it (master03). An act
 //! is held whenever the evaluation read an input absent, unknown or from a
-//! draft composition (`A-INPUTS`). A mark whose evaluation fails stays for
+//! draft composition (`A-INPUTS`). A score whose cause made the newest one
+//! of its module and output is made already, and nothing is written for it. A mark whose evaluation fails stays for
 //! the next tick. No specification governs the triggers and the drain: our
 //! own design.
 
 use std::sync::Arc;
 
 use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_cds::evaluate::Evaluation;
+use ferrotask_cds::evaluate::retrieve::Basis;
 use ferrotask_cds::service::emits;
 use ferrotask_engine::cdr::EhrId;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
+use ferrotask_store::commit::score::{Due, iteration};
 use ferrotask_store::decision::{self, NewRecord};
 use ferrotask_store::reevaluation::{self, Mark};
 use ferrotask_store::seal::{Kek, SubjectKey};
@@ -46,11 +51,12 @@ use uuid::Uuid;
 
 use crate::audit::cdr::Recorded;
 use crate::authority::{Authority, Unmet};
+use crate::cause::Cause;
 use crate::commit::Composed;
 use crate::hooks::catalog::{Deployed, StoreCatalog};
 use crate::hooks::evaluate::{Ask, evaluate};
 use crate::hooks::terminology::Terminologies;
-use crate::score::{Prepared, Scores, Scoring};
+use crate::score::{POINT, Prepared, Scores, Scoring};
 use crate::settings::snapshot::SettingsCache;
 use ferrotask_operator_api::settings::schema::Locale;
 
@@ -251,7 +257,13 @@ impl Reevaluator {
         let mut result = evaluation.result;
         let proposed = drained.proposed;
         let points = self
-            .score(module, on, &mut result, evaluation.inputs_present, drained)
+            .score(
+                module,
+                on,
+                &mut result,
+                (&evaluation.basis, evaluation.inputs_present),
+                drained,
+            )
             .await?;
         if points.is_empty() && drained.proposed == proposed && !emits(&result) {
             return Ok(());
@@ -266,10 +278,13 @@ impl Reevaluator {
         module: &Deployed,
         on: &On<'_>,
         result: &mut EvaluationResult,
-        inputs_present: bool,
+        (basis, inputs_present): (&Basis, bool),
         drained: &mut Drained,
     ) -> Result<Vec<Composed>, Failed> {
+        let hash = module.module.content_hash();
+        let named = module.module.module().id.value.as_str();
         let mut points = Vec::new();
+        let mut found = None;
         for output in module
             .module
             .module()
@@ -288,14 +303,42 @@ impl Reevaluator {
                 drained.proposed = drained.proposed.saturating_add(1);
                 continue;
             };
+            let cause = match found.take() {
+                Some(cause) => cause,
+                None => Cause::of(basis, (named, &hash), on.ehr, &self.cdr)
+                    .await
+                    .map_err(|error| Failed::Cause(Box::new(error)))?,
+            };
+            let id = cause
+                .id(on.key, &hash, &output.name, &written)
+                .map_err(|error| Failed::Cause(Box::new(error)))?;
+            let caused_at = cause.newest();
+            found = Some(cause);
+            let Some(iteration) = iteration(
+                self.store.pool(),
+                Due {
+                    key_id: on.key.key_id(),
+                    module: &hash,
+                    output: &output.name,
+                    cause: id,
+                },
+            )
+            .await
+            .map_err(|error| Failed::Store(Box::new(error)))?
+            else {
+                continue;
+            };
+            let key = CommitKey::new(id, output.name.as_str(), POINT, iteration)
+                .map_err(|error| Failed::Cause(Box::new(error)))?;
             let prepared = self
                 .scores
                 .prepare(&Scoring {
                     module,
                     output,
                     written: &written,
+                    key: &key,
+                    caused_at,
                     result,
-                    subject: on.key,
                     ehr: on.ehr,
                     inputs_present,
                     locale: on.locale,
@@ -365,6 +408,9 @@ enum Failed {
     /// The store refused a read or write.
     #[error("the store refused a re-evaluation step")]
     Store(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// What the score rests on was not found.
+    #[error("the cause of a score was not found")]
+    Cause(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// The evaluation failed.
     #[error("the evaluation failed")]
     Evaluation(#[source] Box<crate::hooks::answer::Failure>),

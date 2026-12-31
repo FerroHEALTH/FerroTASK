@@ -425,7 +425,7 @@ async fn case() -> Case {
         .await
         .unwrap();
     let adapter = adapter(&cdr);
-    adapter.register_query(&point::key_query()).await.unwrap();
+    crate::task_e2e::register_keys(&adapter).await;
     let (template, flat) = crate::task_e2e::template(&adapter).await;
     let ferrotask_engine::cdr::Template::Adl14(opt) = adapter
         .template(&ferrotask_engine::cdr::TemplateId::Adl14(
@@ -563,7 +563,7 @@ async fn plan_to_its_end() {
     .await;
     let (_, record, _) = case.task("record").await;
     let key = task::key(EXECUTION, &record, task::ENTRIES).unwrap();
-    let version = point::lookup(&case.adapter, &case.ehr, &key)
+    let version = point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
         .await
         .unwrap()
         .expect("the CDR holds the performer's composition under the task's key");
@@ -707,7 +707,9 @@ async fn plan_to_its_end() {
         .unwrap();
     assert_eq!(
         Some(version),
-        point::lookup(&case.adapter, &case.ehr, &key).await.unwrap(),
+        point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
+            .await
+            .unwrap(),
         "the end commits nothing more under the task's key"
     );
 }

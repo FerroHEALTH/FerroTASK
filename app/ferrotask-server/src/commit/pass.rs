@@ -23,8 +23,8 @@ use serde_json::value::RawValue;
 use uuid::Uuid;
 
 use super::{
-    ATTEMPTS_PER_PASS, AttemptRecord, Attempted, CommitError, Committer, Ended, Kept, UNAUTHORISED,
-    committed_act,
+    ATTEMPTS_PER_PASS, AttemptRecord, Attempted, CommitError, Committer, Ended, Kept, RESTORED,
+    UNAUTHORISED, committed_act,
 };
 
 impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
@@ -283,38 +283,20 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     ///
     /// A point whose artefact a halt holds is only reconciled by key: a
     /// composition the CDR holds is recorded as committed, and otherwise the
-    /// point moves to `held`. Nothing is written while the halt holds. A
+    /// point moves to `held`. Nothing is written while the halt holds. So is
+    /// a point of an execution older than a restore, until an operator
+    /// releases it (`docs/architecture.md` section 9.4). A
     /// point whose lease ended before the record is left to the replica
     /// that claimed it again, which reconciles it by key; one whose subject was
     /// erased meanwhile is recorded nowhere and never written again.
     async fn attempt(&self, ready: Ready, lease: Lease<'_>) -> Result<Attempted, CommitError> {
+        let (result, kept) = self.ended(&ready).await;
         let Ready {
-            claimed,
-            opened,
-            ehr,
-            key,
-            composition,
-            halted,
-            authorised,
+            claimed, opened, ..
         } = ready;
         let made = u32::try_from(claimed.attempts)
             .unwrap_or(u32::MAX)
             .saturating_add(1);
-        let (result, kept) = if halted {
-            self.reconcile(&ehr, &key).await
-        } else if !authorised {
-            let (result, mut kept) = self.reconcile(&ehr, &key).await;
-            if matches!(result, Ok(Ended::Held)) {
-                kept.class = Some(UNAUTHORISED);
-            }
-            (result, kept)
-        } else {
-            let result = self
-                .write(&ehr, &key, composition, claimed.description.as_deref())
-                .await;
-            let kept = result.as_ref().err().map_or_default(Kept::of);
-            (result.map(Ended::Commit), kept)
-        };
         let mut tx = self.store.pool().begin().await?;
         let standing = lease::leased(&mut tx, claimed.commit_id, lease).await?;
         if standing != Standing::Leased {
@@ -385,6 +367,55 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             commit_id: claimed.commit_id,
             result,
         })
+    }
+
+    /// Asks the CDR for the point `ready`, writes it where nothing holds it
+    /// back, and returns what that ended in with what an operator is shown.
+    async fn ended(&self, ready: &Ready) -> (Result<Ended, AttemptError>, Kept) {
+        let Ready {
+            claimed,
+            opened: _,
+            ehr,
+            key,
+            composition,
+            halted,
+            authorised,
+        } = ready;
+        if *halted {
+            let (result, mut kept) = self.reconcile(ehr, key).await;
+            if claimed.restored && matches!(result, Ok(Ended::Held)) && kept.class.is_none() {
+                kept.class = Some(RESTORED);
+            }
+            (result, kept)
+        } else if claimed.restored {
+            let result = self.ask(ehr, key).await;
+            let kept = match &result {
+                Ok(Ended::Held) => Kept {
+                    class: Some(RESTORED),
+                    ..Kept::default()
+                },
+                Ok(Ended::Commit(_)) => Kept::default(),
+                Err(error) => Kept::of(error),
+            };
+            (result, kept)
+        } else if !*authorised {
+            let (result, mut kept) = self.reconcile(ehr, key).await;
+            if matches!(result, Ok(Ended::Held)) {
+                kept.class = Some(UNAUTHORISED);
+            }
+            (result, kept)
+        } else {
+            let result = self
+                .write(
+                    ehr,
+                    key,
+                    composition.clone(),
+                    claimed.description.as_deref(),
+                )
+                .await;
+            let kept = result.as_ref().err().map_or_default(Kept::of);
+            (result.map(Ended::Commit), kept)
+        }
     }
 }
 

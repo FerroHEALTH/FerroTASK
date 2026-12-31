@@ -440,7 +440,9 @@ CREATE INDEX timer_armed_by_scope ON timer (scope_id)
 -- whose budget runs out is in commit pending and is never dropped (section
 -- 25.8). A halt of the artefact that generated the point holds it, and an
 -- operator's release or discard after the lift names who decided, why, and
--- the decision's journal entry (section 25.10).
+-- the decision's journal entry (section 25.10). A release also keeps its
+-- instant, except one replayed after a restore: a release made before the
+-- newest restore proves nothing about the window that restore lost.
 CREATE TABLE commit_point (
   commit_id uuid PRIMARY KEY,
   execution_id uuid REFERENCES work_plan_execution (execution_id),
@@ -468,6 +470,8 @@ CREATE TABLE commit_point (
   decided_by text CHECK (decided_by <> ''),
   decision_reason text CHECK (decision_reason <> ''),
   decision_entry bytea CHECK (octet_length(decision_entry) = 32),
+  released_at timestamptz,
+  caused_at timestamptz,
   claimed_by text CHECK (claimed_by <> ''),
   claimed_until timestamptz,
   CONSTRAINT commit_point_lease_whole CHECK ((claimed_by IS NULL) = (claimed_until IS NULL)),
@@ -479,13 +483,18 @@ CREATE TABLE commit_point (
     (decided_by IS NULL) = (decision_reason IS NULL)
     AND (decided_by IS NULL) = (decision_entry IS NULL)
   ),
+  CONSTRAINT commit_point_released_decided CHECK (released_at IS NULL OR decided_by IS NOT NULL),
   CONSTRAINT commit_point_discard_decided CHECK (
     commit_state <> 'discarded' OR decided_by IS NOT NULL
   ),
   CONSTRAINT commit_point_one_owner CHECK ((execution_id IS NULL) <> (decision_uid IS NULL)),
-  CONSTRAINT commit_point_decision_names_its_act CHECK ((decision_uid IS NULL) = (act_sealed IS NULL))
+  CONSTRAINT commit_point_decision_names_its_act CHECK ((decision_uid IS NULL) = (act_sealed IS NULL)),
+  CONSTRAINT commit_point_caused_decision CHECK (caused_at IS NULL OR decision_uid IS NOT NULL)
 );
 CREATE INDEX commit_point_by_execution ON commit_point (execution_id);
+-- The unattended scores of a subject, newest first (ferrotask_store::commit::score).
+CREATE INDEX commit_point_scores ON commit_point (key_id, created_at DESC)
+  WHERE decision_uid IS NOT NULL;
 CREATE INDEX commit_point_by_artefact ON commit_point (artefact_hash)
   WHERE commit_state IN ('intent', 'commit pending');
 CREATE INDEX commit_point_waiting ON commit_point (next_attempt_at, commit_id)

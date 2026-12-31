@@ -50,12 +50,15 @@ use crate::support::read_settings;
 
 const CLIENT: &str = "ferrotask-service";
 
-/// Deploys the A2b variant on `port` with its grant, the module's and the
+/// Deploys the module `change` makes on `port` with its grant, the module's and the
 /// deployment's ceilings at `unattended_derived` and the switch on, and
 /// returns the stores, the module and its content hash.
-async fn deployed(port: &ItsRestCdr) -> (Stores, Signed, [u8; 32]) {
+pub(crate) async fn deployed(
+    port: &ItsRestCdr,
+    change: impl FnOnce(&mut Value),
+) -> (Stores, Signed, [u8; 32]) {
     let (stores, served) = prepared(port).await;
-    let module = signed(&served, a2b);
+    let module = signed(&served, change);
     let (artefact, template) = uploaded(
         &stores,
         (&module.text, SCORE_MODULE_ID),
@@ -92,7 +95,11 @@ fn recorder(log: AccessLog) -> Recorder {
 
 /// The commit lane over `stores` under [`CLIENT`], writing to `port`, its
 /// CDR calls recorded in `log`.
-fn committer(stores: &Stores, log: AccessLog, port: ItsRestCdr) -> Committer<Recorded<ItsRestCdr>> {
+pub(crate) fn committer(
+    stores: &Stores,
+    log: AccessLog,
+    port: ItsRestCdr,
+) -> Committer<Recorded<ItsRestCdr>> {
     Committer::new(
         stores.application.clone(),
         recorder(log).wrap(port),
@@ -105,7 +112,7 @@ fn committer(stores: &Stores, log: AccessLog, port: ItsRestCdr) -> Committer<Rec
 
 /// The re-evaluation over `stores` under [`CLIENT`], reading `port`, its
 /// CDR calls recorded in `log`.
-async fn reevaluator(
+pub(crate) async fn reevaluator(
     stores: &Stores,
     port: ItsRestCdr,
     keyring: Keyring,
@@ -137,7 +144,7 @@ async fn a_new_task_of_a_marked_subject_gets_the_a2b_score_with_its_act_record()
     deviates_on_ehrbase(&[655, 657], CASE, async move {
         let cdr = cdr().await.unwrap();
         let seed = seeded(&cdr, 1, 2).await;
-        let (stores, module, _) = Box::pin(deployed(&adapter(&cdr))).await;
+        let (stores, module, _) = Box::pin(deployed(&adapter(&cdr), a2b)).await;
         let ehr = seed.ehrs[0].ehr_id.as_str();
         let key = subject::key_for(stores.application.pool(), ehr, &lookup(), &kek())
             .await
@@ -203,7 +210,7 @@ async fn a_cdr_that_judges_scopes_answers_the_re_evaluation_under_the_scope_it_a
         return;
     }
     let seed = seeded(&cdr, 1, 2).await;
-    let (stores, module, _) = Box::pin(deployed(&adapter(&cdr))).await;
+    let (stores, module, _) = Box::pin(deployed(&adapter(&cdr), a2b)).await;
     let ehr = seed.ehrs[0].ehr_id.as_str();
     let key = subject::key_for(stores.application.pool(), ehr, &lookup(), &kek())
         .await
@@ -309,7 +316,7 @@ async fn a_score_whose_switch_is_turned_off_before_its_write_is_held_and_never_w
     deviates_on_ehrbase(&[655, 657], CASE, async move {
         let cdr = cdr().await.unwrap();
         let seed = seeded(&cdr, 1, 2).await;
-        let (stores, module, _) = Box::pin(deployed(&adapter(&cdr))).await;
+        let (stores, module, _) = Box::pin(deployed(&adapter(&cdr), a2b)).await;
         let ehr = seed.ehrs[0].ehr_id.as_str();
         let key = subject::key_for(stores.application.pool(), ehr, &lookup(), &kek())
             .await

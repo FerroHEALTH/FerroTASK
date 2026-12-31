@@ -241,8 +241,8 @@ pub(crate) fn watches<E: std::error::Error + 'static>(
 }
 
 /// Returns the stored queries an execution of a work plan runs: the one of
-/// each requirement of `watches`, and the key query a commit asks the CDR
-/// first, for a plan that names one of `templates`, since only such a plan
+/// each requirement of `watches`, and the key query a performer's commit asks
+/// the CDR first, for a plan that names one of `templates`, since only such a plan
 /// has a task that writes a composition.
 pub(crate) fn plan_queries(
     watches: &[WatchSpec],
@@ -252,7 +252,7 @@ pub(crate) fn plan_queries(
         .iter()
         .flat_map(WatchSpec::requirements)
         .map(CompiledRequirement::stored_query)
-        .chain((!templates.is_empty()).then(point::key_query))
+        .chain((!templates.is_empty()).then(|| point::key_query(point::Reads::Latest)))
         .collect()
 }
 
@@ -501,7 +501,10 @@ mod tests {
     #[test]
     fn a_plan_with_a_template_registers_the_query_its_commits_ask_first() {
         let template = ("example.follow_up_note.v1".to_owned(), Vec::new());
-        assert_eq!(vec![point::key_query()], plan_queries(&[], &[template]));
+        assert_eq!(
+            vec![point::key_query(point::Reads::Latest)],
+            plan_queries(&[], &[template])
+        );
     }
 
     #[test]
