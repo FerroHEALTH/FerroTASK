@@ -1,0 +1,1 @@
+- The quickstart runs a second work plan, for an invented patient at FerroEHR: `nurse` finishes a task that writes a note to the patient's record, a timeout moves the plan on, and the plan's last task stays open. FerroEHR judges every call, the server's own included, with its authentication on (#1434).

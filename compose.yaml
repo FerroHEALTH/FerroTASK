@@ -56,8 +56,12 @@
 # clinical approver roles and the CDR, and `approver` approves them; `operator`
 # loads and deploys a work plan `approver` approved, and starts it for four
 # invented wards. It goes through the REST API with their own tokens, so no
-# setting of the server lets it do more. The plan is about wards, so the
-# demonstration has no patient. DEMO=off in your shell or .env leaves it
+# setting of the server lets it do more. A second plan is for an invented
+# patient, whose EHR and template the `setup` service puts in FerroEHR: `nurse`
+# starts it, writes a note to the record by finishing its first task, and
+# reads the note back from FerroEHR; its last task stays open. The password of
+# `nurse` is in secrets/keycloak-nurse-password. The console shows neither the
+# patient nor the note. DEMO=off in your shell or .env leaves the two plans
 # out, and the server starts as a real one does: docs/deployment.md, "The
 # first settings", has the steps.
 #
@@ -790,6 +794,7 @@ services:
     secrets:
       - keycloak-operator-password
       - keycloak-approver-password
+      - keycloak-nurse-password
     volumes:
       - dev-ca:/etc/dev-ca:ro
     configs:
@@ -1293,6 +1298,9 @@ configs:
     content: |
       readonly CLIENT=ferrotask-demo
       readonly CALLBACK=http://localhost:9999/callback
+      # The invented patient: the subject's namespace and id, and the EHR.
+      readonly PATIENTS=urn:example:ferrotask-quickstart:patients PATIENT=patient-1
+      readonly EHR=6c1f0f7e-3b52-4a08-8d5a-91c7be24d013
       fail() {
         echo "$$NAME: $$*" >&2
         exit 1
@@ -1441,6 +1449,30 @@ configs:
       # capability OPERATION [SCOPE ELEMENTS]
       capability() { printf '{"_type":"CAPABILITY","archetype_node_id":"id6","name":%s,"credentials":%s}' "$$(text "$$1")" "$$(tree id8 Grant "$$(element id90 "$$(text Operation)" "$$(code "$$1")")$${2-}")"; }
 
+      # The invented patient's record: an operational template of one note, in
+      # archetypes made up for this quickstart, and an EHR. 409: it is there.
+      if [ ! -s /state/record ]; then
+        interval() { printf '<lower_included>true</lower_included><upper_included>true</upper_included><lower_unbounded>false</lower_unbounded><upper_unbounded>false</upper_unbounded><lower>%s</lower><upper>%s</upper>' "$$1" "$$2"; }
+        object() { printf '<children xsi:type="%s"><rm_type_name>%s</rm_type_name><occurrences>%s</occurrences><node_id>%s</node_id>%s</children>' "$$1" "$$2" "$$(interval 1 1)" "$$3" "$$4"; }
+        single() { printf '<attributes xsi:type="C_SINGLE_ATTRIBUTE"><rm_attribute_name>%s</rm_attribute_name><existence>%s</existence>%s</attributes>' "$$1" "$$(interval 1 1)" "$$2"; }
+        multiple() { printf '<attributes xsi:type="C_MULTIPLE_ATTRIBUTE"><rm_attribute_name>%s</rm_attribute_name><existence>%s</existence>%s<cardinality><is_ordered>false</is_ordered><is_unique>false</is_unique><interval><lower_included>true</lower_included><lower_unbounded>false</lower_unbounded><upper_unbounded>true</upper_unbounded><lower>0</lower></interval></cardinality></attributes>' "$$1" "$$(interval 0 1)" "$$2"; }
+        term() { printf '<term_definitions code="%s"><items id="text">%s</items><items id="description">Invented, for the quickstart</items></term_definitions>' "$$1" "$$2"; }
+        archetype() { printf '<archetype_id><value>%s</value></archetype_id>' "$$1"; }
+        english='<language><terminology_id><value>ISO_639-1</value></terminology_id><code_string>en</code_string></language>'
+        event="$$(single category "$$(object C_COMPLEX_OBJECT DV_CODED_TEXT '' "$$(single defining_code "$$(object C_CODE_PHRASE CODE_PHRASE '' '<terminology_id><value>openehr</value></terminology_id><code_list>433</code_list>')")")")"
+        note="$$(object C_COMPLEX_OBJECT ELEMENT at0002 "$$(single value "$$(object C_COMPLEX_OBJECT DV_TEXT '' '')")")"
+        entry="$$(object C_ARCHETYPE_ROOT EVALUATION at0000 "$$(single data "$$(object C_COMPLEX_OBJECT ITEM_TREE at0001 "$$(multiple items "$$note")")")$$(archetype openEHR-EHR-EVALUATION.example_note.v1)$$(term at0000 Note)$$(term at0001 Tree)$$(term at0002 'Note text')")"
+        printf '<?xml version="1.0" encoding="UTF-8"?><template xmlns="http://schemas.openehr.org/v1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">%s<description><original_author id="name">FerroHEALTH demonstration</original_author><lifecycle_state>unmanaged</lifecycle_state><details>%s<purpose>An invented note for the quickstart</purpose></details></description><uid><value>4f0b7c52-6d1e-4b8a-9c37-2e5a8d13f640</value></uid><template_id><value>example.follow_up_note.v1</value></template_id><concept>Follow-up note</concept><definition xsi:type="C_ARCHETYPE_ROOT"><rm_type_name>COMPOSITION</rm_type_name><occurrences>%s</occurrences><node_id>at0000</node_id>%s%s%s<template_id><value>example.follow_up_note.v1</value></template_id>%s</definition></template>' \
+          "$$english" "$$english" "$$(interval 1 1)" "$$event" "$$(multiple content "$$entry")" \
+          "$$(archetype openEHR-EHR-COMPOSITION.example_follow_up.v1)" "$$(term at0000 'Follow-up note')" > "$$work/template"
+        expect "the invented template" "$$(ask operator POST "$$CDR/definition/template/adl1.4" \
+          -H 'Content-Type: application/xml' --data-binary "@$$work/template")" 201 409
+        json "{\"_type\":\"EHR_STATUS\",\"archetype_node_id\":\"openEHR-EHR-EHR_STATUS.generic.v1\",\"name\":$$(text 'EHR status'),\"archetype_details\":{\"_type\":\"ARCHETYPED\",\"archetype_id\":{\"_type\":\"ARCHETYPE_ID\",\"value\":\"openEHR-EHR-EHR_STATUS.generic.v1\"},\"rm_version\":\"1.1.0\"},\"subject\":{\"_type\":\"PARTY_SELF\",\"external_ref\":{\"_type\":\"PARTY_REF\",\"namespace\":\"$$PATIENTS\",\"type\":\"PERSON\",\"id\":{\"_type\":\"GENERIC_ID\",\"value\":\"$$PATIENT\",\"scheme\":\"local\"}}},\"is_queryable\":true,\"is_modifiable\":true}"
+        expect "the invented patient's EHR" "$$(sent nurse PUT "$$CDR/ehr/$$EHR" -H 'Prefer: return=minimal')" 201 204 409
+        echo done > /state/record
+        echo "setup: the invented patient has an EHR"
+      fi
+
       if [ ! -s /state/agent ]; then
         json "{\"_type\":\"AGENT\",$$(details openEHR-DEMOGRAPHIC-AGENT.system.v1),\"name\":$$(text 'System agent'),\"identities\":$$(identity id4 id5 id6),\"details\":$$(tree id2 Identifiers "$$(element id3 "$$(code client_id)" "{\"_type\":\"DV_IDENTIFIER\",\"issuer\":\"$$ISSUER\",\"id\":\"ferrotask\",\"type\":\"client_id\"}")")}"
         expect "the server's AGENT" "$$(sent operator POST "$$CDR/demographic/agent" -H 'Prefer: return=minimal')" 201
@@ -1458,8 +1490,9 @@ configs:
     content: |
       #!/usr/bin/env bash
       # What the console shows at first (THE DEMONSTRATION above): the roles
-      # and the CDR set, an invented work plan approved, and four rounds of it.
-      # It signs in as both invented administrators as a browser without
+      # and the CDR set, two invented work plans approved, four rounds of one
+      # on wards, and the other on an invented patient at FerroEHR.
+      # It signs in as the invented people as a browser without
       # script would, and asks the server's REST API as any client does, so
       # it can do nothing they could not. A second run finds what is there
       # and changes nothing. No specification governs this: our own design.
@@ -1470,6 +1503,7 @@ configs:
         exit 0
       fi
       readonly PLAN=org.example.ward::openEHR-PROC-WORK_PLAN.morning_round.v1.0.0-rc.1
+      readonly FOLLOW_UP=org.example.ward::openEHR-PROC-WORK_PLAN.follow_up.v1.0.0-rc.1
       readonly REST="$$SERVER/ferrotask/rest/openehr/v1"
       readonly OPERATOR="$$SERVER/ferrotask/operator/v1"
       readonly SCOPE="user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus"
@@ -1494,6 +1528,26 @@ configs:
         expect "the approval of $$group" \
           "$$(sent approver POST "$$REST/change_request/$${change##*/change_request/}/decision" -H "If-Match: $$tag")" 200
         echo "demo: $$group is proposed by operator and approved by approver"
+      }
+
+      # publish PLAN: loads the work plan in the body, has it approved by the other
+      # administrator, and deploys it.
+      publish() {
+        local plan="$$1" status
+        expect "the work plan" "$$(sent operator POST "$$REST/definition" -H 'Prefer: return=minimal')" 200 201
+        json '{"_type":"APPROVAL","reason":"Invented, for a demonstration","risk_reference":"none, invented"}'
+        for _ in $$(seq 30); do
+          status="$$(sent approver POST "$$REST/definition/$$plan/approval" -H 'Prefer: return=minimal')"
+          [ "$$status" = 403 ] || break
+          sleep 1
+        done
+        # 409: approved by an earlier run that stopped here.
+        expect "the approval of the work plan" "$$status" 201 409
+        expect "the deployments" "$$(ask operator GET "$$OPERATOR/deployment")" 200
+        if ! grep -qF "$$plan" "$$work/answer"; then
+          json "{\"_type\":\"DEPLOYMENT\",\"definition\":\"$$plan\",\"data_category\":{\"terminology_id\":\"local\",\"code_string\":\"default\"}}"
+          expect "the deployment of the work plan" "$$(sent operator POST "$$REST/deployment" -H 'Prefer: return=minimal')" 201
+        fi
       }
 
       # round WARD STATUS...: starts a round of the plan for the invented WARD
@@ -1527,11 +1581,11 @@ configs:
         sleep 1
       done
       expect "the list of plans" "$$status" 200
-      if grep -qF "$$PLAN" "$$work/answer"; then
+      expect "the list of plans" "$$(ask operator GET "$$OPERATOR/work_plan_execution?fetch=50")" 200
+      cp "$$work/answer" "$$work/plans"
+      if grep -qF "$$PLAN" "$$work/plans"; then
         echo "demo: the rounds are there already"
-        exit 0
-      fi
-
+      else
       cat > "$$work/body" << 'PLAN'
       {
        "_type": "WORK_PLAN",
@@ -1622,24 +1676,146 @@ configs:
        ]
       }
       PLAN
-      expect "the work plan" "$$(sent operator POST "$$REST/definition" -H 'Prefer: return=minimal')" 200 201
-      json '{"_type":"APPROVAL","reason":"Invented, for a demonstration","risk_reference":"none, invented"}'
-      for _ in $$(seq 30); do
-        status="$$(sent approver POST "$$REST/definition/$$PLAN/approval" -H 'Prefer: return=minimal')"
-        [ "$$status" = 403 ] || break
-        sleep 1
-      done
-      # 409: approved by an earlier run that stopped here.
-      expect "the approval of the work plan" "$$status" 201 409
-      expect "the deployments" "$$(ask operator GET "$$OPERATOR/deployment")" 200
-      if ! grep -qF "$$PLAN" "$$work/answer"; then
-        json "{\"_type\":\"DEPLOYMENT\",\"definition\":\"$$PLAN\",\"data_category\":{\"terminology_id\":\"local\",\"code_string\":\"default\"}}"
-        expect "the deployment of the work plan" "$$(sent operator POST "$$REST/deployment" -H 'Prefer: return=minimal')" 201
-      fi
+      publish "$$PLAN"
       round 'Ward 1 (invented)' active
       round 'Ward 2 (invented)' active
       round 'Ward 3 (invented)' active suspended
       round 'Ward 4 (invented)' active cancelled
+      fi
+
+      # The invented patient's plan: a nurse writes a note to the patient's
+      # record, a rest ends by its timeout, and a call stays open.
+      if grep -qF "$$FOLLOW_UP" "$$work/plans"; then
+        echo "demo: the patient's plan is there already"
+        exit 0
+      fi
+      cat > "$$work/body" << 'PLAN'
+      {
+       "_type": "WORK_PLAN",
+       "definition_id": {
+        "_type": "DEFINITION_ID",
+        "value": "org.example.ward::openEHR-PROC-WORK_PLAN.follow_up.v1.0.0-rc.1"
+       },
+       "name": {"_type": "DV_TEXT", "value": "Follow-up of a patient (invented)"},
+       "archetype_node_id": "id1",
+       "original_language": {"_type": "Terminology_code", "terminology_id": "ISO_639-1", "code_string": "en"},
+       "description": {
+        "_type": "RESOURCE_DESCRIPTION",
+        "original_author": {"name": "FerroHEALTH demonstration"},
+        "lifecycle_state": "release_candidate"
+       },
+       "subject_kind": "individual",
+       "context": [
+        {"_type": "PARAMETER_VARIABLE", "name": "patient", "type": "PARTY_REF", "patient_derived": false, "is_mandatory": true}
+       ],
+       "plans": [
+        {
+         "_type": "TASK_PLAN",
+         "id": "follow_up",
+         "archetype_node_id": "id2",
+         "name": {"_type": "DV_TEXT", "value": "Follow-up"},
+         "body": {
+          "_type": "TASK_GROUP",
+          "id": "steps",
+          "archetype_node_id": "id3",
+          "name": {"_type": "DV_TEXT", "value": "Steps"},
+          "required": true,
+          "ordering": "sequential",
+          "join": "all",
+          "members": [
+           {
+            "_type": "PERFORMABLE_TASK",
+            "id": "note",
+            "archetype_node_id": "id4",
+            "name": {"_type": "DV_TEXT", "value": "Write a note to the record"},
+            "required": true,
+            "action": {
+             "_type": "ENTRY_ACTION",
+             "template_id": {"_type": "TEMPLATE_ID", "value": "example.follow_up_note.v1"}
+            }
+           },
+           {
+            "_type": "PERFORMABLE_TASK",
+            "id": "rest",
+            "archetype_node_id": "id5",
+            "name": {"_type": "DV_TEXT", "value": "Let the patient rest"},
+            "required": false,
+            "timeout": {
+             "_type": "TIMEOUT_SPEC",
+             "after": {"_type": "Iso8601_duration", "value": "PT5S"},
+             "outcome": "abandon"
+            }
+           },
+           {
+            "_type": "PERFORMABLE_TASK",
+            "id": "call",
+            "archetype_node_id": "id6",
+            "name": {"_type": "DV_TEXT", "value": "Call the patient"},
+            "required": true,
+            "focus": {"_type": "CONTEXT_EXPRESSION", "expression": "patient", "type": "PARTY_REF"}
+           }
+          ]
+         }
+        }
+       ]
+      }
+      PLAN
+      publish "$$FOLLOW_UP"
+
+      # task ITEM STATE: waits until the execution's task ITEM is in STATE, and
+      # leaves its address in $$work/task and its read in $$work/answer.
+      task() {
+        local uid
+        for _ in $$(seq 60); do
+          expect "the patient's plan" "$$(ask nurse GET "$$REST/work_plan_execution/$$execution")" 200
+          grep -oE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' "$$work/answer" | sort -u > "$$work/uids"
+          while read -r uid; do
+            [ "$$(ask nurse GET "$$REST/task_execution/$$uid" < /dev/null)" = 200 ] || continue
+            if grep -qF "\"item_id\":\"$$1\"" "$$work/answer" && grep -qF "\"state\":\"$$2\"" "$$work/answer"; then
+              printf '%s' "$$REST/task_execution/$$uid" > "$$work/task"
+              return 0
+            fi
+          done < "$$work/uids"
+          sleep 2
+        done
+        fail "the task $$1 of the patient's plan is not $$2"
+      }
+
+      reference="{\"_type\":\"PARTY_REF\",\"namespace\":\"$$PATIENTS\",\"type\":\"PERSON\",\"id\":{\"_type\":\"GENERIC_ID\",\"value\":\"$$PATIENT\",\"scheme\":\"local\"}}"
+      sign_in nurse "$$SERVER/" "user/execution-*.crus user/task-*.rus"
+      json "{\"definition\":{\"_type\":\"DEFINITION_ID\",\"value\":\"$$FOLLOW_UP\"},\"time_zone\":\"Etc/UTC\",\"subject\":{\"_type\":\"PARTY_SELF\",\"external_ref\":$$reference},\"parameters\":[{\"name\":\"patient\",\"type\":\"PARTY_REF\",\"value\":$$reference}]}"
+      expect "the patient's plan" "$$(sent nurse POST "$$REST/work_plan_execution" -H 'Prefer: return=minimal')" 201
+      execution="$$(header location)"
+      execution="$${execution##*/}"
+      expect "the patient's plan" "$$(ask nurse GET "$$REST/work_plan_execution/$$execution")" 200
+      json '{"to_status":"active"}'
+      expect "the patient's plan, active" \
+        "$$(sent nurse POST "$$REST/work_plan_execution/$$execution/status" -H "If-Match: $$(header etag)")" 201
+      echo "demo: nurse starts a plan for an invented patient"
+
+      task note available
+      json '{"transition":"commence"}'
+      expect "the note's start" "$$(sent nurse POST "$$(cat "$$work/task")/transition" -H "If-Match: $$(header etag)")" 201
+      task note underway
+      tag="$$(header etag)"
+      note="An invented note, $$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      coded() { printf '{"_type":"CODE_PHRASE","terminology_id":{"_type":"TERMINOLOGY_ID","value":"%s"},"code_string":"%s"}' "$$1" "$$2"; }
+      named() { printf '"name":{"_type":"DV_TEXT","value":"%s"},"archetype_node_id":"%s"' "$$1" "$$2"; }
+      root() { printf '"archetype_details":{"_type":"ARCHETYPED","archetype_id":{"_type":"ARCHETYPE_ID","value":"%s"}%s,"rm_version":"1.1.0"}' "$$1" "$${2-}"; }
+      composition="{\"_type\":\"COMPOSITION\",$$(named 'Follow-up note' openEHR-EHR-COMPOSITION.example_follow_up.v1),$$(root openEHR-EHR-COMPOSITION.example_follow_up.v1 ',"template_id":{"_type":"TEMPLATE_ID","value":"example.follow_up_note.v1"}'),\"language\":$$(coded ISO_639-1 en),\"territory\":$$(coded ISO_3166-1 NL),\"category\":{\"_type\":\"DV_CODED_TEXT\",\"value\":\"event\",\"defining_code\":$$(coded openehr 433)},\"composer\":{\"_type\":\"PARTY_IDENTIFIED\",\"name\":\"Example Nurse\"},\"context\":{\"_type\":\"EVENT_CONTEXT\",\"start_time\":{\"_type\":\"DV_DATE_TIME\",\"value\":\"$${note##* }\"},\"setting\":{\"_type\":\"DV_CODED_TEXT\",\"value\":\"other care\",\"defining_code\":$$(coded openehr 238)}},\"content\":[{\"_type\":\"EVALUATION\",$$(named Note openEHR-EHR-EVALUATION.example_note.v1),$$(root openEHR-EHR-EVALUATION.example_note.v1),\"language\":$$(coded ISO_639-1 en),\"encoding\":$$(coded IANA_character-sets UTF-8),\"subject\":{\"_type\":\"PARTY_SELF\"},\"data\":{\"_type\":\"ITEM_TREE\",$$(named Tree at0001),\"items\":[{\"_type\":\"ELEMENT\",$$(named 'Note text' at0002),\"value\":{\"_type\":\"DV_TEXT\",\"value\":\"$$note\"}}]}}]}"
+      json "{\"transition\":\"finish\",\"composition\":$$composition}"
+      expect "the note's end" "$$(sent nurse POST "$$(cat "$$work/task")/transition" -H "If-Match: $$tag")" 201
+      echo "demo: nurse finishes the task that writes the note"
+
+      task call available
+      echo "demo: the rest ended by its timeout, and the call is open"
+
+      sign_in nurse "$$CDR" "user/aql-*.s user/composition-*.r"
+      expect "the note at FerroEHR" "$$(ask nurse GET "$$CDR/query/aql" -G \
+        --data-urlencode "q=SELECT n/data[at0001]/items[at0002]/value/value AS note, v/commit_audit/time_committed/value AS committed FROM EHR e[ehr_id/value='$$EHR'] CONTAINS VERSION v CONTAINS COMPOSITION c CONTAINS EVALUATION n[openEHR-EHR-EVALUATION.example_note.v1]")" 200
+      grep -qF "$$note" "$$work/answer" || fail "FerroEHR does not hold the note"
+      echo "demo: the note is read back from FerroEHR, committed at $$(tr -d '\n' < "$$work/answer" |
+        sed -nE 's/.*"An invented note[^"]*",[[:space:]]*"([^"]+)".*/\1/p')"
   # Keycloak's realm (SIGN-IN above), after the realm of FerroSMART's
   # Keycloak example (app/ferrosmart/examples/keycloak/ferrosmart-realm.json
   # there), with fixed ids: the two invented users, their realm roles, and

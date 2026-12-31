@@ -129,8 +129,8 @@ docker compose --profile family up --wait
 Sign in at <http://localhost:3000> as `operator`, with the password in
 `secrets/keycloak-operator-password`. The browser first has to trust the
 quickstart's own certificate authority, as the header of `compose.yaml` says.
-The console shows an invented work plan and its running rounds on invented
-wards; the header says how two administrators made them, and how to start
+The console shows two invented work plans, rounds of wards and the follow-up of
+a patient whose record is in FerroEHR; the header says how to start
 without them. The overlay `compose.caddy.yaml` serves it over HTTPS ([`docs/https.md`](docs/https.md)). **Known fault:** FerroEHR has authentication on there and refuses the background work of FerroTASK 0.0.11 (polling with AQL, timers, callbacks and its own commits); [the release page](https://github.com/FerroHEALTH/FerroTASK/releases/tag/v0.0.11) says what you see.
 Without the profile the server runs alone and admits nobody.
 
