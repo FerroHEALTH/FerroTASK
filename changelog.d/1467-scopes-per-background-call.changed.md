@@ -1,0 +1,1 @@
+- The deployment guide names the scopes of every background call on the CDR in one table, the AQL poll, the engine's commits and the reads after a restore included. The end-to-end cases run each call at the reference CDR with exactly the scopes the table names (#1467).
