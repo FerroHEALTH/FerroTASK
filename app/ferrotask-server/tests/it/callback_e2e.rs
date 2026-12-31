@@ -457,7 +457,7 @@ async fn a_callback_after_the_wait_ended_or_outside_the_task_s_ehr_is_refused() 
         return;
     }
     // NOTE: EHRbase answers 500 for a version of a composition it does not hold (#1501).
-    deviates_on_ehrbase(&[1501], CASE, ended()).await;
+    deviates_on_ehrbase(&[1501], CASE, Box::pin(ended())).await;
 }
 
 /// The body of the ended wait case.
