@@ -87,14 +87,25 @@ function matched(method: string, url: URL): string | undefined {
             : `definition-${described}.json`;
     }
     if (url.pathname === `${OPERATOR}/commit_point`) {
-        return url.searchParams.get('state') === 'held' ? 'commit-points-held.json' : 'commit-points.json';
+        return 'commit-points.json';
     }
     return undefined;
 }
 
+/** The held points a journey released or discarded, which the held list then leaves out. */
+const decided = new Set<string>();
+
+/** `GET /commit_point?state=held`: the held points no journey has decided yet. */
+function held(): string {
+    const page = JSON.parse(readFileSync(new URL('commit-points-held-three.json', fixtures), 'utf8')) as {
+        commit_points: { commit_id: string }[];
+    };
+    return JSON.stringify({ commit_points: page.commit_points.filter((point) => !decided.has(point.commit_id)) });
+}
+
 const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', BASE);
-    if (url.pathname !== '/up' && !serves(request.method ?? 'GET', url.pathname)) {
+    if (url.pathname !== '/up' && url.pathname !== '/decided' && !serves(request.method ?? 'GET', url.pathname)) {
         console.error(`FerroTASK serves no ${request.method} ${url.pathname}`);
         response.writeHead(500, { 'content-type': 'application/problem+json' });
         response.end(JSON.stringify({ type: 'about:blank', status: 500, title: 'FerroTASK serves no such route' }));
@@ -106,6 +117,29 @@ const server = createServer((request, response) => {
     ) {
         response.writeHead(204);
         response.end();
+        return;
+    }
+    // Not a route of the server: a journey starts with every point held again.
+    if (request.method === 'DELETE' && url.pathname === '/decided') {
+        decided.clear();
+        response.writeHead(204);
+        response.end();
+        return;
+    }
+    const decision = /^\/ferrotask\/rest\/openehr\/v1\/held_commit\/([0-9a-f-]{36})\/decision$/.exec(url.pathname);
+    if (request.method === 'POST' && decision?.[1]) {
+        decided.add(decision[1]);
+        response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.end(JSON.stringify({ decided: 'released' }));
+        return;
+    }
+    if (
+        request.method === 'GET' &&
+        url.pathname === `${OPERATOR}/commit_point` &&
+        url.searchParams.get('state') === 'held'
+    ) {
+        response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.end(held());
         return;
     }
     if (request.method === 'GET' && url.pathname === '/ferrotask/rest/openehr/v1/definition') {

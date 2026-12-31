@@ -5,6 +5,13 @@ import { expect, test } from '@playwright/test';
 
 import { capture } from './capture';
 
+/** The held points of `commit-points-held-three.json`. */
+const HELD = [
+    '5d0e1f2a-7a1b-4c2d-9e3f-0a1b2c3d4e01',
+    '6e1f2a3b-3b5a-4d6c-8e7f-1a2b3c4d5e02',
+    '7f2a3b4c-3b5a-4d6c-8e7f-1a2b3c4d5e03',
+];
+
 test('the overview reads the operator API', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
@@ -150,7 +157,35 @@ test.describe('the queues', () => {
         await expect(page.getByText('The points are due now').first()).toBeVisible();
     });
 
+    test('held points lead to their executions and are released after a look at each record', async ({ page }) => {
+        await page.request.delete('http://127.0.0.1:18080/decided');
+        await page.goto('/queues/held');
+        await expect(page.getByRole('link', { name: 'Open the execution 4f2a91c0' }).first()).toHaveAttribute(
+            'href',
+            '/executions/4f2a91c0-6b1e-4d3a-9f7e-2c8d5b1a0e11',
+        );
+        await expect(page.getByText('the CDR shows no such document').filter({ visible: true }).first()).toBeVisible();
+        await capture(page, 'queues-held-points');
+        for (const point of HELD) {
+            await page.getByRole('checkbox', { name: `Select the commit point ${point.slice(0, 8)}` }).check();
+        }
+        await page.getByRole('textbox', { name: 'Reason, recorded with each point' }).fill('Each record was looked at');
+        await page.getByRole('button', { name: 'Release 3 points' }).click();
+        await expect(page.getByRole('alertdialog').or(page.getByRole('dialog'))).toContainText(
+            'Look at the record of each patient first',
+        );
+        await capture(page, 'queues-held-release', { fullPage: false });
+        await page.getByRole('button', { name: 'Release', exact: true }).click();
+        await expect(page.getByText('No commit point is held')).toBeVisible();
+    });
+
     test('no point is held', async ({ page }) => {
+        await page.request.delete('http://127.0.0.1:18080/decided');
+        for (const point of HELD) {
+            await page.request.post(
+                `http://127.0.0.1:18080/ferrotask/rest/openehr/v1/held_commit/${point}/decision`,
+            );
+        }
         await page.goto('/queues/held');
         await expect(page.getByText('No commit point is held')).toBeVisible();
         await capture(page, 'queues-held');

@@ -88,10 +88,12 @@ export const nl: ConsoleMessages = {
         nothing: 'Niets vraagt u. Elke uitvoering loopt en elke baan blijft bij.',
         executionMeta: '{definition} · {execution}',
         executionDue: '{definition} · {execution} · uiterlijk {when}',
+        refusedWith: 'geweigerd met {code}',
         condition: {
             commit_held: 'Commit vastgehouden',
             commit_pending: 'Commit wacht',
             task_failed: 'Mislukt, geen nieuwe poging',
+            callback_refused: 'Terugmelding geweigerd',
             timer_overdue: 'Te laat',
             proposal_pending: 'Voorstel wacht',
         },
@@ -99,6 +101,7 @@ export const nl: ConsoleMessages = {
             commit_held: 'Een commit naar het CDR is vastgehouden',
             commit_pending: 'Een commit naar het CDR wacht',
             task_failed: 'Een taak is mislukt',
+            callback_refused: 'Een terugmelding is geweigerd; de taak wacht nog',
             timer_overdue: 'Een timer is te laat',
             proposal_pending: 'Een voorstel wacht op een besluit',
         },
@@ -276,6 +279,13 @@ export const nl: ConsoleMessages = {
         tabsLabel: 'Wachtende commitpunten per toestand',
         caption: 'Commitpunten',
         point: 'Punt',
+        execution: 'Uitvoering',
+        openExecution: 'De uitvoering {execution} openen',
+        fromScore: 'Uit een score',
+        heldWhy: 'Waarom vastgehouden',
+        byHalt: 'Een stop dekt het artefact',
+        restored:
+            'Na een herstel: het CDR toont dit document niet. Het is nooit geschreven, of iemand heeft het verwijderd.',
         template: 'Template',
         cdrStatus: 'CDR-status',
         refusal: 'Soort weigering',
@@ -301,6 +311,11 @@ export const nl: ConsoleMessages = {
         armed: 'Ingestelde timers',
         firing: 'Nu afgaand',
         owed: 'Verschuldigde annuleringen',
+        releaseTitle: (n: number, count: string) =>
+            n === 1 ? '1 vastgehouden punt vrijgeven?' : `${count} vastgehouden punten vrijgeven?`,
+        releaseLine:
+            'Kijk eerst in het dossier van elke patiënt, via de uitvoering in de lijst. Een vrijgegeven punt wordt in het CDR geschreven, en de reden blijft bij elk punt bewaard.',
+        confirmRelease: 'Vrijgeven',
         discardTitle: (n: number, count: string) =>
             n === 1 ? '1 vastgehouden punt verwerpen?' : `${count} vastgehouden punten verwerpen?`,
         discardLine: 'Een verworpen punt wordt nooit in het CDR vastgelegd. De reden wordt bij elk punt vastgelegd.',

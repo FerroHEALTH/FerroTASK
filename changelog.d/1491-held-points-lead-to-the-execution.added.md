@@ -1,0 +1,1 @@
+- The console's list of held commit points links each point to its execution and says why it is held. A release asks for confirmation with the number of points, and tells the operator to look at each patient's record first (#1491).

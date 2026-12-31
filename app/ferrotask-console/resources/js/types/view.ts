@@ -23,7 +23,13 @@ export type Counts = {
 };
 
 /** What an execution needs attention for (`views::overview::Attention`). */
-export type Attention = { condition: string; since: string | null; task: string | null; due: string | null };
+export type Attention = {
+    condition: string;
+    since: string | null;
+    refusal: string | null;
+    task: string | null;
+    due: string | null;
+};
 
 /** One execution as a list shows it (`views::overview::Execution`). */
 export type Execution = {
@@ -167,6 +173,7 @@ export type RecordsTab = 'items' | 'plans' | 'proposals' | 'holds';
 /** One commit point that waits (`views::queues::Point`). */
 export type Point = {
     id: string;
+    execution: string | null;
     template: string;
     attempts: number;
     cdrStatus: number | null;
