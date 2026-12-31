@@ -390,8 +390,8 @@ export const nl: ConsoleMessages = {
         purpose: 'Doel',
         misuse: 'Verkeerd gebruik',
         notStarted: 'Start niet vanzelf',
-        notStartedLine:
-            'Deze versie start deze taken niet: elke taak wacht tot iemand haar oppakt. Een variabele blijft leeg.',
+        notStartedTasks: 'Deze versie start deze taken niet: elke taak wacht tot iemand haar oppakt.',
+        notStartedVariables: 'Deze versie doet de beslisaanroep niet: de variabele blijft leeg.',
         notStartedClasses: {
             DECISION_TASK: 'Beslistaken',
             SUB_PLAN_TASK: 'Deelplantaken',

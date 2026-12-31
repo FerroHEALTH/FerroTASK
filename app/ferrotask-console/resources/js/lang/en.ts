@@ -379,8 +379,8 @@ export const en = {
         purpose: 'Purpose',
         misuse: 'Misuse',
         notStarted: 'Not started by itself',
-        notStartedLine:
-            'This version does not start these tasks: each waits until a person acts on it. A variable keeps no value.',
+        notStartedTasks: 'This version does not start these tasks: each waits until a person acts on it.',
+        notStartedVariables: 'This version does not make the decision call: the variable keeps no value.',
         notStartedClasses: {
             DECISION_TASK: 'Decision tasks',
             SUB_PLAN_TASK: 'Sub-plan tasks',

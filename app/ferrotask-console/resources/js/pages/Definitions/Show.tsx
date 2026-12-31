@@ -260,7 +260,16 @@ function Overview({ heading, usedBy }: Readonly<{ heading: DefinitionHeading; us
                                                           )
                                                           .join(', ')}
                                                   </span>
-                                                  <span>{x.notStartedLine}</span>
+                                                  {heading.notStarted.some(
+                                                      (part) => part.class !== 'EXTERNAL_VARIABLE',
+                                                  ) ? (
+                                                      <span>{x.notStartedTasks}</span>
+                                                  ) : null}
+                                                  {heading.notStarted.some(
+                                                      (part) => part.class === 'EXTERNAL_VARIABLE',
+                                                  ) ? (
+                                                      <span>{x.notStartedVariables}</span>
+                                                  ) : null}
                                               </div>
                                           ),
                                       },
