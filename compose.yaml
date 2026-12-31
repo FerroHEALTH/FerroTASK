@@ -1570,7 +1570,7 @@ configs:
       }
 
       sign_in operator "$$SERVER/" "$$SCOPE"
-      sign_in approver "$$SERVER/" "$$SCOPE"
+      sign_in approver "$$SERVER/" "user/admin-setting.r user/admin-change_request.cruds user/plan-*.rus"
       settle roles '"operator":"operator"' '{"operator":"operator","clinical_approver":"clinical_approver"}'
       settle cdr "\"base_url\":\"$$CDR\"" \
         "{\"base_url\":\"$$CDR\",\"scope_ceiling\":[\"user/composition-*.cr\",\"user/aql-*.s\",\"user/template-*.r\"]}"
