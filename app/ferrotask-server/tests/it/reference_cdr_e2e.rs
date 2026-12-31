@@ -268,6 +268,10 @@ async fn a_composition_committed_as_rm_1_1_0_reads_back_unchanged() {
 
 /// The note `index` as a form saves it half way: no composer, language,
 /// territory or category, and an entry that names no subject.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a test edits the canonical JSON of a composition"
+)]
 fn half_filled(index: usize) -> String {
     let mut form: serde_json::Value = serde_json::from_str(&note(index)).unwrap();
     for member in ["composer", "language", "territory", "category"] {
