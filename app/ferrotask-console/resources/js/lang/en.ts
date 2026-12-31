@@ -288,7 +288,6 @@ export const en = {
         template: 'Template',
         cdrStatus: 'CDR status',
         refusal: 'Refusal class',
-        restored: 'After a restore: check the record, the entry may have been deleted or restricted',
         request: 'Request id',
         next: 'Next attempt',
         attempts: 'Attempts',
