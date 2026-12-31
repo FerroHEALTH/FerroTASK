@@ -129,16 +129,10 @@ async fn a_fork_stops_the_publisher_until_the_signer_resolves_it() {
         published(&owner).await,
         "the replayed and the superseded row coexist at 4"
     );
-    let view = SinkView {
-        highest: highest(&sink).await,
-        writable: true,
-    };
-    let lifted = lift_safe_mode(store.pool(), application(), view, "operator", None)
-        .await
-        .unwrap();
+    let lifted = lift(&store, &sink).await.unwrap();
     let run = publish(store.pool(), &sink, POLICY).await.unwrap();
     assert_eq!(
-        vec![lifted],
+        vec![lifted.seq],
         run.appended,
         "the publisher resumes and the lift publishes"
     );
@@ -181,7 +175,7 @@ async fn later_fork_resolves(
 
 /// Inserts `record` as a live outbox row through the owner, as a second
 /// writer would have committed it.
-async fn run_owner_outbox_row(owner: &Store, seq: i64, record: &JournalRecord) {
+pub(super) async fn run_owner_outbox_row(owner: &Store, seq: i64, record: &JournalRecord) {
     sqlx::query(
         "INSERT INTO journal_outbox (seq, prev_hash, cluster_system_identifier, cluster_timeline, \
          signing_role, entry, signature, entry_hash, key_id, signature_algorithm, hash_algorithm) \

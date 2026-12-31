@@ -429,6 +429,19 @@ impl ObjectLockSink {
         Ok(read)
     }
 
+    /// Returns the last record of the newest segment that holds one: one
+    /// listing and one read, and one read more for each torn object after it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the failure of a request.
+    pub async fn last(&self) -> Result<Option<Record>, SinkError> {
+        last_of(self.segment_keys().await?, |key| async move {
+            self.get(&key).await
+        })
+        .await
+    }
+
     /// Returns the lock of every object of the newest segment, in order,
     /// for a verifier that checks the sink keeps what it holds.
     ///
@@ -504,9 +517,75 @@ struct ListBucketResult {
     next_continuation_token: Option<String>,
 }
 
+/// Returns the last record of `segments`, each the keys of a segment in
+/// order, read through `get` from the last key back to the first record.
+async fn last_of<G, R>(segments: Vec<Vec<String>>, get: G) -> Result<Option<Record>, SinkError>
+where
+    G: Fn(String) -> R,
+    R: Future<Output = Result<Vec<u8>, SinkError>>,
+{
+    let records = segments
+        .into_iter()
+        .rev()
+        .flat_map(|keys| keys.into_iter().skip(1).rev());
+    for key in records {
+        match Record::from_line(&get(key).await?) {
+            Ok(record) if !matches!(record, Record::Segment(_)) => return Ok(Some(record)),
+            // NOTE: no specification governs this: our own design; `records` reads a torn object as no record too.
+            Ok(_) | Err(_) => {}
+        }
+    }
+    Ok(None)
+}
+
 /// One object of a listing.
 #[derive(Debug, serde::Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct ListedObject {
     key: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::last_of;
+    use crate::sink::record::{JournalRecord, Record};
+
+    /// A journal record at `seq` as its line.
+    fn line(seq: i64) -> Vec<u8> {
+        Record::Journal(JournalRecord {
+            seq,
+            prev_hash: None,
+            entry_hash: [0x11; 32],
+            entry: Vec::new(),
+            signature: Vec::new(),
+            key_id: [0x22; 32],
+            signature_algorithm: "openpgp-v6-id30".to_owned(),
+            hash_algorithm: "sha-256".to_owned(),
+        })
+        .to_line()
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_last_record_of_a_sink_of_many_entries_takes_one_read() {
+        let segments: Vec<Vec<String>> = (0..12)
+            .map(|segment| {
+                (0..5_000)
+                    .map(|place| format!("{}", segment * 5_000 + place))
+                    .collect()
+            })
+            .collect();
+        let read = RefCell::new(Vec::new());
+        let last = last_of(segments, |key| {
+            let bytes = line(key.parse().unwrap());
+            read.borrow_mut().push(key);
+            std::future::ready(Ok(bytes))
+        })
+        .await
+        .unwrap();
+        assert_eq!(vec!["59999".to_owned()], read.into_inner());
+        assert!(matches!(last, Some(Record::Journal(entry)) if entry.seq == 59_999));
+    }
 }

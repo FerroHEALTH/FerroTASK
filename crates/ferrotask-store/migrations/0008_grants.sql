@@ -12,7 +12,7 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 -- an index, its lookup key and its algorithm together (section 25.9), and
 -- no access to erasure_candidate.
 GRANT SELECT, INSERT
-  ON artefact, template, artefact_template, artefact_dependency, artefact_lifecycle, compiled_program, approval,
+  ON artefact, template, artefact_template, artefact_dependency, artefact_lifecycle, approval,
     automation_grant, deployment, halt, user_mapping, subject_key, history, contest,
     contest_outcome, unattended_act, safe_mode, journal_outbox, setting, subject_key_link
   TO ferrotask_application;
@@ -51,6 +51,7 @@ GRANT UPDATE (ehr_index, lookup_key_id, ehr_index_algorithm) ON subject_key
   TO ferrotask_application;
 GRANT UPDATE (published_at) ON journal_outbox TO ferrotask_application;
 GRANT SELECT, INSERT ON journal_refused, lost_instance, timer_rearm TO ferrotask_application;
+GRANT SELECT, INSERT, UPDATE ON sink_reading TO ferrotask_application;
 GRANT SELECT ON erasure_replay_missing TO ferrotask_application;
 -- `serve` never holds the schema owner's credential, so it cannot migrate;
 -- it reads which migrations the owner applied, and their checksums, and

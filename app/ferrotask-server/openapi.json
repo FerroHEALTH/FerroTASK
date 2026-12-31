@@ -2840,7 +2840,7 @@
       "delete": {
         "operationId": "release_halt",
         "summary": "Release a halt",
-        "description": "Releases the halt; the held commit points stay held until decided. DELETE /halt/safe_mode lifts safe mode once its journal replay is complete; it takes no reason.",
+        "description": "Releases the halt; the held commit points stay held until decided. DELETE /halt/safe_mode lifts safe mode once the restore epoch is written, the journal replay is complete, and the whole journal sink was read and every erasure in it is in force; a 409 says what to run. It takes no reason.",
         "tags": [
           "governance"
         ],
@@ -3167,7 +3167,7 @@
       "post": {
         "operationId": "retry_pending_commit",
         "summary": "Retry a commit pending point now",
-        "description": "Makes a commit point in commit pending due now, so the commit lane attempts it at once after reconciling it by its key; the point keeps its state until that attempt. It takes no body and writes no journal entry.",
+        "description": "Makes a commit point in commit pending due now, so the commit lane attempts it at once after reconciling it by its key; the point keeps its state until that attempt. It takes no body. The retry is a signed journal entry that names the operator and the point; a refused one writes nothing.",
         "tags": [
           "governance"
         ],

@@ -1,17 +1,16 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Safe mode: entering it, its replay window and lifting it
+//! Safe mode: entering it and its replay window
 //! (`docs/architecture.md` sections 8.5 and 25.1). No specification governs
 //! this: our own design.
 
 use sqlx::{PgConnection, PgPool};
 
 use crate::journal::{
-    Appended, EntryType, Head, JournalError, JournalSigner, SigningRole, SinkHead, SinkView, above,
-    advance, append, check, head, write,
+    Appended, EntryType, Head, JournalError, JournalSigner, SigningRole, SinkHead, above, advance,
+    head, write,
 };
-use crate::sink::record::HeadRecord;
 
 /// What entered a safe mode (`docs/architecture.md` sections 8.5 and 25.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +21,8 @@ pub enum EnteredBy {
     RestoreEpoch,
     /// The fork record of `journal resolve-fork`.
     ForkRecord,
+    /// The gap `journal accept-gap` accepted.
+    AcceptedGap,
 }
 
 impl EnteredBy {
@@ -32,15 +33,21 @@ impl EnteredBy {
             Self::Replica => "replica",
             Self::RestoreEpoch => "restore_epoch",
             Self::ForkRecord => "fork_record",
+            Self::AcceptedGap => "accepted_gap",
         }
     }
 
     /// Returns the cause `name` names.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
-        [Self::Replica, Self::RestoreEpoch, Self::ForkRecord]
-            .into_iter()
-            .find(|cause| cause.name() == name)
+        [
+            Self::Replica,
+            Self::RestoreEpoch,
+            Self::ForkRecord,
+            Self::AcceptedGap,
+        ]
+        .into_iter()
+        .find(|cause| cause.name() == name)
     }
 }
 
@@ -232,67 +239,16 @@ pub(crate) async fn enter(
     })
 }
 
-/// The "safe mode lifted" journal entry.
-#[derive(serde::Serialize)]
-struct LiftEntry<'a> {
-    #[serde(rename = "type")]
-    kind: &'static str,
-    lifted_by: &'a str,
-}
-
-/// Lifts safe mode in a transaction of its own, for `lifter`, and returns
-/// the lift entry's sequence.
-///
-/// # Errors
-///
-/// Returns [`JournalError::ReplayPending`] before the replay window is
-/// replayed, [`JournalError::HeadsMissing`] while the store lacks a chain
-/// head of `newest`, the newest head the sink holds,
-/// [`JournalError::EpochPending`] while a safe mode entered on a restore
-/// has no restore epoch, [`JournalError::SafeMode`] outside safe mode, and another
-/// [`JournalError`] as [`append`] does.
-pub async fn lift_safe_mode(
-    pool: &PgPool,
-    signer: &dyn JournalSigner,
-    view: SinkView,
-    lifter: &str,
-    newest: Option<&HeadRecord>,
-) -> Result<i64, JournalError> {
-    let mut tx = pool.begin().await?;
-    if let Some(newest) = newest
-        && let Some(restore) = check::published_heads(&mut tx, newest).await?.restore()
-    {
-        return Err(JournalError::HeadsMissing(restore));
+/// Returns whether `mode` has its restore epoch, committed at or after the
+/// entry that entered it (`docs/architecture.md` section 25.1, step 1); a
+/// fork record needs none.
+pub(crate) async fn epoch_written(
+    tx: &mut PgConnection,
+    mode: SafeMode,
+) -> Result<bool, JournalError> {
+    if mode.entered_by == EnteredBy::ForkRecord {
+        return Ok(true);
     }
-    if let Some(mode) = safe_mode(&mut tx).await?
-        && mode.entered_by != EnteredBy::ForkRecord
-        && replayed(&mut tx, mode).await?
-        && !epoch_written(&mut tx, mode).await?
-    {
-        return Err(JournalError::EpochPending);
-    }
-    let entry = serde_json::value::to_raw_value(&LiftEntry {
-        kind: EntryType::SafeModeLifted.name(),
-        lifted_by: lifter,
-    })
-    .map_err(JournalError::Frame)?;
-    let appended = append(&mut tx, signer, &entry, view).await?;
-    sqlx::query(
-        "INSERT INTO safe_mode (state, journal_seq, journal_entry, lifted_by, lifted_at) \
-         VALUES ('lifted', $1, $2, $3, clock_timestamp())",
-    )
-    .bind(appended.seq)
-    .bind(appended.entry_hash.as_slice())
-    .bind(lifter)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(appended.seq)
-}
-
-/// Returns whether a restore epoch was committed at or after the entry
-/// that entered `mode` (`docs/architecture.md` section 25.1, step 1).
-async fn epoch_written(tx: &mut PgConnection, mode: SafeMode) -> Result<bool, JournalError> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM restore_epoch e JOIN journal_outbox o \
            ON o.entry_hash = e.journal_entry AND o.superseded_by IS NULL \

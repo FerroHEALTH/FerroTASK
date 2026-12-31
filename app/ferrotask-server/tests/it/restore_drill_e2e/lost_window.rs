@@ -198,6 +198,10 @@ async fn an_older_store_restored_recovers_in_safe_mode_and_lifts() {
     );
 
     // The lift, after which the timers fire once across the replicas.
+    first
+        .read_sink(&certified(&privacy_key(), &signer))
+        .await
+        .unwrap();
     HaltService::new(
         stores.application.clone(),
         Arc::clone(&first),
