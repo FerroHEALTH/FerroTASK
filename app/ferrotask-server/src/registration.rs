@@ -14,7 +14,6 @@
 
 use std::sync::Arc;
 
-use ferrotask_cdr::commit::point::{Reads, key_query};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, StoredQuery};
@@ -60,7 +59,7 @@ pub async fn deployed(
     of: &Store,
     catalog: &StoreCatalog,
 ) -> Result<Vec<StoredQuery>, RegistrationError> {
-    let mut queries = vec![key_query(Reads::Latest)];
+    let mut queries = Vec::new();
     for module in catalog.deployed().await.map_err(store)?.iter() {
         queries.extend(module.module.stored_queries());
     }

@@ -7,7 +7,6 @@
 //! once without `FERROTASK_E2E=1`.
 
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
-use ferrotask_cdr::commit::point::{Reads, key_query};
 use ferrotask_cdr::error::{CdrError, Operation};
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::cdr::{CdrPort as _, Query, StoredQuery};
@@ -245,19 +244,18 @@ async fn every_stored_query_is_registered_before_the_version() {
         vec![
             format!("register {}", queries[0].query().name()),
             format!("register {}", queries[1].query().name()),
-            format!("register {}", key_query(Reads::Latest).query().name()),
         ],
         calls,
         "the queries are registered first, in order"
     );
-    assert_eq!(3, cdr.registered().len());
+    assert_eq!(2, cdr.registered().len());
     assert_eq!(1, deployments(&stores.owner).await);
     // A second version of the same artefact registers the same queries again.
     deployer
         .deploy(&cdr, &request(&settings, &queries))
         .await
         .unwrap();
-    assert_eq!(3, cdr.registered().len());
+    assert_eq!(2, cdr.registered().len());
 }
 
 #[tokio::test]

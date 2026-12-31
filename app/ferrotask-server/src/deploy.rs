@@ -30,7 +30,6 @@ use ferrotask_store::deployment::{
 };
 use ferrotask_store::store::Store;
 
-use ferrotask_cdr::commit::point::{Reads, key_query};
 use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::change::watch::specs;
@@ -388,11 +387,7 @@ impl Deployer {
             .await?
             .map_err(DeployError::Unready)?;
         drop(conn);
-        for stored in request
-            .stored_queries
-            .iter()
-            .chain([&key_query(Reads::Latest)])
-        {
+        for stored in request.stored_queries {
             cdr.register_query(stored)
                 .await
                 .map_err(|source| DeployError::Register {
