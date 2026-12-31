@@ -12,6 +12,98 @@ Entries wait as fragments under `changelog.d/` until a release assembles them.
 
 ## [Unreleased]
 
+## [0.0.12] - 2026-12-31
+
+### Added
+
+- An operator's retry of a waiting commit is a signed journal entry (`commit_point_retry`) that names the operator, the commit and the time. A refused retry writes nothing, and a retry is refused while the journal cannot be written (#1318).
+- The quickstart runs a second work plan, for an invented patient whose EHR is at FerroEHR: `nurse` starts it and finishes its first task, which writes a note to the record as `nurse`. Without the scope for the record the note is refused. A timeout moves the plan on, and its last task stays open (#1432, #1434).
+- A callback that would have ended a task's wait and is refused is kept with its time and refusal code, and the execution then stands in the operator's list of what needs attention until the task ends (`callback_refused`) (#1490).
+- The console's list of held documents links each one to its execution, or names the decision record of a score, and says why it is held. A release asks for confirmation with the number of documents, and tells the operator to look at each patient's record first (#1491).
+
+### Changed
+
+- The console runs on laravel-rust 0.6.0 and `@ferrohealth/ui` 0.36.3 (#1439).
+- The console believes `X-Forwarded-For` and `X-Forwarded-Proto` of a trusted
+  proxy and no other forwarded header. A proxy that passes a client's
+  `X-Forwarded-Host` along no longer lets the client choose the host of a
+  redirect (#1439).
+- **The quickstart's `family` profile runs FerroSMART 0.28.0** in place of 0.13.0, with FerroSMART's own console beside it at `http://localhost:8085`, which draws the pages a person decides on, such as the confirmation of a logout. It holds [seven security repairs of 0.26.1](https://github.com/FerroHEALTH/FerroSMART/releases/tag/ferrosmart-v0.26.1), [one of 0.27.0](https://github.com/FerroHEALTH/FerroSMART/security/advisories/GHSA-85x8-pfpr-jf27), [one of 0.27.1](https://github.com/FerroHEALTH/FerroSMART/security/advisories/GHSA-4qxr-48q4-qcpr) and [four of 0.28.0](https://github.com/FerroHEALTH/FerroSMART/releases/tag/ferrosmart-v0.28.0) (#1449).
+  - `secrets.sh` makes the files its console needs.
+  - **Start a quickstart you already run over,** because FerroTASK and FerroSMART each need a new database. It holds invented data only. Run `docker compose --profile family down --volumes`, download `compose.yaml` and `secrets.sh`, run `bash secrets.sh`, and start it with `docker compose --profile family up --wait`. Your browser then has to trust the new development CA.
+  - With `compose.caddy.yaml`, Caddy also publishes port 8443, for FerroSMART's console.
+- The quickstart's `family` profile runs FerroEHR 6.0.0-rc21 in place of 6.0.0-rc10 (#1457).
+- The deployment guide names the scopes of every background call on the CDR in one table, the AQL poll, the engine's commits and the reads after a restore included. The end-to-end cases run each call at the reference CDR with exactly the scopes the table names (#1467).
+- The store has no table `compiled_program` any more: nothing wrote or read it (#1470).
+- **Breaking:** this release needs a new, empty database and a new, empty journal sink, because the store's tables changed in place. The definitions, approvals, deployments, settings, subscriptions, running plans, history and decision records of an earlier release are not carried over. Keep the old database, its sink and its keys together for as long as your retention period says (#1476).
+- `ferrotask artefact check`, the answers of `POST`, `PUT` and `GET /deployment` and of a definition (`not_started`) and the definition's page in the console name every task of a work plan that this version does not start by itself: a decision task, a sub-plan task and a hand-off task, which stay available until a person acts on them, and a variable that a decision call would fill (#1492).
+
+### Fixed
+
+- The quickstart ends at a console that shows something: with the `family` profile an operator signs in and sees an invented work plan and its running rounds. Every release attaches `secrets.sh`, which makes the secret files `compose.yaml` reads, so starting it takes three commands. The quickstart has two invented administrators, because two people make a change of the roles or the CDR (#1432).
+- The quickstart's console signs in at FerroSMART with a key of its own in place of a client secret. A `secrets` directory of an earlier release gets the new files when you run `secrets.sh` (#1432).
+- A decision and the re-read of a watched variable read only entries about the patient. An allergy recorded about the mother, a foetus or a donor no longer counts as the patient's own; the evaluation says how many entries it left out (#1437).
+- A decision and the re-read of a watched variable read only finished versions of a composition. A draft or an abandoned version is passed over for the finished one below it, and an inactive one is not read. When only a draft, an abandoned or an inactive version remains, the value is unknown, for a list too. A draft moves no plan, and a task cannot finish with an entry of an unfinished composition (#1438).
+- Every stored query is named by the hash of its text, and a start registers those of the deployed definitions again. Register the new names at the authorization server if its client lists query names one by one (#1438).
+- A draft that a form saved half way, without a composer or a language, no longer stops the evaluation. A composition the CDR names in a query and then does not give fails the evaluation, and is never read as "nothing recorded" (#1438).
+- What to know before you upgrade: a deployed module with a path below an entry's `/subject` no longer loads, serves nothing and leaves an error in the log. An approved module can answer differently where drafts or entries about somebody else were read before. A running plan keeps the values it holds until they are read again (#1437, #1438).
+- **A FerroTASK that watches no template asks the CDR nothing.** With no change feed reader set, each round of a new FerroTASK failed at the CDR until the first deployment. The position is kept, so the first round after a deployment reads from there. A restore whose store knows no template to read asks nothing either (#1458).
+- **The service identity may register the stored queries it runs.** Its token asks for `system/aql-<name>.crs` where it asked for `.s`, under which a CDR that judges SMART scopes refused to store the query: the AQL poll, the lookup before an engine commit and the read of lost executions after a restore stopped at `403`. Allow the wider scope on FerroTASK's client at the authorization server (#1460).
+- The scheduler, the callbacks and every other background call on the CDR ask for the scope of that call: the stored query they register or run, the operational template they fetch, and read on the compositions of the templates that run. Before, they asked for the change feed's scope alone, and a CDR that judges SMART scopes, such as FerroEHR, refused them with `403`. The replay of a restore fetches its templates the same way. The operator registers these scopes for the client; the deployment guide lists them (#1461).
+- **The engine's commits are taken by a CDR that judges SMART scopes.** The commit lane asks for `system/composition-*.c`, which FerroEHR requires for the contribution the engine commits, with read on the templates it writes. Before, it asked for create on those templates alone, and each engine commit was refused with `403`. Allow the scope on FerroTASK's client at the authorization server (#1463).
+- **The AQL poll reads the changes of the deployed templates.** It looked its templates up in a table no upload writes, so it never asked read on any and could see no change. It now takes the templates each artefact was uploaded with, and the read of lost executions after a restore does too (#1464).
+- In the quickstart's family stack FerroTASK's client is registered for the scopes its background work asks for, and holds the grants `query_system_wide` and `commit_composition` at FerroEHR. The stack polls with AQL and no longer reads FerroEHR's change feed, which asks for the administrator's role (#1466).
+- After a restore the engine no longer writes a composition again that a person deleted. It looks for its commit key in every version of a composition. Where the CDR shows none, each commit older than the restore is held with the class `restored` until an operator releases or discards it. EHRbase refuses this query (#1502), so no engine commit is written there (#1472).
+- An unattended score is written once for the same data, module and value. A change read twice, a new task or a second replica writes no second one, and a score that a person deleted does not come back until its data, its value or the module changes. A value that was right before and is right again after another one is written again, so the newest score is the right one (#1472).
+- A task and its execution say, in the operator API and in the console, that their document is not in the record yet while its commit is held or pending (#1472).
+- Safe mode is left only when a server has read the whole journal sink, to the
+  last entry it holds at that moment, the journal in it verifies, and every erasure in it is in force in the
+  store. Before, safe mode could be lifted while a patient erased since the
+  backup could be read again (#1476).
+- In safe mode the server reads the whole sink by itself, and
+  `ferrotask restore-report` says to which entry or why the lift is refused. The
+  lift reads the sink's last entry alone, so a large sink no longer ends it with
+  a `503` (#1476).
+- A server that finds the sink empty, or without an entry the store published,
+  enters safe mode (#1476).
+- `ferrotask journal accept-gap` is the one way past a lost sink or an entry that
+  does not verify. It takes a name, which nothing verifies, and a reason, and
+  the journal and the restore report keep both. It closes the gap also when the
+  store lacks an entry an earlier replay refused, and names that entry (#1476).
+- `ferrotask erasure replay` needs `[keys] journal_certificates_file`, and queues
+  every erasure in the sink whose patient the store can still read (#1476).
+- A re-evaluation beside an erasure leaves no commit point under the destroyed
+  key, and a commit point that does not open is set aside alone with its reason.
+  Before, one such point stopped the commits of every patient. When the
+  key-encryption key itself is wrong, the lane says so and sets nothing aside (#1477).
+- A halt no longer waits behind an erasure that waits for a re-evaluation or for
+  an operator's discard (#1477).
+- After a change of the key-encryption key, the commit points of the patients
+  under the former key wait in `commit pending`, and the others are committed (#1477).
+- The operator's list of waiting commit points names the execution or the
+  decision each came from (#1477).
+- A commit that reaches the CDR after its patient was erased is named by its id
+  in the log and in the journal, and is never written a second time (#1478).
+- `[keys] journal_certificates_file` holds the certificates of retired journal
+  keys beside the one in use, so the entries a former key signed still verify
+  after a key change. Before, the file took one certificate per role, and a
+  restore refused every entry under the former key, erasure requests included (#1485).
+- The replay after a restore stops at an entry whose key has no certificate in
+  that file, and applies it and the entries after it in their order once the
+  certificate is there or a person accepted the entry by name. Until then the lift
+  and the restore report name the entry, its key, and how many patients whose
+  erasure comes from that entry on can still be read. Before, it refused the
+  entry and went on, so a halt under a former key was lost (#1485).
+- A CDS Hooks answer says what the evaluation left out: one card of indicator `info` with the number of unfinished or inactive documents and, where the patient has no finished entry of their own, of entries about somebody else, and no clinical value. When a rule could not decide because of an unfinished or inactive document, the card says that no advice could be given. The card comes back at each call while such a document stands. A call that left nothing out carries no such card (#1488).
+- A person can finish a task that writes a composition to FerroEHR; it was answered `502`, `P-CDR`. A deployment of a plan that names a template, and a start for each one deployed before, now registers the stored query that every commit asks the CDR first. The committer names the person by the issuer and subject of their token alone, since FerroEHR refuses one that states a `type` it does not hold (#1505).
+- A call of a person that the CDR or its authorization server refuses for a missing scope says which one and where it is set. Under a `scope_ceiling` that is too narrow a deployment or a commit answered `502` without a reason. Nothing is written then, and the start and the background work go on (#1505).
+
+### Security
+
+Shipped with functional changes because: before v0.1.0 only the newest release is supported and there is no maintenance branch, and every release needs a new database, so a release for the repair alone would ask for the same upgrade twice.
+
+- **The log no longer holds the whole address of a subscriber or of another system FerroTASK could not reach.** Such an address can carry a key, and 0.0.5 to 0.0.11 logged it with its path and query. Now the line names the host and the causes alone. Search the logs you kept and replace each key you find, as the advisory says (GHSA-534c-7fpq-923q). The compose file sets `log_error_verbosity=terse` for PostgreSQL, whose log then names a refused row by its table and constraint, without its values (#1456).
+
 ## [0.0.11] - 2026-12-24
 
 0.0.10 was tagged and never published: its release stopped at the time limit

@@ -1,1 +1,0 @@
-- **The AQL poll reads the changes of the deployed templates.** It looked its templates up in a table no upload writes, so it never asked read on any and could see no change. It now takes the templates each artefact was uploaded with, and the read of lost executions after a restore does too (#1464).

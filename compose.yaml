@@ -302,7 +302,7 @@ services:
 
   # Applies the store's migrations as the owner, then exits.
   migrate:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.11}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.12}
     command: ["migrate"]
     depends_on:
       postgres:
@@ -351,7 +351,7 @@ services:
       - no-new-privileges:true
 
   ferrotask:
-    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.11}
+    image: ghcr.io/ferrohealth/ferrotask:${FERROTASK_VERSION:-0.0.12}
     restart: unless-stopped
     depends_on:
       grant:
@@ -494,7 +494,7 @@ services:
   # APP_KEY, the key it seals its cookies with, comes from
   # secrets/console.env; without it the console refuses to start.
   console:
-    image: ghcr.io/ferrohealth/ferrotask-console:${FERROTASK_VERSION:-0.0.11}
+    image: ghcr.io/ferrohealth/ferrotask-console:${FERROTASK_VERSION:-0.0.12}
     profiles: [family]
     restart: unless-stopped
     network_mode: service:ferrotask

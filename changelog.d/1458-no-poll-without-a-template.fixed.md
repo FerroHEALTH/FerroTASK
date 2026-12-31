@@ -1,1 +1,0 @@
-- **A FerroTASK that watches no template asks the CDR nothing.** With no change feed reader set, each round of a new FerroTASK failed at the CDR until the first deployment. The position is kept, so the first round after a deployment reads from there. A restore whose store knows no template to read asks nothing either.
