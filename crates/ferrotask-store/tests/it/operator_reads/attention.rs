@@ -319,9 +319,7 @@ async fn each_execution_that_needs_attention_names_its_first_condition_and_task(
         .iter()
         .map(|(execution, _, _)| uuid::Uuid::parse_str(execution).unwrap())
         .collect();
-    let noted = ferrotask_store::execution::attention::noted(&mut conn, &ids)
-        .await
-        .unwrap();
+    let noted = attention::noted(&mut conn, &ids).await.unwrap();
     let read: Vec<Read<'_>> = noted
         .iter()
         .map(|(execution, noted)| {
@@ -381,12 +379,9 @@ async fn each_execution_that_needs_attention_names_its_first_condition_and_task(
         read[4],
         "a failed task names its item and its due instant"
     );
-    let alone = ferrotask_store::execution::attention::noted(
-        &mut conn,
-        &[uuid::Uuid::parse_str(ATTENDED[0].0).unwrap()],
-    )
-    .await
-    .unwrap();
+    let alone = attention::noted(&mut conn, &[uuid::Uuid::parse_str(ATTENDED[0].0).unwrap()])
+        .await
+        .unwrap();
     assert_eq!(1, alone.len(), "only the executions asked for are read");
 }
 

@@ -80,7 +80,7 @@ pub fn unstarted(document: &[u8]) -> Result<Vec<NotStarted>, serde_json::Error> 
 
 #[cfg(test)]
 mod tests {
-    use super::unstarted;
+    use super::{NotStarted, unstarted};
 
     #[test]
     fn each_part_no_lane_carries_out_is_named_with_its_place() {
@@ -110,6 +110,6 @@ mod tests {
     #[test]
     fn a_plan_of_a_person_s_tasks_names_nothing() {
         let plan = br#"{"_type":"WORK_PLAN","items":[{"_type":"PERFORMABLE_TASK"}]}"#;
-        assert!(unstarted(plan).unwrap().is_empty());
+        assert_eq!(Vec::<NotStarted>::new(), unstarted(plan).unwrap());
     }
 }
