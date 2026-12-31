@@ -2111,7 +2111,7 @@ the engine evaluates the selection on each row after the read (5.4).
 A Task Planning `QUERY_CALL` runs only the stored query its `query_name`
 and `query_version` name. The AQL a data requirement compiles to is
 registered as a stored query when its artefact is deployed, through `PUT /definition/query/{qualified_query_name}/{version}`, in the
-namespace `eu.ferrotask` under the hex SHA-256 of its AQL text, at version `1.0.0`, as every stored query FerroTASK registers: a changed text is a new name, so an upgraded server never runs the old text and is never refused for it. A start registers the queries of the current deployments in a lane of its own; an evaluation whose query is not registered yet fails and says so. A
+namespace `eu.ferrotask` under the hex SHA-256 of its AQL text, at version `1.0.0`, as every stored query FerroTASK registers: a changed text is a new name, so an upgraded server never runs the old text and is never refused for it. A plan that names a template registers the commit key's query (9.4) with them, which each commit runs first. A start registers the queries of the current deployments in a lane of its own; an evaluation whose query is not registered yet fails and says so. A
 `409` is a
 registration only when the stored version reads back the same text, and a
 failed registration leaves no deployment. The retrieve runs only that
@@ -2383,7 +2383,7 @@ logs and access control see the clinician:
   role's own CDR client identity, not this one.
 
 A performer's commit names the performer as the committer in
-`AUDIT_DETAILS`. Every engine commit runs under the service identity, and
+`AUDIT_DETAILS`, by the issuer and subject of their token with no `type`. Every engine commit runs under the service identity, and
 the CDR names that identity's `AGENT` as the committer (FerroEHR
 `app/ferroehr-rest/src/extensions/access/authn/party.rs`,
 `committer_identity`: a system caller commits as its client's party). The

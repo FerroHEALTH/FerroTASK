@@ -129,6 +129,17 @@ impl OnwardRefusal {
             }
         }
     }
+
+    /// Returns whether the authorization server refused the scope asked for,
+    /// the ceiling, for this person (RFC 6749 §5.2, `invalid_scope`).
+    #[must_use]
+    pub fn scope_refused(&self) -> bool {
+        matches!(
+            self,
+            Self::Exchange(OnwardError::Token(TokenError::Refused { error: Some(refused), .. }))
+                if refused.error == "invalid_scope"
+        )
+    }
 }
 
 impl CdrOnward {

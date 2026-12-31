@@ -161,7 +161,7 @@ jwks() {
 }
 # The server: its own token at the CDR, whose scopes docs/deployment.md lists
 # ("The service identity"), and the exchange of a person's, whose scopes are the
-# `cdr` setting's ceiling. FerroSMART 0.27.1 matches a resource by its whole
+# `cdr` setting's ceiling. FerroSMART 0.28.0 matches a resource by its whole
 # name or by `*` alone, so the queries FerroTASK registers need `system/*.crs`.
 service_jwks="$(jwks ferrotask-service-key ferrotask)"
 cat > secrets/ferrotask-service-client << JSON
@@ -170,7 +170,7 @@ cat > secrets/ferrotask-service-client << JSON
   "client_name": "FerroTASK",
   "token_endpoint_auth_method": "private_key_jwt",
   "jwks": $service_jwks,
-  "scope": "system/*.crs system/composition-*.c user/composition-*.r user/aql-*.s",
+  "scope": "system/*.crs system/composition-*.c user/composition-*.cr user/template-*.r user/aql-*.crs",
   "grant_types": ["client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"],
   "resources": ["$server/", "https://localhost:8082/ferroehr/rest/openehr/v1"]
 }

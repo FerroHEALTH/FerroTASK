@@ -29,11 +29,10 @@ async fn activation_evaluates_the_definitions_timeline_origin() {
 
 #[tokio::test]
 async fn a_deployment_and_its_definition_name_the_task_no_lane_starts() {
-    const CASE: &str = "a_deployment_and_its_definition_name_the_task_no_lane_starts";
-    if !admitted(CASE) {
+    if !admitted("a_deployment_and_its_definition_name_the_task_no_lane_starts") {
         return;
     }
-    deviates_on_ehrbase(&[655], CASE, Box::pin(unstarted_is_named())).await;
+    Box::pin(unstarted_is_named()).await;
 }
 
 async fn unstarted_is_named() {
