@@ -1819,7 +1819,9 @@ configs:
         sed -nE 's/.*"An invented note[^"]*",[[:space:]]*"([^"]+)".*/\1/p')"
   # Keycloak's realm (SIGN-IN above), after the realm of FerroSMART's
   # Keycloak example (app/ferrosmart/examples/keycloak/ferrosmart-realm.json
-  # there), with fixed ids: the two invented users, their realm roles, and
+  # there), with fixed ids: the three invented users, their realm roles, and
+  # the `fhir_user` that names each a professional, whom FerroSMART asks no
+  # consent for an app the administrator registered, and
   # FerroSMART as a confidential client that authenticates with a signed JWT
   # Keycloak checks against FerroSMART's upstream key set. The placeholders
   # take the passwords and FerroSMART's URLs at import.
@@ -1849,6 +1851,7 @@ configs:
             "emailVerified": true,
             "firstName": "Example",
             "lastName": "Operator",
+            "attributes": { "fhir_user": ["https://ferrotask-quickstart.example/fhir/Practitioner/operator"] },
             "credentials": [
               { "type": "password", "value": "$${FERROTASK_KEYCLOAK_OPERATOR_PASSWORD}", "temporary": false }
             ],
@@ -1862,6 +1865,7 @@ configs:
             "emailVerified": true,
             "firstName": "Example",
             "lastName": "Approver",
+            "attributes": { "fhir_user": ["https://ferrotask-quickstart.example/fhir/Practitioner/approver"] },
             "credentials": [
               { "type": "password", "value": "$${FERROTASK_KEYCLOAK_APPROVER_PASSWORD}", "temporary": false }
             ],
@@ -1875,6 +1879,7 @@ configs:
             "emailVerified": true,
             "firstName": "Example",
             "lastName": "Nurse",
+            "attributes": { "fhir_user": ["https://ferrotask-quickstart.example/fhir/Practitioner/nurse"] },
             "credentials": [
               { "type": "password", "value": "$${FERROTASK_KEYCLOAK_NURSE_PASSWORD}", "temporary": false }
             ],
@@ -1904,6 +1909,21 @@ configs:
             },
             "fullScopeAllowed": true,
             "protocolMappers": [
+              {
+                "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c30",
+                "name": "fhir_user",
+                "protocol": "openid-connect",
+                "protocolMapper": "oidc-usermodel-attribute-mapper",
+                "config": {
+                  "user.attribute": "fhir_user",
+                  "claim.name": "fhir_user",
+                  "jsonType.label": "String",
+                  "id.token.claim": "true",
+                  "access.token.claim": "false",
+                  "userinfo.token.claim": "false",
+                  "introspection.token.claim": "false"
+                }
+              },
               {
                 "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c31",
                 "name": "roles",
