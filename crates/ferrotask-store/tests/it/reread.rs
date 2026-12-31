@@ -38,7 +38,6 @@ use crate::records::{self, EHR, plan_of, recording};
 use crate::support::{admitted, application_store};
 
 const EXECUTION: Uuid = Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0e11);
-const ARTEFACT: [u8; 32] = [0xaa; 32];
 
 /// The context of the watched variable `notes`: every note's text, read by
 /// a stored query and watched on the notes with a currency of a day.

@@ -233,9 +233,11 @@ pub fn about_subject(entry: &Value) -> bool {
     }
 }
 
-/// Returns `held` as the rows `requirement`'s compiled query answers: one
-/// per entry of its archetype about the subject in a version read, with the
-/// version identifier, the composition's start time and the entry.
+/// Returns `held` as the rows `requirement`'s compiled query answers.
+///
+/// There is one row per entry of its archetype about the subject in a
+/// version read, with the version identifier, the composition's start time
+/// and the entry.
 ///
 /// # Errors
 ///

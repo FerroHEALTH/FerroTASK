@@ -78,9 +78,11 @@ struct Candidate {
     entry: Value,
 }
 
-/// The subject's EHR as an evaluation reads it: the entries of the version
-/// the draft reads of each composition, and of each version passed over on
-/// the way to it (master06, "Candidates, rows and the anchor").
+/// The subject's EHR as an evaluation reads it.
+///
+/// It holds the entries of the version the draft reads of each composition,
+/// and of each version passed over on the way to it (master06, "Candidates,
+/// rows and the anchor").
 #[derive(Default)]
 pub struct Ehr {
     candidates: Vec<Candidate>,

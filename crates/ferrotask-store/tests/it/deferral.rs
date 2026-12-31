@@ -219,7 +219,6 @@ async fn changed(store: &Store, key: &SubjectKey, plan: &WorkPlan, cdr: &Fixture
             due: &due,
             variable: &variable,
             spec: &spec,
-            artefact_hash: &[0xaa; 32],
             now: &now,
         },
         recording(key),

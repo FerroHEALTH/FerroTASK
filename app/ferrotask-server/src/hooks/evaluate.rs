@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use ferrotask_cdr::error::CdrError;
 use ferrotask_cds::evaluate::Evaluation;
-use ferrotask_cds::evaluate::retrieve::{Ehr, ReadError};
+use ferrotask_cds::evaluate::retrieve::Ehr;
 use ferrotask_cds::service::{Deployed, NO_EHR, Service, ServiceError};
 use ferrotask_cds::set::LoadedModule;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
