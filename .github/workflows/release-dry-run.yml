@@ -318,7 +318,7 @@ jobs:
              WHERE s.content::jsonb #>> '{accessor,delegation}' IS NOT NULL")"
           sort <<< "$acted" | uniq -c
           jq -se --arg person "${person%%::*}" 'any(.[]; .action == "C" and (.person // "" | split("::")[0]) == $person
-              and any(.delegation[]; .subject == "ferrotask"))' <<< "$acted" \
+              and any(.delegation[]; .subject == "https://localhost:8081 ferrotask"))' <<< "$acted" \
             || { echo "::error::the access log names not both the nurse and the server"; exit 1; }
           echo "FerroEHR's access log names the nurse and the server that wrote for them"
           # Log out goes through FerroSMART and ends on the console's own page.
