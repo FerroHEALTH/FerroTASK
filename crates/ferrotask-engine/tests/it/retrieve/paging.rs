@@ -5,7 +5,9 @@
 //! whose result is larger than one page arrives whole, page by page from
 //! offset 0 until a short page.
 
-use ferrotask_engine::cdr::{Column, EhrId, PAGE_ROWS, QueryRequest, Rows, StoredQuery, query_all};
+use ferrotask_engine::cdr::{
+    Column, EhrId, PAGE_ROWS, Query, QueryRequest, Rows, StoredQuery, query_all,
+};
 use ferrotask_testkit::cdr::{Call, FixtureCdr};
 use serde_json::value::RawValue;
 

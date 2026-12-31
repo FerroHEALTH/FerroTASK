@@ -165,7 +165,10 @@ async fn evaluate(
             rows,
         },
     );
-    let read = Ehr::read(module, (&ehr, &admitted.now), &cdr)
+    let now = "2026-03-31T10:00:00+00:00[UTC]"
+        .parse::<jiff::ZonedDateTime>()
+        .expect("an instant");
+    let read = Ehr::read(module, (&ehr, &now), &cdr)
         .await
         .expect("the EHR reads");
     ferrotask_cds::evaluate::evaluate_rendering(

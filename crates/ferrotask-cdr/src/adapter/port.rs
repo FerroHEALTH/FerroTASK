@@ -13,8 +13,8 @@ use ferrotask_engine::cdr::{
     CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, LifecycleCode, QueryRequest, Rows,
     StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionUid,
 };
-use http::StatusCode;
-use openehr_its::rest::client::ClientError;
+use http::{Method, StatusCode};
+use openehr_its::rest::client::{ClientError, Request, path_segment};
 use openehr_its::rest::generated::definition::client::{
     DefinitionClient, DefinitionQueryVersionStoreYamlOutcome, DefinitionTemplateAdl2GetOutcome,
     DefinitionTemplateAdl14GetOutcome,
@@ -25,13 +25,62 @@ use openehr_its::rest::generated::definition::{
 };
 use openehr_its::rest::generated::ehr::client::{
     CompositionGetOutcome, ContributionCreateOutcome, EhrClient, EhrGetByIdOutcome,
-    EhrGetBySubjectOutcome, VersionedCompositionVersionGetByIdOutcome,
+    EhrGetBySubjectOutcome,
 };
 use openehr_its::rest::generated::ehr::{
     CompositionGetParams, ContributionCreateParams, EhrGetByIdParams, EhrGetBySubjectParams,
-    VersionedCompositionVersionGetByIdParams,
 };
-use openehr_rm::v1_2::common::change_control::version::Version;
+use openehr_rm::v1_2::composition::composition::Composition;
+
+/// The members of an `ORIGINAL_VERSION` or `IMPORTED_VERSION` of a
+/// composition the port reads.
+#[derive(serde::Deserialize)]
+struct WireVersion {
+    lifecycle_state: Option<WireState>,
+    preceding_version_uid: Option<WireUid>,
+    data: Option<Composition>,
+    /// The version an `IMPORTED_VERSION` wraps.
+    item: Option<Box<WireVersion>>,
+}
+
+/// A version's `lifecycle_state`, a `DV_CODED_TEXT`.
+#[derive(serde::Deserialize)]
+struct WireState {
+    defining_code: WireCode,
+}
+
+/// The `CODE_PHRASE` of a [`WireState`].
+#[derive(serde::Deserialize)]
+struct WireCode {
+    code_string: String,
+}
+
+/// An `OBJECT_VERSION_ID`.
+#[derive(serde::Deserialize)]
+struct WireUid {
+    value: String,
+}
+
+impl WireVersion {
+    /// Returns the version as the port answers it.
+    fn stored(self) -> StoredVersion {
+        // NOTE: RM Common IM, IMPORTED_VERSION: its state, predecessor and data are those of the version it wraps.
+        if let Some(item) = self.item {
+            return item.stored();
+        }
+        StoredVersion {
+            state: LifecycleCode::of(
+                self.lifecycle_state
+                    .as_ref()
+                    .map(|state| state.defining_code.code_string.as_str()),
+            ),
+            preceding: self
+                .preceding_version_uid
+                .map(|uid| VersionUid::new(uid.value)),
+            composition: self.data.map(CompositionVersion::new),
+        }
+    }
+}
 
 impl CdrPort for ItsRestCdr {
     type Error = CdrError;
@@ -150,40 +199,42 @@ impl CdrPort for ItsRestCdr {
         ehr: &EhrId,
         version: &VersionUid,
     ) -> Result<Option<StoredVersion>, CdrError> {
-        let params = VersionedCompositionVersionGetByIdParams {
-            ehr_id: ehr.as_str().to_owned(),
-            versioned_object_uid: version.object().to_owned(),
-            version_uid: version.as_str().to_owned(),
-            accept: None,
-            content_type: None,
-        };
-        let call = self.prepare(Operation::ReadVersion)?;
-        let outcome = renewing!(call, options => {
-            EhrClient::new(&call.client)
-                .with_options(options)
-                .versioned_composition_version_get_by_id(&params)
-                .await
+        let operation = Operation::ReadVersion;
+        let path = format!(
+            "/ehr/{}/versioned_composition/{}/version/{}",
+            path_segment(&ehr.as_str()),
+            path_segment(&version.object()),
+            path_segment(&version.as_str())
+        );
+        let call = self.prepare(operation)?;
+        // NOTE: ITS-REST 1.1.0 versioned_composition_version_get_by_id: openehr-its 0.19.0's `VersionOfComposition` requires `data`, which a deleted version has not (RM Common IM), so the answer is read here.
+        let answer = renewing!(call, options => {
+            let mut request = Request::new(Method::GET, path.clone());
+            request.apply_options(&options);
+            call.client.execute(request).await
         })?;
-        Ok(match outcome {
-            VersionedCompositionVersionGetByIdOutcome::Ok { body, .. } => {
-                // NOTE: RM Common IM, IMPORTED_VERSION: its state, predecessor and data are those of the version it wraps.
-                let version = match body {
-                    Version::OriginalVersion(version) => version,
-                    Version::ImportedVersion(imported) => imported.item,
-                };
-                Some(StoredVersion {
-                    state: LifecycleCode::of(Some(
-                        &version.lifecycle_state.defining_code.code_string,
-                    )),
-                    preceding: version
-                        .preceding_version_uid
-                        .map(|uid| VersionUid::new(uid.value())),
-                    composition: version.data.map(CompositionVersion::new),
-                })
-            }
+        let status = answer.status();
+        match status {
+            StatusCode::OK => serde_json::from_slice::<WireVersion>(answer.body())
+                .map(|version| Some(version.stored()))
+                .map_err(|_shape| CdrError::Unread {
+                    operation,
+                    status,
+                    request_id: call.request_id,
+                }),
             // NOTE: docs/architecture.md section 9.1: a 404 on a read of the EHR's data is absent inputs.
-            VersionedCompositionVersionGetByIdOutcome::NotFound { .. } => None,
-        })
+            StatusCode::NOT_FOUND => Ok(None),
+            _ => Err(refusal(
+                operation,
+                call.request_id,
+                status,
+                match status {
+                    StatusCode::BAD_REQUEST => Refusal::Malformed,
+                    StatusCode::FORBIDDEN => Refusal::Forbidden,
+                    _ => Refusal::Undocumented,
+                },
+            )),
+        }
     }
 
     async fn template(&self, id: &TemplateId) -> Result<Template, CdrError> {
