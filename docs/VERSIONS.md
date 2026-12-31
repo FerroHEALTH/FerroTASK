@@ -150,8 +150,8 @@ same way before a reference here names it.
 |---|---|---|
 | PostgreSQL test image | `ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | PostgreSQL 18 test image | `ghcr.io/ferrohealth/mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc20@sha256:d87ffa5168fd0ad6b173430677b3120981c3d952f91e066b752c0259fa00ac82` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
-| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc20@sha256:c52359137463fc296095ae7fc25e717c556125298ee3d8a11adbadbcf0eaa52a` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
+| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc21@sha256:bfabe0706febdb2d69a834e24067c49a69f195b01ec5d67fe53cefa191a522c7` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
+| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc21@sha256:0326291df8a120ca484b30ab55b32ad0bfa5f6bfa186750ec6d918cdae3f6813` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
 | EHRbase image | `ghcr.io/ferrohealth/mirror/ehrbase/ehrbase:2.40.0@sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | EHRbase database image | `ghcr.io/ferrohealth/mirror/ehrbase/ehrbase-v2-postgres:16.2@sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | Object store test image | `ghcr.io/ferrohealth/mirror/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158` | `tools/ferrotask-testkit/src/containers/mod.rs` |

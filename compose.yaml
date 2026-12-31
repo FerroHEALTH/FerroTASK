@@ -164,7 +164,7 @@
 # data in the container: a local example, where a deployment serves every
 # issuer over TLS on its own name.
 #
-# THE CDR. FerroEHR 6.0.0-rc20, the reference CDR the testkit pins, runs
+# THE CDR. FerroEHR 6.0.0-rc21, the reference CDR the testkit pins, runs
 # in the server's network namespace and serves ITS-REST over TLS 1.3 under
 # the development CA's certificate for `localhost`, on its own PostgreSQL
 # (`ferroehr-postgres`), which it reaches over verified TLS 1.3 as the
@@ -591,7 +591,7 @@ services:
   # the role's password from PG_INIT_PASSWORD, so the entrypoint reads it from
   # its secret file into the environment of the image's own entrypoint.
   ferroehr-postgres:
-    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc20@sha256:c52359137463fc296095ae7fc25e717c556125298ee3d8a11adbadbcf0eaa52a
+    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc21@sha256:0326291df8a120ca484b30ab55b32ad0bfa5f6bfa186750ec6d918cdae3f6813
     profiles: [family]
     restart: unless-stopped
     entrypoint:
@@ -657,7 +657,7 @@ services:
   # the server's service identity needs admitted (docs/deployment.md, "The
   # service identity").
   ferroehr:
-    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc20@sha256:d87ffa5168fd0ad6b173430677b3120981c3d952f91e066b752c0259fa00ac82
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc21@sha256:bfabe0706febdb2d69a834e24067c49a69f195b01ec5d67fe53cefa191a522c7
     profiles: [family]
     restart: unless-stopped
     network_mode: service:ferrotask
@@ -723,7 +723,7 @@ services:
   # the operator's authority, over the CDR's database URL, with FerroEHR's
   # own configuration.
   ferroehr-grant:
-    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc20@sha256:d87ffa5168fd0ad6b173430677b3120981c3d952f91e066b752c0259fa00ac82
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc21@sha256:bfabe0706febdb2d69a834e24067c49a69f195b01ec5d67fe53cefa191a522c7
     profiles: [ferroehr-grant]
     entrypoint: ["/usr/local/bin/ferroehr"]
     # Run without arguments, it prints the grant's usage.
