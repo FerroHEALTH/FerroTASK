@@ -133,7 +133,7 @@ docker compose up --wait
 curl http://localhost:8080/health/readiness
 ```
 
-The `family` profile adds the stack the REST API works against: the console on 3000, FerroSMART over TLS on 8081 with its own console on 8085, Keycloak on 8180 and FerroEHR, the reference CDR, over TLS. Its overlay `compose.caddy.yaml` serves it over HTTPS ([`docs/https.md`](docs/https.md)).
+The `family` profile adds the stack the REST API works against: the console on 3000, FerroSMART over TLS on 8081 with its own console on 8085, Keycloak on 8180 and FerroEHR, the reference CDR, over TLS. Its overlay `compose.caddy.yaml` serves it over HTTPS ([`docs/https.md`](docs/https.md)). **Known fault:** FerroEHR has authentication on there and refuses the background work of FerroTASK 0.0.11 (polling with AQL, timers, callbacks and its own commits); [the release page](https://github.com/FerroHEALTH/FerroTASK/releases/tag/v0.0.11) says what you see.
 `ferrotask config check` validates a configuration without starting the
 server. The bootstrap file holds what a process needs before it reaches its
 store; every other setting is a runtime setting changed through the API
