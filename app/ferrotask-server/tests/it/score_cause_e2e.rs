@@ -37,7 +37,7 @@ use crate::hooks_e2e::set;
 use crate::hooks_module::{SCORE_OUTPUT, a2b};
 use crate::reevaluate_e2e::{committer, deployed, reevaluator};
 use crate::reference_cdr_e2e::{adapter, seeded};
-use crate::restore_drill_e2e::{POLICY, anchored, signer};
+use crate::restore_drill_e2e::{POLICY, anchored, certified, privacy_key, signer};
 use crate::restored::{copy, maintenance, restore};
 use crate::settings_e2e::{Stores, admin, admitted, runs_against};
 
@@ -198,7 +198,8 @@ impl Bed {
     async fn restored(&self) {
         let maintenance = maintenance(&self.stores.postgres).await;
         restore(&maintenance).await;
-        let lane = anchored(&self.stores, &signer()).await;
+        let signer = signer();
+        let lane = anchored(&self.stores, &signer).await;
         let (port, templates) = (self.port(), [TEMPLATE_ID.to_owned()].into());
         let store = &self.stores.application;
         let (mut read, mut finished, mut rearmed) = (None, None, None);
@@ -209,6 +210,9 @@ impl Bed {
             .await
             .unwrap();
         rearm_timers(store, &Arc::new(kek()), &mut rearmed)
+            .await
+            .unwrap();
+        lane.read_sink(&certified(&privacy_key(), &signer))
             .await
             .unwrap();
         HaltService::new(store.clone(), lane, memory().0)

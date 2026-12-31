@@ -85,23 +85,8 @@ async fn a_composition_a_person_deleted_is_not_written_again_after_a_restore() {
     }
 
     restore(&maintenance).await;
-    let signer =
-        SignerKey(Key::generate(&["FerroTASK signer <signer@ferrotask.invalid>"]).unwrap());
-    let sink = || Sink::File(FileSink::new(stores.sink.path()));
-    ferrotask_store::restore::restore_anchor(
-        stores.owner.pool(),
-        &sink(),
-        &signer,
-        &signer,
-        POLICY,
-    )
-    .await
-    .unwrap();
-    let lane = Lane::new(stores.application.clone(), sink(), journal());
-    assert!(matches!(
-        lane.check().await.unwrap().finding,
-        Finding::SafeMode(_)
-    ));
+    let signer = signer();
+    let lane = anchored(&stores, &signer).await;
 
     // The point the copy holds counts as committed, so no operator can
     // release it into the record again.
@@ -133,6 +118,9 @@ async fn a_composition_a_person_deleted_is_not_written_again_after_a_restore() {
     .await
     .unwrap();
     rearm_timers(&stores.application, &Arc::new(kek()), &mut rearmed)
+        .await
+        .unwrap();
+    lane.read_sink(&certified(&privacy_key(), &signer))
         .await
         .unwrap();
     HaltService::new(
