@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Path, RawQuery};
 use axum::response::Response;
+use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_operator_api::execution::ExecutionPage;
 use ferrotask_operator_api::execution::STATUSES;
 use ferrotask_operator_api::history::HistoryPage;
@@ -455,6 +456,13 @@ pub async fn get(
         let holds = moves::of_execution::<Hold>(&mut conn, execution_id)
             .await
             .map_err(|error| ApiError::store(&error))?;
+        let waiting = ferrotask_store::commit::waiting::keys(&mut conn, execution_id)
+            .await
+            .map_err(|error| ApiError::store(&error))?
+            .iter()
+            .map(|key| CommitKey::parse(key))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| ApiError::store(&error))?;
         ehrs.extend(held.ehrs.into_values());
         if let Some(ehr) = &stored.record.ehr_id {
             ehrs.insert(ehr.value().to_owned());
@@ -466,6 +474,7 @@ pub async fn get(
                 items.iter().map(|item| &item.record),
                 proposals.iter().map(|proposal| &proposal.record),
                 holds.iter().map(|hold| &hold.record),
+                &waiting,
             ),
             ehrs,
             delivered: 1 + plans.len() + items.len() + proposals.len() + holds.len(),

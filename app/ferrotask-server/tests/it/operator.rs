@@ -194,11 +194,54 @@ fn clean(document: &Value, at: &str) {
 }
 
 #[test]
+fn a_task_and_its_execution_say_that_a_document_is_not_in_the_record_yet() {
+    use ferrotask_cdr::commit::key::CommitKey;
+    let items = [task(), group()];
+    let document = |waiting: &[CommitKey]| {
+        serde_json::to_value(project::execution(
+            &work_plan(),
+            [],
+            &items,
+            [],
+            [],
+            waiting,
+        ))
+        .unwrap()
+    };
+    let item = document(&[])["items"][0]["item_id"].clone();
+    let key = |number| {
+        CommitKey::new(uuid::Uuid::nil(), item.as_str().unwrap(), "output", number).unwrap()
+    };
+    let waits = |document: &Value| {
+        [
+            &document["document_waits"],
+            &document["items"][0]["document_waits"],
+            &document["items"][1]["document_waits"],
+        ]
+        .map(|flag| flag == &json!(true))
+    };
+    assert_eq!([false, false, false], waits(&document(&[])));
+    assert_eq!([true, true, false], waits(&document(&[key(2)])));
+    assert_eq!(
+        [true, false, false],
+        waits(&document(&[key(1)])),
+        "the document of the task's earlier execution"
+    );
+}
+
+#[test]
 fn an_execution_document_keeps_the_section_12_attributes_and_nothing_else() {
     let plan = task_plan();
     let items = [task(), group()];
-    let document =
-        serde_json::to_value(project::execution(&work_plan(), [&plan], &items, [], [])).unwrap();
+    let document = serde_json::to_value(project::execution(
+        &work_plan(),
+        [&plan],
+        &items,
+        [],
+        [],
+        &[],
+    ))
+    .unwrap();
     clean(&document, "");
     assert_eq!("active", document["status"]);
     assert_eq!("1a2b3c4d-0000-4000-8000-000000000009", document["replaces"]);
@@ -320,8 +363,15 @@ fn a_proposal_of_each_kind_and_state_keeps_its_kind_verb_state_and_times() {
                 .map(move |(s, state)| proposal(k * 4 + s, kind.clone(), state.clone()))
         })
         .collect();
-    let document =
-        serde_json::to_value(project::execution(&work_plan(), [], [], &proposals, [])).unwrap();
+    let document = serde_json::to_value(project::execution(
+        &work_plan(),
+        [],
+        [],
+        &proposals,
+        [],
+        &[],
+    ))
+    .unwrap();
     clean(&document, "");
     let served = document["proposals"].as_array().unwrap();
     assert_eq!(32, served.len());
@@ -392,7 +442,7 @@ fn a_hold_of_each_cause_and_state_keeps_its_cause_outcome_state_and_times() {
         })
         .collect();
     let document =
-        serde_json::to_value(project::execution(&work_plan(), [], [], [], &holds)).unwrap();
+        serde_json::to_value(project::execution(&work_plan(), [], [], [], &holds, &[])).unwrap();
     clean(&document, "");
     let served = document["holds"].as_array().unwrap();
     assert_eq!(16, served.len());

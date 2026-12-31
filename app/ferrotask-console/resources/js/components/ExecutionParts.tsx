@@ -65,6 +65,19 @@ export function AlarmBanner({ alarms }: Readonly<{ alarms: readonly Alarm[] }>) 
                         </Alert>
                     );
                 }
+                if (alarm.kind === 'documentWaits') {
+                    return (
+                        <Alert key={key}>
+                            <AlertTriangleIcon aria-hidden="true" />
+                            <AlertTitle>
+                                {alarm.item !== null && alarm.number !== null
+                                    ? fill(t.documentWaits, { item: alarm.item, number: alarm.number })
+                                    : t.documentWaitsOwn}
+                            </AlertTitle>
+                            <AlertDescription>{t.documentWaitsLine}</AlertDescription>
+                        </Alert>
+                    );
+                }
                 return (
                     <Alert key={key}>
                         <AlertTriangleIcon aria-hidden="true" />

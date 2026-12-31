@@ -102,10 +102,21 @@ FerroTASK's own design.
 After the lift, a clinical approver or an administrator releases or
 discards each held commit point. One held with the class `restored` may be
 an entry that somebody deleted for good or restricted in the CDR: look in the
-patient's record before you release it. Plans that ran before the restore
-hold each new engine commit the CDR shows nothing of in the same way, until
-they end. The operator decides whether to start
-a new execution for each lost one.
+patient's record before you release it. These points are held in the same
+way when the CDR shows nothing of them:
+
+- each point that was in the backup, also one you released before the restore;
+- each new engine commit of a plan that ran before the restore, until it ends;
+- each unattended score whose newest input is older than the restore.
+
+While a point waits, the page of its execution and the record of its task say
+that the document is not in the record yet.
+
+An unattended score is written once for the same data. If somebody deleted
+one, FerroTASK does not write it again until its data or the module changes,
+also after a restore. If it was deleted by mistake, restore it in the CDR.
+
+The operator decides whether to start a new execution for each lost one.
 
 ## A commit that ended after an erasure
 

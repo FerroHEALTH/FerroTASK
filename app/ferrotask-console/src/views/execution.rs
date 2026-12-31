@@ -57,6 +57,14 @@ pub enum Alarm {
         /// When it ended, RFC 3339.
         ended: Option<String>,
     },
+    /// The document of a task is not in the record yet.
+    DocumentWaits {
+        /// The task, by its definition item; `None` for a document of the
+        /// execution itself.
+        item: Option<String>,
+        /// The task's `execution_number`.
+        number: Option<i32>,
+    },
 }
 
 /// One plan execution.
@@ -115,6 +123,8 @@ pub struct ItemRecord {
     pub added: Vec<String>,
     /// Whether it is open past its due time.
     pub overdue: bool,
+    /// Whether its document is not in the record yet.
+    pub document_waits: bool,
 }
 
 /// One proposal.
@@ -259,11 +269,13 @@ fn item(item: ItemExecution, now: Timestamp) -> ItemRecord {
         branch: item.chosen_branch,
         added: item.added_items,
         overdue,
+        document_waits: item.document_waits,
     }
 }
 
 /// What the banner names: the execution's failure, each open item past its
-/// due time, and each failed item no retry answers.
+/// due time, each failed item no retry answers, and each document that is
+/// not in the record yet.
 fn alarms(execution: &WorkPlanExecution, items: &[ItemRecord]) -> Vec<Alarm> {
     let retried: Vec<&str> = execution
         .items
@@ -289,10 +301,25 @@ fn alarms(execution: &WorkPlanExecution, items: &[ItemRecord]) -> Vec<Alarm> {
             number: item.number,
             ended: item.end.clone(),
         });
+    let documents =
+        items
+            .iter()
+            .filter(|item| item.document_waits)
+            .map(|item| Alarm::DocumentWaits {
+                item: Some(item.item_id.clone()),
+                number: Some(item.number),
+            });
+    let own = (execution.document_waits && items.iter().all(|item| !item.document_waits))
+        .then_some(Alarm::DocumentWaits {
+            item: None,
+            number: None,
+        });
     failed
         .into_iter()
         .chain(overdue)
         .chain(unanswered)
+        .chain(documents)
+        .chain(own)
         .collect()
 }
 

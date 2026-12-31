@@ -8,6 +8,7 @@
 //! an attribute it leaves out never reaches an operator document whatever
 //! the record holds.
 
+use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_operator_api::execution::{
     Attention, Code, ExecutionSummary, Hold, ItemExecution, ItemKind, Proposal, TaskPlanExecution,
     WorkPlanExecution,
@@ -45,7 +46,8 @@ pub fn summary(
 }
 
 /// The document of the work plan execution `record` with its task plan
-/// executions `plans`, item executions `items`, `proposals` and `holds`.
+/// executions `plans`, item executions `items`, `proposals` and `holds`, and
+/// the keys `waiting` of its commit points the CDR does not hold yet.
 #[must_use]
 pub fn execution<'a>(
     record: &openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution,
@@ -55,6 +57,7 @@ pub fn execution<'a>(
     items: impl IntoIterator<Item = &'a item_execution::ItemExecution>,
     proposals: impl IntoIterator<Item = &'a proposal::Proposal>,
     holds: impl IntoIterator<Item = &'a hold::Hold>,
+    waiting: &[CommitKey],
 ) -> WorkPlanExecution {
     WorkPlanExecution {
         uid: record.uid.value().to_owned(),
@@ -79,7 +82,18 @@ pub fn execution<'a>(
                 end_time: instant(plan.end_time.as_deref()),
             })
             .collect(),
-        items: items.into_iter().map(item).collect(),
+        document_waits: !waiting.is_empty(),
+        items: items
+            .into_iter()
+            .map(|record| {
+                let mut document = item(record);
+                document.document_waits = waiting.iter().any(|key| {
+                    key.path() == document.item_id
+                        && i64::from(key.iteration()) == i64::from(document.execution_number)
+                });
+                document
+            })
+            .collect(),
         proposals: proposals.into_iter().map(proposed).collect(),
         holds: holds.into_iter().map(held).collect(),
     }
@@ -107,6 +121,7 @@ fn item(record: &item_execution::ItemExecution) -> ItemExecution {
             priority: None,
             chosen_branch: group.chosen_branch.clone(),
             added_items: group.added_items.clone().unwrap_or_default(),
+            document_waits: false,
         },
         item_execution::ItemExecution::TaskExecution(task) => ItemExecution {
             kind: ItemKind::TaskExecution,
@@ -130,6 +145,7 @@ fn item(record: &item_execution::ItemExecution) -> ItemExecution {
             }),
             chosen_branch: None,
             added_items: Vec::new(),
+            document_waits: false,
         },
     }
 }

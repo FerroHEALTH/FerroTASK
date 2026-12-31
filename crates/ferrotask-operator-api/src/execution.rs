@@ -96,7 +96,7 @@ pub struct Attention {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AttentionCondition {
-    /// A commit point of it is `held` by a halt.
+    /// A commit point of it is `held` until an operator decides it.
     CommitHeld,
     /// A commit point of it is in `commit pending`.
     CommitPending,
@@ -199,6 +199,10 @@ pub struct WorkPlanExecution {
     /// When it ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub termination_time: Option<String>,
+    /// Whether a document of it is not in the record yet: a commit point of
+    /// it is `held` or in `commit pending`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub document_waits: bool,
     /// Its task plan executions, in plan and execution number order.
     pub plans: Vec<TaskPlanExecution>,
     /// Its group and task executions, in plan execution, item and execution
@@ -297,6 +301,10 @@ pub struct ItemExecution {
     /// The discretionary items added to a group.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub added_items: Vec<String>,
+    /// Whether the document of a task is not in the record yet: a commit
+    /// point of it is `held` or in `commit pending`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub document_waits: bool,
 }
 
 /// A code in a terminology, such as a task's priority.

@@ -69,7 +69,8 @@ export type Listing = {
 export type Alarm =
     | { kind: 'executionFailed' }
     | { kind: 'overdue'; item: string; number: number; state: string; due: string; started: string | null }
-    | { kind: 'failed'; item: string; number: number; ended: string | null };
+    | { kind: 'failed'; item: string; number: number; ended: string | null }
+    | { kind: 'documentWaits'; item: string | null; number: number | null };
 
 /** One plan execution (`views::execution::PlanRecord`). */
 export type PlanRecord = {
@@ -100,6 +101,7 @@ export type ItemRecord = {
     branch: string | null;
     added: string[];
     overdue: boolean;
+    documentWaits: boolean;
 };
 
 /** One proposal (`views::execution::Proposed`). */

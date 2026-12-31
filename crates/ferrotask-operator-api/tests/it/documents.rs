@@ -64,6 +64,7 @@ fn item(kind: ItemKind) -> ItemExecution {
         }),
         chosen_branch: Some("b1".to_owned()),
         added_items: vec!["t9".to_owned()],
+        document_waits: true,
     }
 }
 
@@ -78,6 +79,7 @@ fn execution() -> WorkPlanExecution {
         activation_time: Some("2026-03-01T08:00:00Z".to_owned()),
         timeline_origin: Some("2026-03-01T08:00:00Z".to_owned()),
         termination_time: Some("2026-03-01T10:00:00Z".to_owned()),
+        document_waits: true,
         plans: vec![TaskPlanExecution {
             uid: "plan-1".to_owned(),
             work_plan_execution: "execution-1".to_owned(),

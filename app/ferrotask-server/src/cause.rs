@@ -150,3 +150,90 @@ impl Cause {
         )?)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use ferrotask_cds::evaluate::retrieve::{Basis, BasisVersion};
+    use ferrotask_engine::cdr::{EhrId, VersionUid};
+    use ferrotask_store::seal::{Kek, SubjectKey};
+    use ferrotask_testkit::cdr::FixtureCdr;
+
+    use super::{Cause, CommitKey};
+
+    const MODULE: [u8; 32] = [7; 32];
+
+    fn version(object: &str, committed: Option<&str>) -> BasisVersion {
+        BasisVersion {
+            uid: VersionUid::new(format!("{object}::cdr::1")),
+            committed: committed.map(|at| at.parse().unwrap()),
+            stamps: BTreeSet::new(),
+        }
+    }
+
+    async fn cause(versions: Vec<BasisVersion>) -> Cause {
+        let basis = Basis {
+            versions,
+            deleted: Vec::new(),
+        };
+        Cause::of(
+            &basis,
+            ("risk", &MODULE),
+            &EhrId::new("ehr"),
+            &FixtureCdr::default(),
+        )
+        .await
+        .unwrap()
+    }
+
+    fn kek(id: &str, byte: u8) -> Kek {
+        Kek::new(id, &[byte; 32]).unwrap()
+    }
+
+    fn key(cause: &Cause, subject: &SubjectKey, written: &str) -> CommitKey {
+        cause.key(subject, &MODULE, "risk", written).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_order_of_the_versions_changes_no_key_and_each_part_of_a_cause_does() {
+        let subject = kek("a", 1).generate_key().unwrap();
+        let (a, b) = (version("a", None), version("b", None));
+        let one = cause(vec![a.clone(), b.clone()]).await;
+        let made = key(&one, &subject, "3");
+        assert_eq!(made, key(&cause(vec![b, a.clone()]).await, &subject, "3"));
+        assert_eq!(None, made.execution(), "it names no execution");
+        assert_ne!(made, key(&one, &subject, "4"), "another value");
+        assert_ne!(made, key(&cause(vec![a]).await, &subject, "3"));
+        let module = one.key(&subject, &[8; 32], "risk", "3").unwrap();
+        assert_ne!(made, module, "another module");
+        let other = kek("a", 1).generate_key().unwrap();
+        assert_ne!(made, key(&one, &other, "3"), "another subject");
+    }
+
+    #[tokio::test]
+    async fn a_subject_key_wrapped_again_gives_the_same_key() {
+        let (old, new) = (kek("a", 1), kek("b", 2));
+        let subject = old.generate_key().unwrap();
+        let again = new
+            .unwrap_key(
+                subject.key_id(),
+                ferrotask_store::seal::WRAP_ALGORITHM,
+                &new.wrap(&subject).unwrap(),
+            )
+            .unwrap();
+        let cause = cause(vec![version("a", None)]).await;
+        assert_eq!(key(&cause, &subject, "3"), key(&cause, &again, "3"));
+    }
+
+    #[tokio::test]
+    async fn the_newest_time_is_known_only_when_every_time_is() {
+        let (early, late) = ("2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z");
+        let dated = vec![version("a", Some(late)), version("b", Some(early))];
+        let newest = cause(dated.clone()).await.newest();
+        assert_eq!(Some(late.parse().unwrap()), newest);
+        let undated = [dated, vec![version("c", None)]].concat();
+        assert_eq!(None, cause(undated).await.newest());
+        assert_eq!(None, cause(Vec::new()).await.newest());
+    }
+}
