@@ -213,8 +213,8 @@ jobs:
           docker tag ferrotask-console-dry-run:amd64 "ghcr.io/ferrohealth/ferrotask-console:${version}"
           postgres="$(yq '.services["dev-tls"].image' compose.yaml)"
           bash docker/quickstart/secrets.sh
-          for client in service console; do
-            jq -e '.jwks.keys[0].pub | length == 2603' "secrets/ferrotask-$client-client" > /dev/null
+          for client in ferrotask-service ferrotask-console ferrosmart-console; do
+            jq -e '.jwks.keys[0].pub | length == 2603' "secrets/$client-client" > /dev/null
           done
           # A second run keeps every password and key.
           before="$(sha256sum secrets/*)"
@@ -249,8 +249,8 @@ jobs:
           # A sign-in at the console as a browser without script takes it.
           jar="$RUNNER_TEMP/sign-in.cookies"
           if ! bash scripts/release/quickstart-sign-in.sh in http://localhost:3000 https://localhost:8081 \
-            http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
-            docker compose --profile family logs keycloak ferrosmart console
+            http://localhost:8085 http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
+            docker compose --profile family logs keycloak ferrosmart ferrosmart-console console
             exit 1
           fi
           # What a person sees first: the Overview with each part read, and the
@@ -283,8 +283,8 @@ jobs:
             || { echo "::error::the demonstration started $started rounds, then $(rounds)"; exit 1; }
           # Log out goes through FerroSMART and ends on the console's own page.
           if ! bash scripts/release/quickstart-sign-in.sh out http://localhost:3000 https://localhost:8081 \
-            http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
-            docker compose --profile family logs ferrosmart console
+            http://localhost:8085 http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
+            docker compose --profile family logs ferrosmart ferrosmart-console console
             exit 1
           fi
           # The audit record repository answers, and holds what the server

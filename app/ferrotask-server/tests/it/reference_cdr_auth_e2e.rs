@@ -37,14 +37,14 @@ use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
 use ferrotask_engine::change::FeedDomain;
 use ferrotask_server::change::ChangeLane;
-use ferrotask_server::commit::{Committer, Ended, Intent};
+use ferrotask_server::commit::{CommitLane, Committer, Ended, Intent};
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{Cdr, CdrOptions, cdr_with};
 use ferrotask_testkit::issuer::{ISSUER, TestIssuer};
-use ferrotask_testkit::seed::{Plan, Seeder};
+use ferrotask_testkit::seed::{Plan, Seeder, TEMPLATE_ID};
 use ferrotask_testkit::tls::TlsMaterial;
 use openehr_its::rest::client::RetryPolicy;
 use rustls::pki_types::pem::PemObject as _;
@@ -478,11 +478,6 @@ const FACILITY: &str = "ward-7";
 /// The decision record an engine commit names.
 const DECISION: &str = "0196f1f4-8c3a-7d2e-9b1a-3c5d7e9f0d01";
 
-/// The scopes the service identity commits under: the composition it
-/// writes, and the stored query that finds it by its key, registered and
-/// run (FerroEHR book, "SMART scopes").
-const COMMIT: &str = "system/composition-*.cru system/aql-*.cus";
-
 /// The identifier issuer of the professional a relayed act names, and its
 /// identifier.
 const PROFESSIONAL_ISSUER: &str = "urn:ferrotask:e2e:professional";
@@ -576,8 +571,9 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
     )
     .await
     .unwrap();
+    let scopes = CommitLane::scopes(&[TEMPLATE_ID.to_owned()].into());
     let (service, _endpoint) =
-        adapter(&cdr, issuer.token(SERVICE, COMMIT, &[], None).unwrap()).await;
+        adapter(&cdr, issuer.token(SERVICE, &scopes, &[], None).unwrap()).await;
     let committer = Committer::new(
         stores.application.clone(),
         service.cdr().clone(),

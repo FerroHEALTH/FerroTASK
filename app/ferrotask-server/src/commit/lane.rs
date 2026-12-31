@@ -54,19 +54,22 @@ impl CommitLane {
         }
     }
 
-    /// Returns the scopes a commit of `templates` asks for: the key query
-    /// and the create scope of each template, with read for the key's
-    /// answer.
+    /// Returns the scopes a commit of `templates` asks for: the key query,
+    /// read on each template for its answer, and create on `composition-*`.
+    ///
+    /// The engine commits a contribution, and the reference CDR admits one
+    /// only under create on every template (FerroEHR book,
+    /// `smart-app-launch.md`, "What each route requires").
     #[must_use]
     pub fn scopes(templates: &BTreeSet<String>) -> String {
-        let mut scopes = vec![format!(
-            "system/aql-{}.s",
-            point::key_query().query().name()
-        )];
+        let mut scopes = vec![
+            point::key_query().system_scope(),
+            "system/composition-*.c".to_owned(),
+        ];
         scopes.extend(
             templates
                 .iter()
-                .map(|template| format!("system/composition-{template}.cr")),
+                .map(|template| format!("system/composition-{template}.r")),
         );
         scopes.join(" ")
     }

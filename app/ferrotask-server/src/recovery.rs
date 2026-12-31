@@ -95,7 +95,7 @@ pub enum RecoveryLaneError {
 /// on each of `templates`, the commit point templates and the watched ones.
 #[must_use]
 pub fn scopes(templates: &BTreeSet<String>) -> String {
-    let mut scopes = vec![format!("system/aql-{}.s", lost::query().query().name())];
+    let mut scopes = vec![lost::query().system_scope()];
     scopes.extend(
         templates
             .iter()
@@ -148,7 +148,9 @@ where
 ///
 /// They are the executions the CDR shows committed since the restore point
 /// of the safe mode in effect that `store` does not hold; `None` outside
-/// safe mode, before the epoch, or once `read` names this safe mode.
+/// safe mode, before the epoch, or once `read` names this safe mode. The
+/// token of `cdr` reads the compositions of `templates` alone, so with none
+/// no row could come back and the CDR is asked nothing.
 ///
 /// # Errors
 ///
@@ -157,6 +159,7 @@ where
 pub async fn find_lost<P>(
     store: &Store,
     cdr: &P,
+    templates: &BTreeSet<String>,
     read: &mut Option<i64>,
 ) -> Result<Option<Vec<Uuid>>, RecoveryLaneError>
 where
@@ -168,10 +171,14 @@ where
     if *read == Some(mode.id) {
         return Ok(None);
     }
-    cdr.register_query(&lost::query())
-        .await
-        .map_err(RecoveryLaneError::Register)?;
-    let executions = lost::executions(cdr, since).await?;
+    let executions = if templates.is_empty() {
+        Vec::new()
+    } else {
+        cdr.register_query(&lost::query())
+            .await
+            .map_err(RecoveryLaneError::Register)?;
+        lost::executions(cdr, since).await?
+    };
     let recorded = recovery::record_lost(store.pool(), mode, &executions).await?;
     *read = Some(mode.id);
     Ok(Some(recorded))
@@ -182,7 +189,8 @@ where
 /// effect, its keys' subjects opened under `kek`.
 ///
 /// `None` outside safe mode, before the epoch, or once `done` names this
-/// safe mode. The query is the one [`find_lost`] registers.
+/// safe mode. The query is the one [`find_lost`] registers, and with no
+/// `templates` it is not asked either.
 ///
 /// # Errors
 ///
@@ -192,6 +200,7 @@ where
 pub async fn find_done<P>(
     store: &Store,
     cdr: &P,
+    templates: &BTreeSet<String>,
     kek: &Kek,
     done: &mut Option<i64>,
 ) -> Result<Option<Vec<Done>>, RecoveryLaneError>
@@ -204,7 +213,11 @@ where
     if *done == Some(mode.id) {
         return Ok(None);
     }
-    let recorded = record_done(store, cdr, kek, since).await?;
+    let recorded = if templates.is_empty() {
+        Vec::new()
+    } else {
+        record_done(store, cdr, kek, since).await?
+    };
     *done = Some(mode.id);
     Ok(Some(recorded))
 }
@@ -271,10 +284,8 @@ impl std::fmt::Debug for RecoveryLane {
 }
 
 impl RecoveryLane {
-    /// The client under a token for the lost-execution read over the
-    /// templates of the store's commit points and of its deployments, each
-    /// call that reaches patient data recorded (section 11.5).
-    async fn client(&self) -> Result<Recorded<ItsRestCdr>, RecoveryLaneError> {
+    /// The templates of the store's commit points and of its deployments.
+    async fn templates(&self) -> Result<BTreeSet<String>, RecoveryLaneError> {
         let committed: Vec<String> =
             sqlx::query_scalar("SELECT DISTINCT template_id FROM commit_point ORDER BY 1")
                 .fetch_all(self.store.pool())
@@ -284,7 +295,17 @@ impl RecoveryLane {
             .await
             .map_err(RecoveryLaneError::Watched)?;
         templates.extend(committed);
-        let scopes = ScopeSet::parse(&scopes(&templates)).map_err(RecoveryLaneError::Scope)?;
+        Ok(templates)
+    }
+
+    /// The client under a token for the lost-execution read over
+    /// `templates`, each call that reaches patient data recorded (section
+    /// 11.5).
+    fn client(
+        &self,
+        templates: &BTreeSet<String>,
+    ) -> Result<Recorded<ItsRestCdr>, RecoveryLaneError> {
+        let scopes = ScopeSet::parse(&scopes(templates)).map_err(RecoveryLaneError::Scope)?;
         let cdr = crate::cdr::service_cdr(&self.identity, &self.settings, Some(scopes))?;
         Ok(self.recorder.wrap(cdr.into_cdr()))
     }
@@ -293,7 +314,7 @@ impl RecoveryLane {
     /// tasks done in the lost window, then recomputes the timers, each once
     /// per safe mode.
     async fn step(&self, marks: &mut Marks) -> Result<(), RecoveryLaneError> {
-        let cdr = self.client().await?;
+        let cdr = self.client(&self.templates().await?)?;
         if let Some(report) = replay_window(
             &self.store,
             self.lane.sink(),
@@ -308,13 +329,18 @@ impl RecoveryLane {
                 "the journal window is replayed from the sink"
             );
         }
-        if let Some(lost) = find_lost(&self.store, &cdr, &mut marks.read).await? {
+        // The replay can bring back a deployment, and with it a template.
+        let templates = self.templates().await?;
+        let cdr = self.client(&templates)?;
+        if let Some(lost) = find_lost(&self.store, &cdr, &templates, &mut marks.read).await? {
             tracing::warn!(
                 lost = lost.len(),
                 "the restore lost executions; restore-anchor --lost-instances signs them"
             );
         }
-        if let Some(recorded) = find_done(&self.store, &cdr, &self.kek, &mut marks.done).await? {
+        if let Some(recorded) =
+            find_done(&self.store, &cdr, &templates, &self.kek, &mut marks.done).await?
+        {
             tracing::info!(
                 done = recorded.len(),
                 "tasks the CDR shows done in the lost window are recorded as completed"
@@ -591,7 +617,7 @@ mod tests {
         let templates: BTreeSet<String> = ["b.v1", "a.v1"].map(str::to_owned).into();
         assert_eq!(
             format!(
-                "system/aql-{}.s system/composition-a.v1.r system/composition-b.v1.r",
+                "system/aql-{}.crs system/composition-a.v1.r system/composition-b.v1.r",
                 lost::query().query().name()
             ),
             scopes(&templates)

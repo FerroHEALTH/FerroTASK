@@ -147,6 +147,8 @@ fi
 make ferrotask-service-key ml_dsa
 make ferrotask-console-key ml_dsa
 make console.env app_key
+make ferrosmart-console-key ml_dsa
+make ferrosmart-console.env app_key
 
 # jwks KEY: the public half of the ML-DSA-65 key secrets/KEY as a JWK Set.
 jwks() {

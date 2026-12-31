@@ -51,10 +51,13 @@ names, as the reference CDR does and declares with
 that exempts service clients from restrictions cannot run FerroTASK's
 background work within Art 8. The identity asks for the least it needs:
 `__ferroehr.outbox` for the change feed, or
-`system/aql-eu.ferrotask::changes_since.s` and one
+`system/aql-eu.ferrotask::changes_since.crs` and one
 `system/composition-<template>.r` per watched template for the AQL poll.
 
-Every engine commit runs under the service identity too, and on the
+Every engine commit runs under the service identity too. Its token asks for
+the commit key's query, `system/composition-<template>.r` for each template
+it writes and `system/composition-*.c`: the engine commits a contribution,
+which the reference CDR admits only under create on every template. On the
 reference CDR it needs two grants beside the change feed's, each admitted
 by `[authz.grants] allowed`:
 
@@ -97,7 +100,7 @@ refused exchange answers `502` with the authorization server's status in
 Where the CDR has no feed, or no reader is set, FerroTASK polls with AQL
 over `commit_audit/time_committed` through one stored query it registers,
 `eu.ferrotask::changes_since`. The service identity's token then asks for
-`system/aql-eu.ferrotask::changes_since.s` and
+`system/aql-eu.ferrotask::changes_since.crs` and
 `system/composition-<template>.r` for each template the deployments
 watch, never `composition-*`, so register those templates on the client
 at the authorization server.
@@ -482,8 +485,9 @@ then every `FERROTASK_CONSOLE__<SECTION>__<KEY>` variable.
 `ferrotask-console config check` validates them and `ferrotask-console`
 runs it:
 
-- `[server]`: `trusted_proxies`, the proxies whose `X-Forwarded-*` headers
-  the console believes, none by default ([`https.md`](https.md));
+- `[server]`: `trusted_proxies`, the proxies whose `X-Forwarded-For`
+  and `X-Forwarded-Proto` headers the console believes, none by default
+  ([`https.md`](https.md));
 - `[site]`: `organisation`, the name the sidebar shows, `profile_url`, the
   person's profile page at the authorization server, `time_zone` (default
   `UTC`) and `products`, the other FerroHEALTH consoles the site runs;
@@ -513,9 +517,11 @@ probes itself with `ferrotask-console healthcheck` (`GET /up`); set
 `FERROTASK_CONSOLE__<SECTION>__<KEY>` variables. The
 quickstart `compose.yaml` runs it beside the server under the `family`
 profile (`docker compose --profile family up --wait`), at
-`http://localhost:3000`, beside FerroSMART 0.13.0 at
+`http://localhost:3000`, beside FerroSMART 0.27.1 at
 `https://localhost:8081` as the authorization server of the console, the
-server and FerroEHR, the CDR. The console is registered there as the
+server and FerroEHR, the CDR. FerroSMART's own console, at
+`http://localhost:8085`, draws the pages a person decides on, such as the
+confirmation of a logout. The console is registered there as the
 confidential client above, with the scopes above, and the server as the
 client `ferrotask` of its service identity and token exchange. A person
 signs in at Keycloak, FerroSMART's upstream login at

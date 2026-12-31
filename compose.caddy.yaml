@@ -8,10 +8,12 @@
 #   bash secrets.sh --https
 #   docker compose -f compose.yaml -f compose.caddy.yaml --profile family up --wait
 #
-# Caddy ends TLS and is the only service with a published port, 80 and 443.
-# The console is at https://localhost/, the REST API at
+# Caddy ends TLS and is the only service with a published port: 80, 443 and
+# 8443. The console is at https://localhost/, the REST API at
 # https://localhost/ferrotask/rest/openehr/v1 and the CDS Hooks service at
-# https://localhost/cds-services. The health routes stay inside.
+# https://localhost/cds-services. FerroSMART's own console, which draws its
+# consent and logout, is at https://localhost:8443/. The health routes stay
+# inside.
 #
 # THE HOST NAME. Put these in a .env file beside the files, and name the host
 # to secrets.sh too (FERROTASK_HOST=task.example.org bash secrets.sh --https):
@@ -20,10 +22,11 @@
 #   FERROTASK_BIND_HOST=0.0.0.0
 #
 # The name has to resolve to this machine, and ports 80 and 443 have to be
-# reachable from the internet, so that Caddy can obtain the certificate. The
-# example Keycloak and its invented user are served on localhost alone, so
-# under a name of your own FerroSMART needs your identity provider, and the
-# demonstration stays out, since it signs in as the invented users: set
+# reachable from the internet, so that Caddy can obtain the certificate, and
+# port 8443 from wherever people sign in. The example Keycloak and its
+# invented users are served on localhost alone, so under a name of your own
+# FerroSMART needs your identity provider, and the demonstration stays out,
+# since it signs in as the invented users: set
 # FERROSMART__FERROSMART__UPSTREAM__0__OIDC__ISSUER and __CLIENT_ID on the
 # `ferrosmart` service in a file of your own.
 #
@@ -51,6 +54,7 @@ services:
     ports:
       - "${FERROTASK_BIND_HOST:-127.0.0.1}:80:80"
       - "${FERROTASK_BIND_HOST:-127.0.0.1}:443:443"
+      - "${FERROTASK_BIND_HOST:-127.0.0.1}:8443:8443"
     extra_hosts:
       - "${FERROTASK_HOST:-localhost}:127.0.0.1"
     volumes:
@@ -190,9 +194,26 @@ services:
       FERROSMART__SERVER__TRUSTED_PROXIES__0: 127.0.0.1
       FERROSMART__SERVER__FORWARDED_HEADER: x-forwarded-for
       FERROSMART__FERROSMART__ISSUER: https://${FERROTASK_HOST:-localhost}/smart
+      FERROSMART__FERROSMART__INTERACTION__URL: https://${FERROTASK_HOST:-localhost}:8443/interaction
       FERROSMART__FERROSMART__RESOURCE__0__BASE: https://${FERROTASK_HOST:-localhost}/
       FERROSMART__FERROSMART__UPSTREAM__0__OIDC__ISSUER: https://localhost/realms/ferrotask
     volumes: *roots
+
+  ferrosmart-console:
+    network_mode: service:caddy
+    environment:
+      APP_URL: https://${FERROTASK_HOST:-localhost}:8443
+      SERVER_HOST: 127.0.0.1
+      SSL_CERT_FILE: /etc/caddy-roots/roots.pem
+      FERROSMART_CONSOLE__SERVER__TRUSTED_PROXIES__0: 127.0.0.1
+      FERROSMART_CONSOLE__SESSION__SECURE_COOKIE: "true"
+      FERROSMART_CONSOLE__FERROSMART__ISSUER: https://${FERROTASK_HOST:-localhost}/smart
+      FERROSMART_CONSOLE__FERROSMART__OAUTH__TOKEN_ENDPOINT: https://${FERROTASK_HOST:-localhost}/smart/token
+      FERROSMART_CONSOLE__FERROSMART__OAUTH__RESOURCE: https://${FERROTASK_HOST:-localhost}/smart
+    volumes: *roots
+
+  ferrosmart-console-ssr:
+    network_mode: service:caddy
 
   ferrosmart-client:
     depends_on:

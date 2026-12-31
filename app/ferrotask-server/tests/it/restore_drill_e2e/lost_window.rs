@@ -145,16 +145,23 @@ async fn an_older_store_restored_recovers_in_safe_mode_and_lifts() {
     // The recovery lane: the lost execution, the task done in the window,
     // then the timers from state.
     let (mut read, mut finished, mut rearmed) = (None, None, None);
+    let templates = [TEMPLATE_ID.to_owned()].into();
     assert_eq!(
         Some(vec![LOST]),
-        find_lost(&stores.application, &commits.adapter, &mut read)
+        find_lost(&stores.application, &commits.adapter, &templates, &mut read)
             .await
             .unwrap()
     );
-    let recorded = find_done(&stores.application, &commits.adapter, &kek(), &mut finished)
-        .await
-        .unwrap()
-        .unwrap();
+    let recorded = find_done(
+        &stores.application,
+        &commits.adapter,
+        &templates,
+        &kek(),
+        &mut finished,
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(
         1,
         recorded.len(),

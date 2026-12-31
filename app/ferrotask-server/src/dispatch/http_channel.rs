@@ -6,7 +6,7 @@
 
 use super::{Addressee, ChannelError, DispatchCancellation, DispatchRequest, HttpChannel, Inputs};
 use crate::settings::snapshot::SettingsCache;
-use ferrohealth_smart::client::outbound::OutboundClient;
+use ferrohealth_smart::client::outbound::{OutboundClient, SendError};
 use ferrotask_engine::dispatch::exchange::{self, Dispatched, Dispatches};
 use ferrotask_engine::dispatch::{Channel, CorrelationId, Receipt, Request, Target};
 use ferrotask_engine::execution::Caller;
@@ -75,7 +75,7 @@ impl HttpChannel {
         let answer = client
             .send(&http::Method::POST, &url, |request| request.json(body))
             .await
-            .map_err(ChannelError::Unreached)?;
+            .map_err(|error| unreached(&url, error))?;
         let status = answer.status();
         if status.is_success() {
             Ok(())
@@ -146,6 +146,19 @@ impl HttpChannel {
     }
 }
 
+/// `error` as the refusal of the endpoint `url`, named by its host alone.
+fn unreached(url: &url::Url, error: SendError) -> ChannelError {
+    ChannelError::Unreached {
+        host: url.host_str().unwrap_or("no host").to_owned(),
+        source: match error {
+            // NOTE: ihe-atna's FeedClient, an error carries no URL, so an endpoint's path
+            // and query never reach a log.
+            SendError::Transport(error) => SendError::Transport(error.without_url()),
+            other => other,
+        },
+    }
+}
+
 impl Channel for HttpChannel {
     type Error = ChannelError;
 
@@ -186,5 +199,32 @@ impl Channel for HttpChannel {
             .await?
             .ok_or(ChannelError::Unknown)?;
         self.cancel_to(&sender, id).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SendError, unreached};
+
+    #[tokio::test]
+    async fn a_target_out_of_reach_is_named_by_its_host() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = listener.local_addr().expect("an address");
+        drop(listener);
+        let url = url::Url::parse(&format!(
+            "http://{address}/hook/PATH-SECRET?token=QUERY-SECRET"
+        ))
+        .expect("a url");
+        let error = reqwest::get(url.clone())
+            .await
+            .expect_err("nothing listens");
+        let told = crate::chain(&unreached(&url, SendError::Transport(error)));
+        assert!(
+            told.starts_with("the target at 127.0.0.1 was not reached"),
+            "{told}"
+        );
+        assert!(!told.contains("SECRET"), "{told}");
     }
 }

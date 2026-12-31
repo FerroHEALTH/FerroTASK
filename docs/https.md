@@ -29,7 +29,8 @@ docker compose -f compose.yaml -f compose.caddy.yaml \
 
 For a public name, put these lines in a `.env` file beside the files. Caddy
 then obtains the certificate and renews it. The name has to resolve to the
-machine, and ports 80 and 443 have to be reachable from the internet.
+machine, and ports 80 and 443 have to be reachable from the internet. People
+who sign in also reach port 8443.
 
 ```sh
 FERROTASK_HOST=task.example.org
@@ -44,16 +45,17 @@ quickstart's demonstration stays out.
 
 What the overlay sets:
 
-- **Ports.** Caddy publishes 80 and 443, and no other service publishes a
-  port. The others listen inside Caddy's network namespace.
+- **Ports.** Caddy publishes 80, 443 and 8443, and no other service publishes
+  a port. The others listen inside Caddy's network namespace.
 - **Paths.** `/ferrotask`, `/cds-services` and
   `/.well-known/smart-configuration` go to the server, `/smart` to
   FerroSMART and everything else to the console. The server's health routes
-  stay inside.
+  stay inside. FerroSMART's own console, which draws the pages a person
+  decides on, is at port 8443.
 - **Forwarded headers.** Caddy replaces the `X-Forwarded-*` headers a client
-  sends with its own. FerroSMART and the console believe them from
+  sends with its own. FerroSMART and both consoles believe them from
   `127.0.0.1` alone.
-- **Cookies.** The console's cookies are `Secure`.
+- **Cookies.** The cookies of both consoles are `Secure`.
 - **Trust.** The services verify FerroSMART's address against the public
   roots, the quickstart's development CA and, on localhost, Caddy's own CA.
   They check no revocation, as in the plain quickstart.
@@ -69,7 +71,8 @@ to do the same:
 - Pass the `Host` header on unchanged. The console refuses a host that is
   not the one of `APP_URL`.
 - Set `X-Forwarded-For` and `X-Forwarded-Proto`, and drop what the client
-  sent under those names.
+  sent under those names. The console reads no other
+  forwarded header.
 - Be the only way in. The hop behind the proxy is plain HTTP and carries
   session cookies.
 - Keep the address of a request out of its log.

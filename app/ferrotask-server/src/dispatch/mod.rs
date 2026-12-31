@@ -112,8 +112,15 @@ pub enum ChannelError {
     #[error("the runtime settings could not be read")]
     Settings(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// The target was not reached, or no token for it could be had.
-    #[error("the target was not reached")]
-    Unreached(#[source] SendError),
+    #[error("the target at {host} was not reached")]
+    Unreached {
+        /// The host of the target's endpoint; its path or query may hold a
+        /// secret.
+        host: String,
+        /// Why it was not reached, without the address.
+        #[source]
+        source: SendError,
+    },
     /// The target answered with another status than `2xx`.
     #[error("the target answered {status}")]
     Refused {

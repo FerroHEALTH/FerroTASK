@@ -86,8 +86,9 @@ Dependabot proposes its bumps.
 | cargo-cyclonedx | `0.5.10` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
 | Container base image | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile`, `docker/console/Dockerfile` |
 | Quickstart PostgreSQL image | `ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e`, the GHCR mirror of `postgres:19.0` | `compose.yaml` |
-| Quickstart authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.13.0@sha256:848e5c42ba8134a89cb48c38ebf6d709147173caf4abea5a1331a4839354683b`, FerroSMART's published image, pulled from the family's own registry as the reference CDR database image is | `compose.yaml` |
-| Quickstart login image | `quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b`, the Keycloak release and digest FerroSMART 0.13.0's `compose.keycloak.yaml` pins | `compose.yaml` |
+| Quickstart authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.27.1@sha256:88ab15b516ada76d8af9b8656f654524063f470ff92a6baeaa2d94ecf99efd6f`, FerroSMART's published image, pulled from the family's own registry as the reference CDR database image is | `compose.yaml` |
+| Quickstart authorization server console image | `ghcr.io/ferrohealth/ferrosmart-console:0.27.1@sha256:bc520047043a1b8292f2708d4eb4659fc8415756126e794dc42c49e0fb32b7e8`, the pages FerroSMART sends the browser to, at the release of the server | `compose.yaml` |
+| Quickstart login image | `quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b`, the Keycloak release and digest FerroSMART 0.27.1's `compose.keycloak.yaml` pins | `compose.yaml` |
 | HTTPS overlay proxy image | `ghcr.io/ferrohealth/mirror/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0`, the GHCR mirror of `caddy:2.11.9-alpine` | `compose.caddy.yaml` |
 | Quickstart audit record repository image | `ghcr.io/samply/blaze:1.10.0@sha256:4d6e55b357c71886b6e9baed6a8ed5ec1918f6ceee4e4f950659f223e69b92c9`, Blaze's published image from its own registry | `compose.yaml` |
 
@@ -105,8 +106,8 @@ read from `Cargo.lock` and `package.json` at build time.
 
 | Item | Pin | Repeated in |
 |---|---|---|
-| Laravel for Rust | `=0.5.0` | `Cargo.toml` |
-| FerroUI console package | `0.35.6` | `app/ferrotask-console/package.json` |
+| Laravel for Rust | `=0.6.0` | `Cargo.toml` |
+| FerroUI console package | `0.36.3` | `app/ferrotask-console/package.json` |
 | Node.js | `26.15.0` | `app/ferrotask-console/.node-version` |
 | Playwright | `1.66.1` | `app/ferrotask-console/package.json` |
 
@@ -149,8 +150,8 @@ same way before a reference here names it.
 |---|---|---|
 | PostgreSQL test image | `ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | PostgreSQL 18 test image | `ghcr.io/ferrohealth/mirror/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` | `tools/ferrotask-testkit/src/containers/mod.rs` |
-| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc10@sha256:a9b64f698b9673c88971cf860e0acf88ff131ae9369d87f365f0bc875cc01cbc` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
-| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc10@sha256:54700b0803219d3ede01899f30d7dab0e9801bfbe0443d211fdb5f1fde1b84e0` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
+| Reference CDR image | `ghcr.io/ferrohealth/ferroehr:6.0.0-rc21@sha256:bfabe0706febdb2d69a834e24067c49a69f195b01ec5d67fe53cefa191a522c7` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
+| Reference CDR database image | `ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc21@sha256:0326291df8a120ca484b30ab55b32ad0bfa5f6bfa186750ec6d918cdae3f6813` | `tools/ferrotask-testkit/src/containers/mod.rs`, `compose.yaml` |
 | EHRbase image | `ghcr.io/ferrohealth/mirror/ehrbase/ehrbase:2.40.0@sha256:d2c1452b3456a3f3c8bb99db5b6b2c203388246a9b6667376033b9ed365ca732` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | EHRbase database image | `ghcr.io/ferrohealth/mirror/ehrbase/ehrbase-v2-postgres:16.2@sha256:abe14e8f9ba33cabc9946c6c17c5aa95b64b35387f266cd20a894149203196d7` | `tools/ferrotask-testkit/src/containers/mod.rs` |
 | Object store test image | `ghcr.io/ferrohealth/mirror/versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158` | `tools/ferrotask-testkit/src/containers/mod.rs` |
@@ -228,7 +229,7 @@ dependency line that names a crate of this table with another version. `ferrohea
 | `ehds-logging` | `0.50.0` | FerroAUDIT |
 | `ihe-atna` | `0.50.0` | FerroAUDIT |
 | `fhir-types` | `0.10.0` | FerroBRIDGE |
-| `ferrobridge-term` | `0.38.1` | FerroBRIDGE |
+| `ferrobridge-term` | `0.39.1` | FerroBRIDGE |
 | `ferrobridge-fhirpath` | `0.13.0` | FerroBRIDGE |
 
 ## Contracts

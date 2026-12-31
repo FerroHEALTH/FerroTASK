@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: BUSL-1.1
 #
 # The proxy of compose.caddy.yaml. It ends TLS for the console, for the
-# server's API and CDS Hooks service, and, below /smart, for FerroSMART. A
-# public host name gets its certificate from an ACME CA; localhost gets one
-# from Caddy's own CA.
+# server's API and CDS Hooks service, for FerroSMART below /smart and, on port
+# 8443, for FerroSMART's own console. A public host name gets its certificate
+# from an ACME CA; localhost gets one from Caddy's own CA.
 {
 	admin off
 	persist_config off
@@ -20,6 +20,10 @@
 	}
 	servers {
 		protocols h1 h2
+		# FerroSMART's console calls FerroSMART through this proxy and names the
+		# person's address. Only the services of this stack reach it from
+		# 127.0.0.1.
+		trusted_proxies static 127.0.0.1/32
 	}
 }
 
@@ -52,4 +56,14 @@
 	handle {
 		reverse_proxy 127.0.0.1:3000
 	}
+}
+
+# FerroSMART's console, on a port of its own: both consoles serve their pages
+# and bundles from the root of their address.
+{$FERROTASK_HOST:localhost}:8443 {
+	header -Server
+	@public not host localhost
+	header @public Strict-Transport-Security "max-age=31536000"
+
+	reverse_proxy 127.0.0.1:8085
 }
