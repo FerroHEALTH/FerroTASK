@@ -137,6 +137,9 @@ pub enum Value<R> {
 /// The rows left out, counted by reason.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Exclusions {
+    other_subject: u32,
+    unfinished: u32,
+    inactive: u32,
     anchor_absent: u32,
     outside_window: u32,
     stale: u32,
@@ -160,7 +163,12 @@ impl Exclusions {
     /// omitting a reason that left out none.
     #[must_use]
     pub fn counts(&self) -> Vec<(ExclusionReason, u32)> {
+        // NOTE: CDS 3.0.0 draft master10, EXCLUSION_REASON: openehr-cds 0.19.0 names no constant for the first three.
+        let other = |reason: &str| ExclusionReason::Other(reason.to_owned());
         [
+            (other(OTHER_SUBJECT), self.other_subject),
+            (other(UNFINISHED), self.unfinished),
+            (other(INACTIVE), self.inactive),
             (ExclusionReason::AnchorAbsent, self.anchor_absent),
             (ExclusionReason::OutsideWindow, self.outside_window),
             (ExclusionReason::Stale, self.stale),
@@ -176,6 +184,34 @@ impl Exclusions {
     }
 }
 
+/// `EXCLUSION_REASON.other_subject`: the entry is about another person than
+/// the subject of the EHR.
+pub const OTHER_SUBJECT: &str = "other_subject";
+
+/// `EXCLUSION_REASON.unfinished`: the entry is in a version that is not
+/// complete.
+pub const UNFINISHED: &str = "unfinished";
+
+/// `EXCLUSION_REASON.inactive`: the entry is in an inactive version.
+pub const INACTIVE: &str = "inactive";
+
+/// `UNKNOWN_REASON.only_unfinished`: no row remains, and an entry was passed
+/// over in a version that is not complete.
+pub const ONLY_UNFINISHED: &str = "only_unfinished";
+
+/// The entries of a requirement that are no candidates (master06, "The
+/// retrieve", "Rows"), counted before the window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PassedOver {
+    /// Entries about another person than the subject of the EHR.
+    pub other_subject: u32,
+    /// Entries in an incomplete or abandoned version, or in one of another
+    /// state or none.
+    pub unfinished: u32,
+    /// Entries in an inactive version.
+    pub inactive: u32,
+}
+
 /// A retrieve's outcome: the value and the rows left out.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Retrieved<R> {
@@ -183,6 +219,31 @@ pub struct Retrieved<R> {
     pub value: Value<R>,
     /// The rows left out, by reason.
     pub exclusions: Exclusions,
+}
+
+impl<R> Retrieved<R> {
+    /// Returns this outcome with the entries `passed` that were no
+    /// candidates counted by reason.
+    ///
+    /// When no row remains and one of them is in a version that is not
+    /// complete, the value is unknown with either cardinality: an empty list
+    /// would tell a rule that nothing is recorded (master06, "The retrieve",
+    /// "Cardinality and reduction").
+    #[must_use]
+    pub fn with_passed_over(mut self, passed: PassedOver) -> Self {
+        self.exclusions.other_subject = passed.other_subject;
+        self.exclusions.unfinished = passed.unfinished;
+        self.exclusions.inactive = passed.inactive;
+        let empty = match &self.value {
+            Value::Absent => true,
+            Value::Many(rows) => rows.is_empty(),
+            Value::One(_) | Value::Unknown(_) => false,
+        };
+        if empty && (passed.unfinished > 0 || passed.inactive > 0) {
+            self.value = Value::Unknown(UnknownReason::Other(ONLY_UNFINISHED.to_owned()));
+        }
+        self
+    }
 }
 
 /// Why a kept row is uncertain, in the order the uncertain-row rule ranks

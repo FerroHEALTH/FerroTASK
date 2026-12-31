@@ -63,6 +63,7 @@ fn code(fault: &Fault) -> LoadCode {
         Fault::ArchetypeId(_) | Fault::EntryClass(_) => LoadCode::DataArchetype,
         Fault::DuplicateRequirement(_) => LoadCode::NameDuplicate,
         Fault::Path(_)
+        | Fault::Subject(_)
         | Fault::TemplateUnknown(_)
         | Fault::ArchetypeUnknown(_)
         | Fault::PathUnresolved(_)

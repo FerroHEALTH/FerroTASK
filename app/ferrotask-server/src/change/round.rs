@@ -16,8 +16,8 @@ use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_cdr::feed::Reader;
 use ferrotask_engine::backoff::Backoff;
-use ferrotask_engine::cdr::CdrPort;
-use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead, poll};
+use ferrotask_engine::cdr::{CdrPort, PagedError};
+use ferrotask_engine::change::{ChangeEvent, ChangeFeed, EventKind, FeedDomain, FeedRead, poll};
 use ferrotask_store::feed::{self, ChangeSink, Erasures};
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
@@ -136,7 +136,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             .await?;
             polled.applied += page.events.len();
             polled.since = Some(moved);
-            if page.events.len() < usize::try_from(PAGE).unwrap_or(usize::MAX) {
+            if page.rows < usize::try_from(PAGE).unwrap_or(usize::MAX) {
                 break;
             }
             // NOTE: no specification governs this: our own design; a full
@@ -195,7 +195,8 @@ impl<S: ChangeSink> ChangeLane<S> {
             let position = feed::position(self.store.pool(), domain).await?;
             let read_from = position.read_after(safe);
             let events = match source.read(domain, read_from, PAGE).await? {
-                FeedRead::Page(events) => events,
+                FeedRead::Page(events) if safe || domain == FeedDomain::Party => events,
+                FeedRead::Page(events) => self.finished(events).await?,
                 FeedRead::Unavailable => {
                     round.stopped = Some(Stopped::Unavailable);
                     return Ok(round);
@@ -233,6 +234,57 @@ impl<S: ChangeSink> ChangeLane<S> {
             }
         }
         Ok(round)
+    }
+
+    /// Returns `events` without the composition versions that are
+    /// incomplete or abandoned, which are no change; each event stays, so
+    /// the position moves past it. The event carries no lifecycle state, so
+    /// the CDR is asked for those of each contribution that commits a
+    /// version of a watched template (`docs/architecture.md` section 9.3).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RoundError`] when the watched templates are not read, or
+    /// the query is not registered, does not run or does not read.
+    async fn finished(&self, mut events: Vec<ChangeEvent>) -> Result<Vec<ChangeEvent>, RoundError> {
+        let watched = ferrotask_store::poll::watched_templates(self.store.pool()).await?;
+        for event in &mut events {
+            let (EventKind::Commit, Some(ehr), Some(contribution)) =
+                (event.kind, &event.ehr_id, &event.contribution)
+            else {
+                continue;
+            };
+            if !event.versions.iter().any(|version| {
+                version
+                    .template_id
+                    .as_ref()
+                    .is_some_and(|template| watched.contains(template))
+            }) {
+                continue;
+            }
+            let cdr = self.recorded(self.states.clone());
+            let mut registered = self.committed.lock().await;
+            if !*registered {
+                cdr.register_query(&poll::committed()).await?;
+                *registered = true;
+            }
+            drop(registered);
+            let rows =
+                ferrotask_engine::cdr::query_all(&cdr, &poll::committed_request(ehr, contribution))
+                    .await
+                    .map_err(|failed| match failed {
+                        PagedError::Cdr(error) => RoundError::Cdr(error),
+                        PagedError::TooMany => RoundError::TooMany,
+                    })?;
+            let unfinished = poll::unfinished_objects(&rows)?;
+            event.versions.retain(|version| {
+                version
+                    .vo_id
+                    .as_ref()
+                    .is_none_or(|object| !unfinished.contains(object))
+            });
+        }
+        Ok(events)
     }
 
     /// Reads the floor of `domain` after a safe mode: the first `seq` a

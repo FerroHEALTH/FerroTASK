@@ -179,7 +179,6 @@ impl Rereader {
                     due: entry,
                     variable,
                     spec,
-                    artefact_hash: &hash,
                     now,
                 },
                 Recording {

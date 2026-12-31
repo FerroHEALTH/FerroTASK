@@ -645,7 +645,6 @@ pub(super) async fn reread_due(
         )
         .unwrap()
         .remove(0);
-        let definition = crate::records::definition(&case.store).await;
         reread::reread(
             case.store.pool(),
             &cdr,
@@ -655,7 +654,6 @@ pub(super) async fn reread_due(
                 due: entry,
                 variable,
                 spec: &spec,
-                artefact_hash: &definition,
                 now: &now,
             },
             recording(&case.key),

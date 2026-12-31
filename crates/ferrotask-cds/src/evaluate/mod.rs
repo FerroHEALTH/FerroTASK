@@ -57,6 +57,7 @@ use crate::evaluate::terminology::{Answers, TerminologyServer};
 use crate::evaluate::time::Clock;
 use crate::evaluate::value::State;
 use crate::set::LoadedModule;
+use ferrotask_engine::retrieve::rows;
 use ferrotask_tp::canonical::DigestAlgorithm;
 
 /// What the result records of the engine itself (master10).
@@ -189,7 +190,11 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
                 && collected
                     .inputs
                     .iter()
-                    .all(|input| input.draft_index.is_none());
+                    .all(|input| input.draft_index.is_none())
+                && !collected
+                    .exclusions
+                    .iter()
+                    .any(|left| [rows::UNFINISHED, rows::INACTIVE].contains(&left.reason.as_str()));
             let placeholders = outcome
                 .as_mut()
                 .map_or_default(|outcome| std::mem::take(&mut outcome.placeholders));
@@ -392,6 +397,19 @@ fn fill(requirement: State, element: &str) -> State {
     }
 }
 
+/// Whether every input and every data requirement of `run` was read
+/// present.
+fn read_present(run: &Run<'_>) -> bool {
+    // NOTE: CDS 3.0.0 draft master13, A-INPUTS: a data requirement of cardinality many with no row is not read present.
+    let empty =
+        |state: &State| matches!(state, State::Present(ElValue::List(rows)) if rows.is_empty());
+    run.inputs
+        .values()
+        .chain(run.requirements.values())
+        .all(|state| matches!(state, State::Present(_)))
+        && !run.requirements.values().any(empty)
+}
+
 /// One run of the module over the answers held (master02, "Execution
 /// model", steps 2 to 5).
 fn run(
@@ -408,11 +426,7 @@ fn run(
         Some(admitted.parameters.clone()),
     )?;
     let mut outcome = Outcome {
-        inputs_present: run
-            .inputs
-            .values()
-            .chain(run.requirements.values())
-            .all(|state| matches!(state, State::Present(_))),
+        inputs_present: read_present(&run),
         ..Outcome::default()
     };
     for input in items(&module.module().inputs) {

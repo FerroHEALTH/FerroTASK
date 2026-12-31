@@ -10,6 +10,7 @@ mod paging;
 mod predicate;
 mod rows;
 mod templates;
+mod versions;
 mod watch;
 
 use ferrotask_engine::retrieve::compile::{CompiledRequirement, Reader};

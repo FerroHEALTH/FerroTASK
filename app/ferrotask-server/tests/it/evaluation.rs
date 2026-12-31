@@ -165,7 +165,6 @@ fn cdr(module: &LoadedModule, case: &TestCase) -> FixtureCdr {
     for requirement in module.requirements() {
         let query: Query = requirement
             .request(
-                &module.content_hash(),
                 &ehr,
                 &"2026-03-31T10:00:00+00:00[UTC]"
                     .parse::<jiff::ZonedDateTime>()
@@ -243,7 +242,7 @@ async fn evaluate_keeps_the_result_and_get_result_returns_it() {
     assert!(
         cdr.calls()
             .iter()
-            .any(|call| matches!(call, Call::Composition(..))),
+            .any(|call| matches!(call, Call::Version(..))),
         "the compositions are read through the caller's port"
     );
 }

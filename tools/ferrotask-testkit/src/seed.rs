@@ -255,6 +255,46 @@ impl Seeder {
         accepted(url, response).await.map(VersionUid::new)
     }
 
+    /// Saves `composition` in `ehr` as an incomplete version
+    /// (`openehr::553`), above the version `over` or as a composition of
+    /// its own, and returns its version uid.
+    ///
+    /// # Errors
+    ///
+    /// As [`Seeder::create_ehr`].
+    pub async fn draft(
+        &self,
+        ehr: &EhrId,
+        over: Option<&VersionUid>,
+        composition: &str,
+    ) -> Result<VersionUid, SeedError> {
+        let compositions = format!("{}/ehr/{}/composition", self.base_url, ehr.as_str());
+        let (url, request) = match over {
+            Some(version) => {
+                let url = format!("{compositions}/{}", version.object());
+                let request = self
+                    .http
+                    .put(&url)
+                    .header("If-Match", format!("\"{}\"", version.as_str()));
+                (url, request)
+            }
+            None => (compositions.clone(), self.http.post(&compositions)),
+        };
+        let response = request
+            .header("Prefer", "return=minimal")
+            .header("Content-Type", "application/json")
+            // NOTE: ITS-REST 1.1.0 overview, openehr-version: the header names the lifecycle state of the version committed.
+            .header("openehr-version", r#"lifecycle_state.code_string="553""#)
+            .body(composition.to_owned())
+            .send()
+            .await
+            .map_err(|source| SeedError::Send {
+                url: url.clone(),
+                source,
+            })?;
+        accepted(url, response).await.map(VersionUid::new)
+    }
+
     /// Uploads [`TEMPLATE`], creates `plan.ehrs` EHRs and commits
     /// `plan.compositions_per_ehr` notes to each, with at most
     /// `plan.concurrency` calls in flight.

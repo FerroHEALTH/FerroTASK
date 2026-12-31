@@ -28,7 +28,7 @@ use ferrotask_engine::cdr::{
 };
 
 use crate::commit::key::{CommitKey, NAMESPACE, SCHEME};
-use crate::commit::point::{self, path};
+use crate::commit::point::path;
 use crate::error::CdrError;
 
 /// The parameter naming the restore point.
@@ -66,7 +66,7 @@ where
 /// after `$since`.
 #[must_use]
 pub fn query() -> StoredQuery {
-    point::named(&select())
+    StoredQuery::named(openehr_query::printer::to_aql(&select(), None))
 }
 
 /// Returns the request for the keys committed at or after `since`.

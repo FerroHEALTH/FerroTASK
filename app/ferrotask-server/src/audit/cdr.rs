@@ -29,7 +29,7 @@ use ferrotask_cdr::error::{CdrError, Operation};
 use ferrotask_cdr::existence::ExistenceAnswer;
 use ferrotask_engine::cdr::{
     CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, QueryRequest, Rows, StoredQuery,
-    Subject, Template, TemplateId, VersionUid,
+    StoredVersion, Subject, Template, TemplateId, VersionAt, VersionContent, VersionUid,
 };
 use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead};
 use openehr_rm::v1_2::composition::composition::Composition;
@@ -442,6 +442,54 @@ where
                 ..DataSubject::default()
             },
             resource: Some(version.as_str().to_owned()),
+            stored_query: None,
+        };
+        self.read_recorded(place, call, ended, evidence, delivered)
+            .await
+    }
+
+    async fn version(
+        &self,
+        ehr: &EhrId,
+        at: &VersionAt,
+    ) -> Result<Option<StoredVersion>, CdrError> {
+        let place = self.reserve(Operation::ReadVersion).await?;
+        let ended = self.port.version(ehr, at).await;
+        let found = ended.as_ref().ok().and_then(Option::as_ref);
+        let read = found.and_then(|found| {
+            let held = match &found.content {
+                VersionContent::Composition(read) => root(read.composition(), None),
+                VersionContent::Partial(raw) => written(raw),
+                VersionContent::Nothing => return None,
+            };
+            Some(RootObject {
+                version_uid: Some(found.uid.as_str().to_owned()),
+                ..held
+            })
+        });
+        let delivered = ended.as_ref().ok().map(|_| usize::from(read.is_some()));
+        let (name, asked) = match at {
+            VersionAt::Uid(version) => {
+                ("versioned_composition_version_get_by_id", version.as_str())
+            }
+            VersionAt::LatestOf(version) => (
+                "versioned_composition_version_get_at_time",
+                version.object(),
+            ),
+        };
+        let evidence = match read {
+            Some(held) => Evidence::reached(Basis::Returned, vec![held]),
+            None => Evidence::unreadable(Unreadable::NoObject),
+        };
+        let call = Call {
+            operation: Operation::ReadVersion,
+            action: Action::Read,
+            name,
+            subject: DataSubject {
+                ehrs: self.ehrs([ehr]),
+                ..DataSubject::default()
+            },
+            resource: Some(found.map_or(asked, |found| found.uid.as_str()).to_owned()),
             stored_query: None,
         };
         self.read_recorded(place, call, ended, evidence, delivered)

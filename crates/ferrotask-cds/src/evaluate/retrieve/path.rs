@@ -4,7 +4,6 @@
 //! An RM path read over a composition's canonical JSON: its segments, the
 //! nodes it reaches and the element at its end.
 
-use super::ENTRY_CLASSES;
 use crate::evaluate::value::{State, rm_object};
 use openehr_lang::v1_1::el::value::ElValue;
 #[expect(
@@ -12,31 +11,6 @@ use openehr_lang::v1_1::el::value::ElValue;
     reason = "an entry is read by archetype path from its canonical ITS-JSON, the seam to openehr-rm"
 )]
 use serde_json::Value;
-
-/// Collects the entries under a composition's `content` and the sections'
-/// `items`, in depth-first order.
-#[expect(
-    clippy::disallowed_types,
-    reason = "an entry is read by archetype path from its canonical ITS-JSON, the seam to openehr-rm"
-)]
-pub(super) fn collect_entries(mut node: Value, out: &mut Vec<Value>) {
-    for member in ["content", "items"] {
-        let Some(Value::Array(children)) = node.get_mut(member).map(Value::take) else {
-            continue;
-        };
-        for child in children {
-            let class = child
-                .get("_type")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            if ENTRY_CLASSES.contains(&class) {
-                out.push(child);
-            } else {
-                collect_entries(child, out);
-            }
-        }
-    }
-}
 
 /// One segment of an archetype path: an attribute and the node id of its
 /// predicate.

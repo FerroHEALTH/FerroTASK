@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use ferrotask_engine::cdr::{ContributionUid, EhrId};
-use ferrotask_engine::change::{ChangeEvent, ChangedVersion, EventKind, FeedDomain};
+use ferrotask_engine::change::{ChangeEvent, ChangedVersion, EventKind, FeedDomain, poll};
 use ferrotask_server::watch::Watches;
 use ferrotask_store::feed::ChangeSink;
 use ferrotask_store::scope::{self, NewScope, ScopeKind};
@@ -20,7 +20,10 @@ use ferrotask_store::seal::Kek;
 use ferrotask_store::subject;
 use ferrotask_store::watch::{self, NewWatch};
 use uuid::Uuid;
+use wiremock::matchers::{body_string_contains, method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use crate::change_e2e::{READ, lane};
 use crate::deploy_e2e::run_sql;
 use crate::executing::lookup;
 use crate::settings_e2e::{Stores, admitted, stores};
@@ -175,6 +178,101 @@ async fn a_change_to_a_watched_archetype_records_one_read_per_contribution() {
             "pressure c2::ferroehr.test::1"
         ],
         rereads(&stores, execution).await
+    );
+}
+
+/// The CDR's change feed of one readings commit per contribution of
+/// `states`, each contribution's version in the lifecycle state beside it.
+async fn feed_of(states: &[(&str, &str)]) -> MockServer {
+    let server = MockServer::start().await;
+    let events: Vec<String> = states
+        .iter()
+        .zip(1_u64..)
+        .map(|((contribution, _), seq)| {
+            format!(
+                r#"{{"seq":{seq},"contribution_id":"{contribution}","ehr_id":"{EHR}","committed_at":"2026-11-02T09:15:00Z","versions":[{{"vo_id":"v{seq}","kind":"COMPOSITION","sys_version":1,"version_tree_id":"1","change_type":"249","template_id":"{READINGS}"}}]}}"#
+            )
+        })
+        .collect();
+    let page = |events: &str| {
+        ResponseTemplate::new(200).set_body_raw(
+            format!(r#"{{"reader":"ferrotask","events":[{events}]}}"#),
+            "application/json",
+        )
+    };
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .respond_with(page(&events.join(",")))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(READ))
+        .respond_with(page(""))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{READ}/ack")))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    let name = poll::committed().query().name().to_owned();
+    Mock::given(method("PUT"))
+        .and(path(format!("/openehr/v1/definition/query/{name}/1.0.0")))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+    for ((contribution, state), seq) in states.iter().zip(1_u64..) {
+        Mock::given(method("POST"))
+            .and(path(format!("/openehr/v1/query/{name}/1.0.0")))
+            .and(body_string_contains(*contribution))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(
+                format!(
+                    r#"{{"meta":{{"_type":"RESULTSET","_schema_version":"1.0.0"}},"columns":[{{"name":"version_uid"}},{{"name":"lifecycle_state"}}],"rows":[["v{seq}::sys::1","{state}"]]}}"#
+                ),
+                "application/json",
+            ))
+            .mount(&server)
+            .await;
+    }
+    server
+}
+
+// NOTE: PROC 2.0.0 draft, "Data requirements and change detection": an incomplete or abandoned version is no change, a complete, inactive or deleted one is.
+#[tokio::test]
+async fn a_feed_event_of_a_draft_reads_no_watch_again_and_is_acknowledged() {
+    if !admitted("a_feed_event_of_a_draft_reads_no_watch_again_and_is_acknowledged") {
+        return;
+    }
+    let stores = stores().await;
+    let execution = watched(&stores).await;
+    run_sql(
+        &stores.owner,
+        "INSERT INTO artefact_template (artefact_hash, template_hash) \
+         SELECT d.artefact_hash, t.content_hash FROM deployment d, template t"
+            .to_owned(),
+    )
+    .await;
+    let server = feed_of(&[
+        ("draft", "553"),
+        ("given-up", "801"),
+        ("finished", "532"),
+        ("inactive", "800"),
+        ("deleted", "523"),
+    ])
+    .await;
+    let (lane, source) = lane(&stores, &server).await;
+    let round = lane.round(&source, FeedDomain::Clinical).await.unwrap();
+    assert_eq!(
+        (5, Some(5)),
+        (round.applied, round.acknowledged),
+        "the position moves past a draft"
+    );
+    let mut read = rereads(&stores, execution).await;
+    read.sort();
+    assert_eq!(
+        vec!["pressure deleted", "pressure finished", "pressure inactive"],
+        read
     );
 }
 

@@ -50,7 +50,7 @@ use uuid::Uuid;
 
 use crate::executing::kek;
 use crate::https_stub::TOKEN;
-use crate::settings_e2e::{Stores, admin, admitted, service, version};
+use crate::settings_e2e::{Stores, admin, admitted, deviates_on_ehrbase, service, version};
 use crate::smart::{Claims, ISSUER, PUBLIC, ml_dsa};
 use crate::task_e2e::{Case, EXECUTION, at, case, nurse};
 
@@ -452,10 +452,12 @@ async fn matched() {
 
 #[tokio::test]
 async fn a_callback_after_the_wait_ended_or_outside_the_task_s_ehr_is_refused() {
-    if !admitted("a_callback_after_the_wait_ended_or_outside_the_task_s_ehr_is_refused") {
+    const CASE: &str = "a_callback_after_the_wait_ended_or_outside_the_task_s_ehr_is_refused";
+    if !admitted(CASE) {
         return;
     }
-    Box::pin(ended()).await;
+    // NOTE: EHRbase answers 500 for a version of a composition it does not hold (#1501).
+    deviates_on_ehrbase(&[1501], CASE, ended()).await;
 }
 
 /// The body of the ended wait case.
@@ -479,10 +481,8 @@ async fn ended() {
     }))
     .unwrap();
     elsewhere.entries = Some(vec![entry]);
-    assert!(matches!(
-        callbacks.accept(Some(LAB), &body(elsewhere)).await,
-        Err(Refusal::Entries)
-    ));
+    let refused = callbacks.accept(Some(LAB), &body(elsewhere)).await;
+    assert!(matches!(refused, Err(Refusal::Entries)), "{refused:?}");
     let mut early = body(notification(&id, CallbackOutcome::InProgress));
     early.output = Some(case.flat.clone());
     assert!(

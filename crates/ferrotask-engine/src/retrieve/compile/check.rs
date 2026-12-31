@@ -48,7 +48,7 @@ pub(super) fn window(
     };
     let at = |member: &str| format!("{path}/window{member}");
     if let Some(anchor) = &window.anchor_path {
-        entry_path(anchor, &at("/anchor_path"))?;
+        own_path(anchor, &at("/anchor_path"))?;
     }
     let read = |offset: Option<&Iso8601Duration>, member: &str| {
         offset
@@ -106,7 +106,7 @@ pub(super) fn elements(
                     Fault::ElementName(element.name.clone()),
                 ));
             }
-            entry_path(&element.path, &at("path"))?;
+            own_path(&element.path, &at("path"))?;
             if !rm_is_a(rm, &element.rm_type, "DATA_VALUE") {
                 return Err(RequirementError::new(
                     at("rm_type"),
@@ -163,6 +163,21 @@ pub(super) fn order(
             })
         })
         .collect()
+}
+
+/// Checks that `path` is an entry path that does not read below the entry's
+/// `subject`.
+fn own_path(path: &str, pointer: &str) -> Result<(), RequirementError> {
+    entry_path(path, pointer)?;
+    // NOTE: CDS 3.0.0 draft master06, "Candidates, rows and the anchor": an element path below the entry's `subject` is refused at load.
+    let first = path.split('/').nth(1).unwrap_or_default();
+    if first == "subject" || first.starts_with("subject[") {
+        return Err(RequirementError::new(
+            pointer.to_owned(),
+            Fault::Subject(path.to_owned()),
+        ));
+    }
+    Ok(())
 }
 
 /// Checks `path` against the `entry-path` rule of master A, "Paths".
