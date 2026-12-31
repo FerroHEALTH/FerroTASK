@@ -470,7 +470,7 @@ mod tests {
         let templates: BTreeSet<String> = ["b.v1", "a.v1"].map(str::to_owned).into();
         assert_eq!(
             format!(
-                "system/aql-{}.crs system/composition-a.v1.cr system/composition-b.v1.cr",
+                "system/aql-{}.crs system/composition-*.c system/composition-a.v1.r system/composition-b.v1.r",
                 point::key_query().query().name()
             ),
             CommitLane::scopes(&templates)

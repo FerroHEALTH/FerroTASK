@@ -54,7 +54,10 @@ background work within Art 8. The identity asks for the least it needs:
 `system/aql-eu.ferrotask::changes_since.crs` and one
 `system/composition-<template>.r` per watched template for the AQL poll.
 
-Every engine commit runs under the service identity too, and on the
+Every engine commit runs under the service identity too. Its token asks for
+the commit key's query, `system/composition-<template>.r` for each template
+it writes and `system/composition-*.c`: the engine commits a contribution,
+which the reference CDR admits only under create on every template. On the
 reference CDR it needs two grants beside the change feed's, each admitted
 by `[authz.grants] allowed`:
 
