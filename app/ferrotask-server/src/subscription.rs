@@ -208,9 +208,11 @@ impl Deliveries {
                 Ok(None)
             }
             Err(error) => {
+                let (host, error) = unreached(error);
                 tracing::warn!(
                     subscription = %delivery.subscription_id,
-                    error = %error,
+                    host,
+                    error,
                     "a subscription's endpoint was not reached; the delivery is tried again"
                 );
                 Ok(None)
@@ -315,8 +317,32 @@ fn item_of<'a>(items: &BTreeMap<String, &'a str>, event: &'a ExecutionEvent) -> 
     })
 }
 
+/// The host `error` failed at, and `error` with its causes and without the
+/// address: a subscriber's path or query may hold its secret.
+fn unreached(error: reqwest::Error) -> (Option<String>, String) {
+    let host = error.url().and_then(url::Url::host_str).map(str::to_owned);
+    (host, crate::chain(&error.without_url()))
+}
+
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn an_endpoint_out_of_reach_is_named_by_its_host() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a port");
+        let address = listener.local_addr().expect("an address");
+        drop(listener);
+        let error = reqwest::get(format!(
+            "http://{address}/hook/PATH-SECRET?token=QUERY-SECRET"
+        ))
+        .await
+        .expect_err("nothing listens");
+        let (host, told) = super::unreached(error);
+        assert_eq!(host.as_deref(), Some("127.0.0.1"));
+        assert!(!told.contains("SECRET"), "{told}");
+    }
+
     use std::sync::Arc;
 
     use ferrotask_store::seal::Kek;
