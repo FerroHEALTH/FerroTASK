@@ -210,6 +210,31 @@ pub async fn watched_templates(pool: &PgPool) -> Result<BTreeSet<String>, FeedEr
     Ok(templates.into_iter().collect())
 }
 
+/// Returns the templates the service identity's calls read compositions of.
+///
+/// They are the [`watched_templates`], those of the artefact of each
+/// execution that has not ended, whose deployment may have moved on, and
+/// that of each held commit point, whose key a person's decision asks the
+/// CDR for.
+///
+/// # Errors
+///
+/// Returns [`FeedError::Store`] when the read fails.
+pub async fn read_templates(pool: &PgPool) -> Result<BTreeSet<String>, FeedError> {
+    let running: Vec<String> = sqlx::query_scalar(
+        "SELECT t.template_id FROM \
+         (SELECT DISTINCT artefact_hash FROM work_plan_execution WHERE ended_at IS NULL) e \
+         JOIN compiled_program p ON p.artefact_hash = e.artefact_hash \
+         JOIN template t ON t.content_hash = ANY (p.template_hashes) \
+         UNION SELECT template_id FROM commit_point WHERE commit_state = 'held'",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut templates = watched_templates(pool).await?;
+    templates.extend(running);
+    Ok(templates)
+}
+
 /// The class of the advisory locks that are the poll's query slots, one
 /// lock per slot.
 pub const POLL_SLOT_LOCK: i32 = 0x4654_504c;

@@ -426,7 +426,7 @@ pub enum LaneError {
     Scope(#[source] ScopeError),
     /// The service identity's CDR client does not build.
     #[error(transparent)]
-    Client(#[from] crate::cdr::ServiceClientError),
+    Client(#[from] ferrotask_cdr::credentials::ServiceClientError),
     /// A pass failed.
     #[error(transparent)]
     Pass(#[from] CommitError),

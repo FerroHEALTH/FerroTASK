@@ -35,14 +35,14 @@ const SERVICE: &str = "ferrotask";
 
 /// A token endpoint that grants the scope each request asks for (RFC 6749
 /// §4.4.2).
-struct Granting(TestIssuer);
+struct Granting(TestIssuer, &'static str);
 
 impl Respond for Granting {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let scope = url::form_urlencoded::parse(&request.body)
             .find(|(name, _)| name == "scope")
             .map_or_default(|(_, scope)| scope.into_owned());
-        let token = self.0.token(SERVICE, &scope, &[], None).unwrap();
+        let token = self.0.token(self.1, &scope, &[], None).unwrap();
         ResponseTemplate::new(200).set_body_raw(
             format!(
                 r#"{{"access_token":"{token}","token_type":"Bearer","expires_in":600,"scope":"{scope}"}}"#
@@ -52,8 +52,27 @@ impl Respond for Granting {
     }
 }
 
+/// Starts a token endpoint that signs as `issuer`, and returns it with the
+/// identity of `client` there, whose grant asks for no scope of its own.
+pub(crate) async fn granting(issuer: TestIssuer, client: &'static str) -> (MockServer, PrivacyCdr) {
+    let authorization = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(Granting(issuer, client))
+        .mount(&authorization)
+        .await;
+    let endpoint =
+        Endpoint::Token(url::Url::parse(&format!("{}/token", authorization.uri())).unwrap());
+    let identity = PrivacyCdr {
+        grant: ClientCredentials::new(endpoint, client.to_owned(), "stub".to_owned().into()),
+        tls: Box::new(client_tls(rustls::RootCertStore::empty()).unwrap()),
+        mutual_tls: false,
+    };
+    (authorization, identity)
+}
+
 /// Deploys an artefact compiled against the seeded compositions' template.
-async fn deploy(stores: &Stores) {
+pub(crate) async fn deploy(stores: &Stores) {
     let content = hex::encode(TEMPLATE);
     run_sql(
         &stores.owner,
@@ -102,23 +121,12 @@ async fn a_poll_with_no_watched_template_asks_nothing_and_the_first_after_a_depl
         &format!(r#"{{"base_url":"{}"}}"#, cdr.base_url()),
     )
     .await;
-    let authorization = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/token"))
-        .respond_with(Granting(issuer))
-        .mount(&authorization)
-        .await;
-    let endpoint =
-        Endpoint::Token(url::Url::parse(&format!("{}/token", authorization.uri())).unwrap());
+    let (authorization, identity) = granting(issuer, SERVICE).await;
     let lane = ChangeLane::new(
         stores.application.clone(),
         read_settings(&stores.application).await,
         stores.lane(&stores.application),
-        PrivacyCdr {
-            grant: ClientCredentials::new(endpoint, SERVICE.to_owned(), "stub".to_owned().into()),
-            tls: Box::new(client_tls(rustls::RootCertStore::empty()).unwrap()),
-            mutual_tls: false,
-        },
+        identity,
         Arc::new(lookup()),
         Watches::new(Arc::new(lookup())),
         crate::access::memory().0,

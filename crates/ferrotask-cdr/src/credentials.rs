@@ -23,6 +23,7 @@ use http::HeaderValue;
 use openehr_its::rest::client::{Credentials, CredentialsError, CredentialsProvider};
 
 use crate::adapter::{BuildError, Config, ItsRestCdr, Location};
+use crate::scoped::{ReadTemplates, ScopedTokens};
 
 /// The scheme of an RFC 6750 §2.1 bearer credential, with its separator.
 const BEARER: &str = "Bearer ";
@@ -99,6 +100,18 @@ impl CredentialsProvider for ServiceToken {
     }
 }
 
+/// Why the adapter of a service identity was not built.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum ServiceClientError {
+    /// The identity's token source does not build.
+    #[error("the service identity's token source does not build")]
+    Token(#[source] TokenError),
+    /// The CDR client does not build.
+    #[error("the CDR client does not build")]
+    Client(#[source] BuildError),
+}
+
 /// The CDR adapter acting for the service identity.
 ///
 /// It is built only from a [`ServiceToken`], and a background read, the
@@ -132,6 +145,26 @@ impl ServiceCdr {
         token: ServiceToken,
     ) -> Result<Self, BuildError> {
         ItsRestCdr::new(config, location, token).map(Self)
+    }
+
+    /// Returns the adapter for the CDR `location` names, each port call under
+    /// a token of `grant` that asks for the scope of that call alone, with
+    /// read on the compositions of what `templates` names; the change feed
+    /// and the discovery document are read under the scope of `grant`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ServiceClientError`] when the token client or the HTTP engine
+    /// refuses the configuration.
+    pub fn scoped(
+        config: &Config,
+        location: impl Location + 'static,
+        grant: ClientCredentials,
+        templates: impl ReadTemplates + 'static,
+    ) -> Result<Self, ServiceClientError> {
+        let own = ServiceToken::new(grant.clone()).map_err(ServiceClientError::Token)?;
+        let cdr = ItsRestCdr::new(config, location, own).map_err(ServiceClientError::Client)?;
+        Ok(Self(cdr.scoped(ScopedTokens::new(grant, templates))))
     }
 
     /// Returns the adapter, for the port calls the service identity makes.

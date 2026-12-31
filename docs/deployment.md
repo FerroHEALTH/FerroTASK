@@ -54,6 +54,27 @@ background work within Art 8. The identity asks for the least it needs:
 `system/aql-eu.ferrotask::changes_since.crs` and one
 `system/composition-<template>.r` per watched template for the AQL poll.
 
+The scheduler, the dispatch lane, the callbacks and what a person's act
+starts ask for one token per call, with the scope of that call alone, so
+register these for the client at the authorization server:
+
+| The call | The scope it asks for |
+|---|---|
+| Register the query of a data requirement | `system/aql-<name>.cr` |
+| Run it | `system/aql-<name>.s`, with `system/composition-<template>.r` for each template below |
+| Read a composition that a callback or a task names | `system/composition-<template>.r` for each template below |
+| Fetch an operational template, as the replay of a restore does | `system/template-<template>.r` |
+| Find the EHR of a person a plan names as a task's focus | `system/composition-*.r` |
+
+The templates are those of the current deployments, of the artefacts of
+executions that have not ended, and of held commit points. A requirement
+that names no template therefore reads, in the background, the
+compositions of these templates only. The names of the queries are
+`eu.ferrotask::` and a hash of the artefact and the requirement's place, so
+a ceiling of `system/aql-eu.ferrotask::*.crs` covers every one. The last
+row is what the reference CDR asks of a client that finds an EHR by its
+subject, and only a plan with such a focus needs it.
+
 Every engine commit runs under the service identity too, and on the
 reference CDR it needs two grants beside the change feed's, each admitted
 by `[authz.grants] allowed`:
