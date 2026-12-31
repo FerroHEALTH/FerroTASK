@@ -1,0 +1,1 @@
+- The store has no table `compiled_program` any more: nothing wrote or read it (#1470).
