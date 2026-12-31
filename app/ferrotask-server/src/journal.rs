@@ -17,7 +17,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferrotask_store::journal::check::{Finding, check, lost, published};
+use ferrotask_store::journal::check::{Finding, Restore, check};
 use ferrotask_store::journal::publish::{Outcome, PublishError, Published, SegmentPolicy, publish};
 use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::journal::{
@@ -172,6 +172,19 @@ impl Lane {
         }
     }
 
+    /// Reads the sink's highest entry into the process's view.
+    async fn read_highest(&self) -> Result<Option<SinkHead>, LaneError> {
+        let highest = match self.sink.highest_journal().await {
+            Ok(highest) => highest.map(|(seq, entry_hash)| SinkHead { seq, entry_hash }),
+            Err(error) => {
+                self.watch.unavailable();
+                return Err(LaneError::Sink(PublishError::Sink(error)));
+            }
+        };
+        self.watch.saw(highest);
+        Ok(highest)
+    }
+
     /// Runs the check of section 8.5, as a start and a scheduler tick do:
     /// reads the sink's highest entry and its newest head checkpoint,
     /// compares them and the cluster identity with the store, and enters
@@ -183,21 +196,15 @@ impl Lane {
     /// marks it unavailable, and [`LaneError::Journal`] when the store
     /// refuses.
     pub async fn check(&self) -> Result<Checked, LaneError> {
-        let published = published(self.store.pool()).await?;
-        let highest = match self.sink.highest_journal().await {
-            Ok(highest) => highest.map(|(seq, entry_hash)| SinkHead { seq, entry_hash }),
-            Err(error) => {
-                self.watch.unavailable();
-                return Err(LaneError::Sink(PublishError::Sink(error)));
-            }
-        };
-        self.watch.saw(highest);
+        let highest = self.read_highest().await?;
         let newest = self.newest_head().await?;
         let mut finding = check(self.store.pool(), highest, newest.as_ref()).await?;
-        if finding == Finding::Consistent
-            && let Some(restore) = lost(published, highest)
-        {
-            finding = Finding::Restore(restore);
+        if let Finding::Restore(Restore::JournalLost { published, .. }) = finding {
+            // Another process may have published it after the first read of the sink.
+            let again = self.read_highest().await?;
+            if again.is_some_and(|sink| sink.seq >= published) {
+                finding = Finding::Consistent;
+            }
         }
         let mut entered = None;
         if let Finding::Restore(restore) = finding {

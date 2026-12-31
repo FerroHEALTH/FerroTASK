@@ -38,7 +38,7 @@ use ferrotask_store::feed::FeedError;
 use ferrotask_store::journal::JournalError;
 use ferrotask_store::journal::replay::{self, Keyring, ReplayError};
 use ferrotask_store::journal::safe_mode::replayed;
-use ferrotask_store::recovery::{self, Rearmed, RecoveryError, Report};
+use ferrotask_store::recovery::{self, AcceptedGap, Rearmed, RecoveryError, Report};
 use ferrotask_store::seal::Kek;
 use ferrotask_store::sink::Sink;
 use ferrotask_store::store::Store;
@@ -520,17 +520,20 @@ pub fn lines(report: &Report) -> Vec<String> {
             superseded.seq, superseded.role, superseded.fork_record
         ));
     }
-    for gap in &report.accepted_gaps {
-        let since = gap.silent_from.as_deref().map_or_else(
-            || "which erasures its unverified entries ask for".to_owned(),
-            |from| format!("what was erased from {from} until then"),
-        );
-        lines.push(format!(
-            "ferrotask: entry {}: {} (as typed) accepted that nothing says {since}, because: {}; make each request of that time again from your own register",
-            gap.seq, gap.accepted_by, gap.reason
-        ));
-    }
+    lines.extend(report.accepted_gaps.iter().map(gap_line));
     lines
+}
+
+/// The restore report's line on a gap of the journal a person accepted.
+fn gap_line(gap: &AcceptedGap) -> String {
+    let since = gap.silent_from.as_deref().map_or_else(
+        || "which erasures its unverified entries ask for".to_owned(),
+        |from| format!("what was erased from {from} until then"),
+    );
+    format!(
+        "ferrotask: entry {}: {} (as typed) accepted that nothing says {since}, because: {}; make each request of that time again from your own register",
+        gap.seq, gap.accepted_by, gap.reason
+    )
 }
 
 #[cfg(test)]

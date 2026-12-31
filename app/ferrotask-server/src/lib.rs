@@ -495,7 +495,7 @@ async fn serve(mut settings: Settings) -> Result<ExitCode, Failure> {
     let code = match Box::pin(serve::serve(
         settings,
         Arc::new(key),
-        keyring,
+        Arc::from(keyring),
         sink,
         Arc::clone(installed.telemetry()),
     ))

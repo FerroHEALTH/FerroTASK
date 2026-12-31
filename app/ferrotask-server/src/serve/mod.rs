@@ -556,7 +556,7 @@ async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, w
 pub async fn serve(
     settings: Settings,
     journal: Arc<dyn JournalSigner>,
-    keyring: Box<Keyring>,
+    keyring: Arc<Keyring>,
     sink: Sink,
     telemetry: Arc<Telemetry>,
 ) -> Result<(), ServeError> {
@@ -592,8 +592,7 @@ pub async fn serve(
     let subjects = subject::Keyring::of(store.pool(), keys.kek.as_ref(), &lookup);
     let scheduler = scheduler(&store, &cache, &lane, subjects.clone(), acting, &stop);
     let callbacks = callbacks(&store, &cache, subjects.clone(), acting);
-    let certificates: Arc<Keyring> = Arc::from(keyring);
-    let journal = (Arc::clone(&lane), Arc::clone(&certificates));
+    let journal = (Arc::clone(&lane), Arc::clone(&keyring));
     let cdr_lanes = cdr_lanes(&store, &cache, acting, subjects, journal, &stop);
     let hooks = cds_service(
         &auth,
@@ -606,7 +605,7 @@ pub async fn serve(
         store: &store,
         cache: &cache,
         lane: &lane,
-        certificates: &certificates,
+        certificates: &keyring,
         acting,
         kek: keys.kek.clone(),
         lookup: Arc::clone(&lookup),

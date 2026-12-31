@@ -369,6 +369,8 @@ pub(crate) struct Head {
     pub(crate) entry_hash: Option<[u8; 32]>,
     pub(crate) recorded: Option<ClusterIdentity>,
     pub(crate) current: ClusterIdentity,
+    /// The highest live entry the store published.
+    pub(crate) published: Option<i64>,
 }
 
 /// Returns `bytes` as a 32-byte hash, or the decode error of a stored hash
@@ -391,11 +393,21 @@ pub(crate) async fn head(tx: &mut PgConnection) -> Result<Head, JournalError> {
 
 /// Reads the head and the identities with no lock.
 pub(crate) async fn read_head(tx: &mut PgConnection) -> Result<Head, JournalError> {
-    type Row = (i64, Option<Vec<u8>>, Option<i64>, Option<i64>, i64, i64);
-    let (seq, entry_hash, system, timeline, system_now, timeline_now): Row = sqlx::query_as(
+    type Row = (
+        i64,
+        Option<Vec<u8>>,
+        Option<i64>,
+        Option<i64>,
+        i64,
+        i64,
+        Option<i64>,
+    );
+    let (seq, entry_hash, system, timeline, system_now, timeline_now, published): Row = sqlx::query_as(
         "SELECT seq, entry_hash, cluster_system_identifier, cluster_timeline, \
          (SELECT system_identifier FROM pg_control_system()), \
-         (SELECT timeline_id::bigint FROM pg_split_walfile_name(pg_walfile_name(pg_current_wal_lsn()))) \
+         (SELECT timeline_id::bigint FROM pg_split_walfile_name(pg_walfile_name(pg_current_wal_lsn()))), \
+         (SELECT max(o.seq) FROM journal_outbox o \
+          WHERE o.published_at IS NOT NULL AND o.superseded_by IS NULL) \
          FROM journal_head",
     )
     .fetch_one(&mut *tx)
@@ -414,6 +426,7 @@ pub(crate) async fn read_head(tx: &mut PgConnection) -> Result<Head, JournalErro
                 timeline,
             }),
         current,
+        published,
     })
 }
 

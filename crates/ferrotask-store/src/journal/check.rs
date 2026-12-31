@@ -210,33 +210,12 @@ pub enum Finding {
     Restore(Restore),
 }
 
-/// Returns the highest live entry the store published. A caller reads it
-/// before the sink, so an entry another process publishes between the two
-/// never looks lost.
-///
-/// # Errors
-///
-/// Returns [`JournalError::Store`] when the read fails.
-pub async fn published(pool: &PgPool) -> Result<Option<i64>, JournalError> {
-    Ok(sqlx::query_scalar(
-        "SELECT max(seq) FROM journal_outbox \
-         WHERE published_at IS NOT NULL AND superseded_by IS NULL",
-    )
-    .fetch_one(pool)
-    .await?)
-}
-
-/// Returns the restore it is when `sink`, the sink's highest entry, is below
-/// `published`, read before it with [`published`].
-#[must_use]
-pub fn lost(published: Option<i64>, sink: Option<SinkHead>) -> Option<Restore> {
-    let published = published?;
-    let sink = sink.map(|sink| sink.seq);
-    (sink < Some(published)).then_some(Restore::JournalLost { published, sink })
-}
-
 /// Compares the store with `sink`, the sink's highest entry, and `newest`,
 /// the newest head checkpoint the sink holds, both read just before.
+///
+/// Another process may publish between the two reads. A caller that gets
+/// [`Restore::JournalLost`] reads the sink once more: an entry published
+/// meanwhile is there by then.
 ///
 /// # Errors
 ///
@@ -291,6 +270,10 @@ async fn read(
         && let Some(restore) = published_heads(connection, newest).await?.restore()
     {
         return Ok(Finding::Restore(restore));
+    }
+    let sink = sink.map(|sink| sink.seq);
+    if let Some(published) = head.published.filter(|published| sink < Some(*published)) {
+        return Ok(Finding::Restore(Restore::JournalLost { published, sink }));
     }
     Ok(Finding::Consistent)
 }

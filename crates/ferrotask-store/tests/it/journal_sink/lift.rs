@@ -99,7 +99,7 @@ impl Case {
 
     /// Enters safe mode as a replica does that last read `sink` of the sink.
     async fn entered(&self, sink: Option<SinkHead>) {
-        enter_safe_mode(self.application.pool(), super::application(), sink)
+        enter_safe_mode(self.application.pool(), application(), sink)
             .await
             .unwrap()
             .unwrap();
@@ -262,7 +262,7 @@ async fn an_erasure_under_a_retired_key_holds_the_lift_until_its_certificate_is_
             case.application.pool(),
             &case.sink,
             &whole,
-            super::application(),
+            application(),
             "operator",
         )
     };
@@ -358,7 +358,7 @@ async fn a_lost_sink_is_passed_only_by_an_acceptance_with_a_name_and_a_reason() 
         return;
     }
     let mut case = case().await;
-    commit(&case.application, super::application(), &setting(2), UNREAD)
+    commit(&case.application, application(), &setting(2), UNREAD)
         .await
         .unwrap();
     highest_after_publish(&case.application, &case.sink).await;
@@ -467,13 +467,7 @@ async fn a_publish_beside_the_read_is_no_gap() {
     }
     let case = case().await;
     let first = highest(&case.sink).await.unwrap().entry_hash;
-    let second = record(
-        super::application(),
-        "application",
-        2,
-        Some(first),
-        &setting(2),
-    );
+    let second = record(application(), "application", 2, Some(first), &setting(2));
     run_owner_outbox_row(&case.owner, 2, &second).await;
     // Another process publishes entry 2, holding the sink lock over both writes.
     let mut publisher = case.application.pool().begin().await.unwrap();
