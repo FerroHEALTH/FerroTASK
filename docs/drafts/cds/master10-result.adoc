@@ -152,6 +152,9 @@ h|Attribute h|Type h|Card. h|Meaning
 |`stale` |The anchor time is older than the currency.
 |`selection_element_absent` |An element the selection reads is absent.
 |`not_selected` |A selection expression is `False`.
+|`other_subject` |The entry is about another person than the subject of the EHR.
+|`unfinished` |The entry is in a version that is not complete.
+|`inactive` |The entry is in an inactive version.
 |===
 
 === REQUIREMENT_STATE class
@@ -176,6 +179,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`uncertain_window` |A partial anchor time straddles the window.
 |`uncertain_selection` |A selection expression was unknown for a row.
 |`uncertain_currency` |A date anchor's day contains the currency limit, so the row may or may not be stale.
+|`only_unfinished` |No row remains, and an entry was passed over in an incomplete or inactive version.
 |===
 
 === VALUE_STATE enumeration

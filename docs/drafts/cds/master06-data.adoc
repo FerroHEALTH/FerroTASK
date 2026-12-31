@@ -8,7 +8,11 @@ GDL2 bound gt-codes to archetype paths with free-text predicates (GDL2 §5.2.2.4
 
 == Candidates, rows and the anchor
 
-A *candidate* is one entry of the requirement's archetype in a composition of the subject's EHR, within the named template if there is one, in the latest version of that composition.
+A *candidate* is one entry of the requirement's archetype in a composition of the subject's EHR, within the named template if there is one, that is about the subject of the EHR and lies in the version of that composition a rule may read.
+
+*Subject.* An entry is about the subject of the EHR when its `subject` is a `PARTY_SELF`, or a `PARTY_RELATED` whose `relationship` is `openehr::0` (self). Every other entry, one with no `subject` included, is left out with reason `other_subject`. This draft gives a requirement no way to ask for another person's entries, so an element path below the entry's `subject` is refused at load. Ground: RM EHR IM, `ENTRY.subject`, records a family member, a partner, a foetus or an organ donor in the same EHR, and a value of theirs is no value of the subject's; which entries a rule reads is FerroHEALTH's own design. An archetype that records relatives' problems inside an entry about the subject, such as a family history, is read like any other: a module names that archetype.
+
+*Version.* A composition is read in its latest version when the lifecycle state of that version is `openehr::532` (complete). When it is `openehr::553` (incomplete), `openehr::801` (abandoned), or has any other state or none, the nearest complete version below it is read in its place. A version in the state `openehr::523` (deleted) or `openehr::800` (inactive) ends the search, the latest version included, and the composition gives no row. An entry of the archetype about the subject in a version passed over is counted with reason `unfinished`, and one in an inactive version with reason `inactive`. Ground: RM Common IM, Version Lifecycle: an incomplete version is "partial or perhaps unreviewed" and may lack mandatory attributes, and RM development adds inactive ("no longer valid for use") and abandoned; which version a rule reads is FerroHEALTH's own design.
 
 An entry gives one *row*, except an `OBSERVATION` whose bound paths pass through its history's events: it gives one row per event its paths name. All bound paths of such a requirement SHALL name the same events node; otherwise the module is refused. Ground: an observation with several events holds several measurements at several times, and each needs its own time for the window and the order.
 
@@ -35,13 +39,13 @@ A row whose anchor is absent, such as an entry in a composition with no event co
 For one request, an engine finds the requirement's value in these steps, each decided by FerroHEALTH:
 
 . *Query.* Run the compiled AQL (<<_the_compiled_query>>) for the subject.
-. *Rows.* Expand each entry into rows and read each element and the anchor time.
+. *Rows.* Leave out the entries and versions that are no candidate, reasons `other_subject`, `unfinished` and `inactive` (<<_candidates_rows_and_the_anchor>>). Expand each entry left into rows and read each element and the anchor time.
 . *Window.* Leave out rows outside the window, reason `outside_window` (<<_windows_and_currency>>).
 . *Currency.* Leave out stale rows, reason `stale`; a row whose staleness is uncertain (<<_windows_and_currency>>) is uncertain.
 . *Selection.* For each remaining row: if an element the selection reads is absent, leave the row out, reason `selection_element_absent`. Otherwise evaluate every selection expression: the row stays when all are `True`, is left out with reason `not_selected` when one is `False`, and is uncertain otherwise.
 . *Uncertain rows.* If any row is uncertain, from the window, the currency or the selection, the requirement's value is unknown, with the reason `uncertain_window`, `uncertain_currency` or `uncertain_selection` of the first uncertain row in the order window, currency, selection, and the steps stop.
 . *Order.* Sort the rows by the order keys, then by anchor time descending, then by composition version identifier ascending (by code point), then by the entry's position in the composition in depth-first order, then by event position.
-. *Cardinality and reduction.* With reduction `latest`, keep the row with the greatest anchor time; `earliest`, the least; `first`, the first in order. Ties fall to the order of step 7. Then, with cardinality `one`: no row gives absent, one row gives that row, and more than one gives unknown with the outcome `ambiguous` recorded. With cardinality `many` the value is the list of rows in order, empty when none remains.
+. *Cardinality and reduction.* With reduction `latest`, keep the row with the greatest anchor time; `earliest`, the least; `first`, the first in order. Ties fall to the order of step 7. Then, with cardinality `one`: no row gives absent, one row gives that row, and more than one gives unknown with the outcome `ambiguous` recorded. With cardinality `many` the value is the list of rows in order, empty when none remains. With either cardinality, when no row remains and an entry was counted as `unfinished` in an incomplete version or as `inactive`, the value is unknown with the reason `only_unfinished`: an empty list would tell a rule that nothing is recorded.
 
 Every row left out is counted by requirement and reason in the evaluation result, and each row kept is recorded as an input (<<_the_evaluation_result>>).
 
@@ -49,7 +53,7 @@ The rule for an absent selection element means an entry that does not record the
 
 == The composition being edited
 
-An `EVALUATION_REQUEST` MAY carry, in `context.draft_compositions`, compositions not yet committed. For the retrieve, each such composition is a candidate composition of the subject's EHR: when its `uid` names a versioned composition it is the latest version of that composition, in place of the committed latest version; without a `uid` it is a new composition. Its entries give rows as any entry does. An `INPUT_RECORD` for such a row has no `version_uid` and carries `draft_index`, the position of the composition in `draft_compositions` from 1, and its digest as for any row. A result with such an input SHALL NOT be the basis of an unattended act (`A-INPUTS`), since the data it read is not in the EHR. Ground: a form asks for advice while a clinician edits, before anything is committed. FerroHEALTH's own design.
+An `EVALUATION_REQUEST` MAY carry, in `context.draft_compositions`, compositions not yet committed. For the retrieve, each such composition is a candidate composition of the subject's EHR and is read whatever its lifecycle state: when its `uid` names a versioned composition it takes the place of the version that would be read of it; without a `uid` it is a new composition. Its entries give rows as any entry does. An `INPUT_RECORD` for such a row has no `version_uid` and carries `draft_index`, the position of the composition in `draft_compositions` from 1, and its digest as for any row. A result with such an input SHALL NOT be the basis of an unattended act (`A-INPUTS`), since the data it read is not in the EHR. Ground: a form asks for advice while a clinician edits, before anything is committed. FerroHEALTH's own design.
 
 == The compiled query
 
@@ -66,6 +70,8 @@ ORDER BY c/uid/value
 ----
 
 The `WHERE` clause is present only when a template is named, and the `ORDER BY` is the paging order below. Selecting `COMPOSITION` reads the latest version of each composition, under AQL Release-1.1.0 and under the development line's statement that a version expression without a predicate selects the latest version (SPECQUERY-38).
+
+The engine applies the rules on the subject and the version to every row before the window; a predicate in the query MAY only narrow what the CDR returns. The query finds an entry in latest versions alone, so an unfinished version that dropped an entry, or moved its time, would hide a finished one. For each evaluation the engine therefore asks once for the compositions of the EHR whose latest version is not known to be complete, with no condition on archetype, template or time. For each it reads the versions downwards by `preceding_version_uid`, and takes the entries of the version it finds as it does for a composition being edited. The state of an imported version is that of the version it wraps (RM Common IM, `IMPORTED_VERSION.lifecycle_state`). FerroHEALTH's own design.
 
 The engine reads elements, anchors and events from the returned entry object by path, so the meaning of a requirement does not depend on how a CDR evaluates AQL paths. An engine MAY add predicates to the `WHERE` clause only where they can remove nothing that the retrieve steps would keep. The predicates that satisfy this, and that an engine MAY compile, are:
 

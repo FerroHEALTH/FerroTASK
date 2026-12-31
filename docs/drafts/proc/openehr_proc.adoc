@@ -2535,8 +2535,14 @@ holds, and the number of watches stays bounded by the open items. Ground:
 the same arming rule that bounds timers (<<_timing_and_events>>).
 FerroHEALTH's own design.
 
-Reads follow the AQL default of the base version: the latest version of each
-versioned composition (QUERY development, SPECQUERY-38). A variable with
+The read of a data requirement, the read of a watch's `currency` included,
+follows the CDS draft's rules on the subject and the version of an entry (CDS,
+"Candidates, rows and the anchor"). A `QUERY_CALL` returns what its stored
+query selects: its author SHALL restrict it to the subject and the version
+state it means, and the engine does not check this. An input that needs those
+rules is read by a `DECISION_CALL`. A version whose state is complete,
+inactive or deleted is a change; an incomplete or abandoned version is none.
+FerroHEALTH's own design. A variable with
 `refresh = on_use` is read each time a condition that needs it is evaluated,
 unless its last read is younger than its `max_read_age`; `on_activation`
 reads once at activation, or when the item execution that scopes it is
@@ -3117,7 +3123,7 @@ history records.
 |Each event of an operation called through the binding SHALL name the authenticated caller in `actor`. A service SHALL refuse with `400` an `openehr-audit-details` header that names a committer on a request that commits no composition.
 
 |R11
-|When `UPDATE_TASK_TRANSITION.composition` is present, the service SHALL commit it to the CDR under the caller's identity before applying the transition, applying `openehr-template-id`, `openehr-version` and `openehr-audit-details` to that commit as ITS-REST defines them with the caller as committer, and SHALL NOT apply the transition when the commit fails.
+|When `UPDATE_TASK_TRANSITION.composition` is present, the service SHALL commit it to the CDR under the caller's identity before applying the transition, applying `openehr-template-id`, `openehr-version` and `openehr-audit-details` to that commit as ITS-REST defines them with the caller as committer, and SHALL NOT apply the transition when the commit fails. A `finish`, and a callback with outcome `completed`, SHALL be refused with `P-COMMIT`, before anything is committed, when the composition or an entry it names belongs to a version whose lifecycle state is not complete.
 |===
 
 === Representations and Prefer
