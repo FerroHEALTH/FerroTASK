@@ -33,7 +33,7 @@ async fn a_deployment_and_its_definition_name_the_task_no_lane_starts() {
     if !admitted(CASE) {
         return;
     }
-    deviates_on_ehrbase(&[655], CASE, Box::pin(unstarted_is_named())).await;
+    Box::pin(unstarted_is_named()).await;
 }
 
 async fn unstarted_is_named() {

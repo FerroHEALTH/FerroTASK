@@ -1835,8 +1835,8 @@ configs:
       echo "demo: the rest ended by its timeout, and the call is open"
 
       sign_in nurse "$$CDR" "user/aql-*.s user/composition-*.r"
-      expect "the note at FerroEHR" "$$(ask nurse GET "$$CDR/query/aql" -G \
-        --data-urlencode "q=SELECT n/data[at0001]/items[at0002]/value/value AS note, v/commit_audit/time_committed/value AS committed, v/commit_audit/committer/name AS committer FROM EHR e[ehr_id/value='$$EHR'] CONTAINS VERSION v CONTAINS COMPOSITION c CONTAINS EVALUATION n[openEHR-EHR-EVALUATION.example_note.v1]")" 200
+      aql="SELECT n/data[at0001]/items[at0002]/value/value AS note, v/commit_audit/time_committed/value AS committed, v/commit_audit/committer/name AS committer FROM EHR e[ehr_id/value='$$EHR'] CONTAINS VERSION v CONTAINS COMPOSITION c CONTAINS EVALUATION n[openEHR-EHR-EVALUATION.example_note.v1]"
+      expect "the note at FerroEHR" "$$(ask nurse GET "$$CDR/query/aql?q=$$(encode "$$aql")")" 200
       grep -qF "$$note" "$$work/answer" || fail "FerroEHR does not hold the note"
       grep -qF 'Example Nurse' "$$work/answer" || fail "the record does not name the nurse: $$(head -c 600 "$$work/answer")"
       echo "demo: the record names the nurse as the note's committer"
