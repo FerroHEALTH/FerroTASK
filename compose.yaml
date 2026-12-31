@@ -1276,8 +1276,9 @@ configs:
       hostnossl  all       all   all      reject
   # The demonstration's registration at FerroSMART, an RFC 7591 client
   # document that `ferrosmart client apply` reads: a public client of the
-  # authorization code flow with PKCE, for the server and the CDR. Nothing listens
-  # at its redirect address: the script reads the code from the redirect.
+  # authorization code flow with PKCE, for the server and the CDR. The script
+  # reads the code from the redirect and never follows it: its address is in the
+  # domain RFC 2606 reserves, so no app can claim it (RFC 8252 section 8.6).
   ferrotask-demo-client:
     content: |
       {
@@ -1285,7 +1286,7 @@ configs:
         "client_name": "FerroTASK demonstration",
         "token_endpoint_auth_method": "none",
         "grant_types": ["authorization_code"],
-        "redirect_uris": ["http://localhost:9999/callback"],
+        "redirect_uris": ["https://ferrotask-demo.example/callback"],
         "scope": "user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus user/task-*.rus __ferroehr.platform user/composition-*.cr user/aql-*.s user/template-*.cr",
         "resources": ["http://localhost:8080/", "https://localhost:8082/ferroehr/rest/openehr/v1"],
         "first_party": true
@@ -1297,7 +1298,7 @@ configs:
   person-sh:
     content: |
       readonly CLIENT=ferrotask-demo
-      readonly CALLBACK=http://localhost:9999/callback
+      readonly CALLBACK=https://ferrotask-demo.example/callback
       # The invented patient: the subject's namespace and id, and the EHR.
       readonly PATIENTS=urn:example:ferrotask-quickstart:patients PATIENT=patient-1
       readonly EHR=6c1f0f7e-3b52-4a08-8d5a-91c7be24d013
@@ -1345,7 +1346,7 @@ configs:
         location="$$(redirect --data-urlencode "username=$$person" --data-urlencode "password@/run/secrets/keycloak-$$person-password" "$$action")"
         case "$$location" in "$$ISSUER"/callback*) ;; *) fail "Keycloak did not take the login of $$person" ;; esac
         location="$$(redirect "$$location")"
-        case "$$location" in "$$CALLBACK"*"state=$$state"*) ;; *) fail "FerroSMART gave $$person no code" ;; esac
+        case "$$location" in "$$CALLBACK"*"state=$$state"*) ;; *) fail "FerroSMART gave $$person no code and sent them to $${location%%\?*}" ;; esac
         code="$$(sed -nE 's/.*[?&]code=([^&]+).*/\1/p' <<< "$$location")"
         printf 'grant_type=authorization_code&client_id=%s&redirect_uri=%s&code=%s&code_verifier=%s' \
           "$$CLIENT" "$$(encode "$$CALLBACK")" "$$code" "$$verifier" > "$$work/$$person.form"
