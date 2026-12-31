@@ -58,10 +58,9 @@
 # invented wards. It goes through the REST API with their own tokens, so no
 # setting of the server lets it do more. A second plan is for an invented
 # patient, whose EHR the `setup` service opens at FerroEHR: `nurse` starts it,
-# which finds the EHR there, and finishes its first task; a timeout ends the
-# second, and the last stays open. It writes nothing to the record and names
-# no template: FerroSMART 0.27.1 lets the server act for a person at the CDR
-# only to read (FerroHEALTH/FerroSMART#1556). The password of `nurse` is in
+# which finds the EHR there, and finishes its first task, which writes a note
+# to the record as `nurse` and is refused without the scope for it; a timeout
+# ends the second, and the last stays open. The password of `nurse` is in
 # secrets/keycloak-nurse-password. The console does not show the patient.
 # DEMO=off in your shell or .env leaves the two plans out, and the server
 # starts as a real one does: docs/deployment.md, "The first settings", has the
@@ -1345,8 +1344,9 @@ configs:
       # (SMART App Launch 2.2.0, Obtain authorization code) for a token at
       # AUDIENCE, kept as a header file, so it stands on no command line.
       sign_in() {
-        local person="$$1" audience="$$2" scope="$$3" jar="$$work/$$1.jar"
+        local person="$$1" audience="$$2" scope="$$3" jar
         local verifier challenge state location page action code
+        jar="$$(mktemp "$$work/jar.XXXXXX")"
         browse() { curl -sS -c "$$jar" -b "$$jar" "$$@"; }
         redirect() { browse -o "$$work/page" -w '%{redirect_url}' "$$@"; }
         verifier="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"

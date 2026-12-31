@@ -161,7 +161,7 @@ jwks() {
 }
 # The server: its own token at the CDR, whose scopes docs/deployment.md lists
 # ("The service identity"), and the exchange of a person's, whose scopes are the
-# `cdr` setting's ceiling. FerroSMART 0.27.1 matches a resource by its whole
+# `cdr` setting's ceiling. FerroSMART 0.28.0 matches a resource by its whole
 # name or by `*` alone, so the queries FerroTASK registers need `system/*.crs`.
 service_jwks="$(jwks ferrotask-service-key ferrotask)"
 cat > secrets/ferrotask-service-client << JSON
