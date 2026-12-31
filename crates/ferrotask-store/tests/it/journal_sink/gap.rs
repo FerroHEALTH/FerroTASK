@@ -95,16 +95,11 @@ async fn an_acceptance_counts_for_the_safe_mode_it_was_made_in() {
     case.entered(highest(&case.sink).await).await;
     let waits = replayed(case.application.pool(), &case.sink).await;
     assert!(
-        matches!(waits, Err(ReplayError::UnknownKey(2))),
+        matches!(&waits, Err(ReplayError::UnknownKey(at)) if at.seq == 2),
         "{waits:?}"
     );
     case.anchored().await;
-    let unread = |refused: &LiftError| {
-        matches!(
-            refused,
-            LiftError::Chain(ChainError::Refused { seq: 2, .. })
-        )
-    };
+    let unread = |refused: &LiftError| matches!(refused, LiftError::UnknownKey(at) if at.seq == 2);
     let refused = case.lift().await.unwrap_err();
     assert!(unread(&refused), "{refused:?}");
     let accepted = case

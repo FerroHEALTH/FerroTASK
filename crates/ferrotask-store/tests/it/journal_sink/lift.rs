@@ -8,6 +8,7 @@
 use ferrotask_store::erasure_replay::erasure_replay;
 use ferrotask_store::journal::EntryType;
 use ferrotask_store::journal::gap::{Accepted, GapError, accept_gap, find_gap};
+use ferrotask_store::journal::lift::UnknownKey;
 use ferrotask_store::privacy::{Journal, Origin, request};
 use ferrotask_testkit::containers::Postgres;
 use uuid::Uuid;
@@ -236,7 +237,7 @@ async fn an_erasure_under_a_retired_key_holds_the_lift_until_its_certificate_is_
     case.entered(highest(&case.sink).await).await;
     let waits = replayed(case.application.pool(), &case.sink).await;
     assert!(
-        matches!(waits, Err(ReplayError::UnknownKey(2))),
+        matches!(&waits, Err(ReplayError::UnknownKey(at)) if at.seq == 2 && at.readable == 2),
         "{waits:?}"
     );
     case.anchored().await;
@@ -245,9 +246,10 @@ async fn an_erasure_under_a_retired_key_holds_the_lift_until_its_certificate_is_
     assert!(
         matches!(
             refused,
-            LiftError::Chain(ChainError::Refused {
+            LiftError::UnknownKey(UnknownKey {
                 seq: 2,
-                refusal: Refusal::UnknownKey
+                readable: 2,
+                ..
             })
         ),
         "{refused:?}"
@@ -278,6 +280,85 @@ async fn an_erasure_under_a_retired_key_holds_the_lift_until_its_certificate_is_
     case.lift_under(&whole)
         .await
         .expect("the lift once the retired key's erasures are in force");
+}
+
+#[tokio::test]
+async fn the_erasures_behind_an_unknown_key_are_counted_and_made_again() {
+    if !admitted("the_erasures_behind_an_unknown_key_are_counted_and_made_again") {
+        return;
+    }
+    let case = case().await;
+    let stray = RoleKey {
+        role: SigningRole::Application,
+        key: Key::generate(&["FerroTASK stray journal <journal@ferrotask.invalid>"]).unwrap(),
+    };
+    let view = SinkView {
+        highest: highest(&case.sink).await,
+        writable: true,
+    };
+    commit(&case.application, &stray, &global("halt"), view)
+        .await
+        .unwrap();
+    let keys = case.requested(privacy()).await;
+    case.rolled_back().await;
+    case.entered(highest(&case.sink).await).await;
+    let waits = UnknownKey {
+        seq: 2,
+        key: hex::encode(stray.fingerprint()),
+        readable: 2,
+    };
+    let replay = replayed(case.application.pool(), &case.sink).await;
+    assert!(
+        matches!(&replay, Err(ReplayError::UnknownKey(at)) if *at == waits),
+        "{replay:?}"
+    );
+    case.anchored().await;
+    let refused = case.lift().await.unwrap_err();
+    assert!(
+        matches!(&refused, LiftError::UnknownKey(at) if *at == waits),
+        "{refused:?}"
+    );
+    let left = lift_safe_mode(
+        case.application.pool(),
+        &case.sink,
+        application(),
+        "operator-1",
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    for told in [
+        "entry 2 of the journal sink",
+        waits.key.as_str(),
+        "2 patients",
+        "journal_certificates_file",
+        "ferrotask journal accept-gap --by",
+        "--apply",
+        "ferrotask erasure replay",
+    ] {
+        assert!(left.contains(told), "the lift says {told}: {left}");
+    }
+
+    case.accept(&case.sink, ("officer-1", "the key is lost"))
+        .await
+        .unwrap();
+    assert_eq!(
+        vec![
+            (2, Replayed::Refused(Refusal::UnknownKey)),
+            (3, Replayed::LeftToPrivacy),
+            (4, Replayed::LeftToPrivacy)
+        ],
+        replayed(case.application.pool(), &case.sink)
+            .await
+            .unwrap()
+            .entries
+    );
+    let refused = case.lift().await.unwrap_err();
+    assert!(matches!(refused, LiftError::Erasures(2)), "{refused:?}");
+    assert_eq!(sorted(keys), case.erased_again(&keyring()).await);
+    case.lift()
+        .await
+        .expect("the lift once the erasures behind the entry are in force");
 }
 
 #[tokio::test]
@@ -397,14 +478,18 @@ async fn a_halt_under_a_retired_key_is_in_force_once_its_certificate_is_named() 
     case.anchored().await;
     let waits = replayed(case.application.pool(), &case.sink).await;
     assert!(
-        matches!(waits, Err(ReplayError::UnknownKey(2))),
+        matches!(&waits, Err(ReplayError::UnknownKey(at)) if at.seq == 2 && at.readable == 0),
         "the replay waits for the certificate, so each change is applied in its order: {waits:?}"
     );
     let refused = case.lift().await.unwrap_err();
     assert!(
         matches!(
             refused,
-            LiftError::Chain(ChainError::Refused { seq: 2, .. })
+            LiftError::UnknownKey(UnknownKey {
+                seq: 2,
+                readable: 0,
+                ..
+            })
         ),
         "{refused:?}"
     );

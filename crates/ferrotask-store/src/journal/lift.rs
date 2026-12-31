@@ -30,10 +30,69 @@ use crate::journal::replay::{Keyring, Refusal};
 use crate::journal::safe_mode::{SafeMode, epoch_written, replayed, safe_mode};
 use crate::journal::segment::{ChainError, walk};
 use crate::journal::{
-    EntryType, JournalError, JournalSigner, SinkHead, SinkView, append, check, hash32,
+    EntryType, Frame, JournalError, JournalSigner, SinkHead, SinkView, append, check, hash32,
 };
-use crate::sink::record::Record;
+use crate::sink::record::{JournalRecord, Record};
 use crate::sink::{Records, SINK_LOCK, Sink, SinkError};
+
+/// An entry of the sink signed under a journal key no certificate here names.
+///
+/// The recovery waits at it, so the erasures from it on are not made again.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "entry {seq} of the journal sink is signed under the journal key {key}, which has no \
+     certificate here, so the recovery waits at it; {readable} patients whose erasure an entry \
+     from {seq} on names can still be read in this store. Put that key's certificate in the file \
+     of `[keys] journal_certificates_file`, or accept the entry by name: `ferrotask journal \
+     accept-gap --by \"<name>\" --reason \"<why>\"`, then the same with `--apply`. After either \
+     restart every server, and run `ferrotask erasure replay` once the journal replay is complete"
+)]
+pub struct UnknownKey {
+    /// The entry's sequence.
+    pub seq: i64,
+    /// The fingerprint it names, in hexadecimal.
+    pub key: String,
+    /// The subject keys the store still holds that the erasure entries from
+    /// this one on name. Those entries may not verify, so this is what they
+    /// claim.
+    pub readable: i64,
+}
+
+impl UnknownKey {
+    /// Says of `entry` what waits from it on, among the entries `journal` of
+    /// the sink.
+    pub(crate) async fn at<'a>(
+        tx: &mut PgConnection,
+        entry: &JournalRecord,
+        journal: impl Iterator<Item = &'a JournalRecord>,
+    ) -> Result<Self, sqlx::Error> {
+        let named: Vec<Uuid> = journal
+            .filter(|record| record.seq >= entry.seq)
+            .filter_map(claimed)
+            .collect();
+        let readable =
+            sqlx::query_scalar("SELECT count(*) FROM subject_key WHERE key_id = ANY($1)")
+                .bind(named)
+                .fetch_one(&mut *tx)
+                .await?;
+        Ok(Self {
+            seq: entry.seq,
+            key: hex::encode(entry.key_id),
+            readable,
+        })
+    }
+}
+
+/// The subject key `record` claims to erase, verified or not.
+fn claimed(record: &JournalRecord) -> Option<Uuid> {
+    // NOTE: no specification governs this: our own design; an entry that does not read names no patient to count, and the lift refuses it by itself.
+    let frame: Frame<'_> = serde_json::from_slice(&record.entry).ok()?;
+    let kind = EntryType::of(frame.entry).ok()?;
+    let entry: KeyEntry = ERASURES
+        .contains(&kind)
+        .then(|| serde_json::from_str(frame.entry.get()).ok())??;
+    Some(entry.key_id)
+}
 
 /// A lift that is refused; nothing was stored.
 #[derive(Debug, thiserror::Error)]
@@ -64,10 +123,12 @@ pub enum LiftError {
     /// The journal in the sink does not verify.
     #[error(
         "the journal in the sink does not verify, so nothing says which erasures it holds: {0}; \
-         name the certificate that is missing, or accept the entry by name with `ferrotask journal \
-         accept-gap`"
+         accept the entry by name with `ferrotask journal accept-gap`"
     )]
     Chain(#[source] ChainError),
+    /// An entry of the sink is signed under a key no certificate here names.
+    #[error(transparent)]
+    UnknownKey(#[from] UnknownKey),
     /// The sink holds an entry that verifies and that the store does not
     /// hold: a replay refused it when nothing here could read it.
     #[error(
@@ -104,6 +165,7 @@ impl LiftError {
             Self::Lost { .. }
                 | Self::Fork(_)
                 | Self::Chain(_)
+                | Self::UnknownKey(_)
                 | Self::NotInForce(_)
                 | Self::Journal(JournalError::HeadsMissing(_))
         )
@@ -463,7 +525,8 @@ async fn lock(tx: &mut PgConnection) -> Result<(), sqlx::Error> {
 /// # Errors
 ///
 /// Returns what of the rule of this module does not hold: [`LiftError::Lost`],
-/// [`LiftError::Fork`], [`LiftError::Chain`], [`LiftError::NotInForce`], or
+/// [`LiftError::Fork`], [`LiftError::Chain`], [`LiftError::UnknownKey`],
+/// [`LiftError::NotInForce`], or
 /// [`JournalError::HeadsMissing`] while the store lacks a chain head of the
 /// newest head the sink holds. Each is left in the store too, and the lift
 /// names it. Nothing is left with [`JournalError::SafeMode`] outside safe
@@ -514,6 +577,23 @@ pub async fn read_sink(pool: &PgPool, sink: &Sink, keys: &Keyring) -> Result<(),
     refused.map_or(Ok(()), Err)
 }
 
+/// The refusal of a sink whose chain is `broken`.
+async fn refusal(
+    tx: &mut PgConnection,
+    records: &Records,
+    broken: ChainError,
+) -> Result<LiftError, sqlx::Error> {
+    if let ChainError::Refused {
+        seq,
+        refusal: Refusal::UnknownKey,
+    } = broken
+        && let Some(entry) = records.journal().find(|entry| entry.seq == seq)
+    {
+        return Ok(UnknownKey::at(tx, entry, records.journal()).await?.into());
+    }
+    Ok(LiftError::Chain(broken))
+}
+
 /// Holds the store against `records`, the whole sink, and returns the
 /// erasures the sink names.
 async fn whole(
@@ -544,7 +624,7 @@ async fn whole(
             |_, _| Ok(()),
         );
         return Err(match walked {
-            Err(broken) if broken != ChainError::Empty => LiftError::Chain(broken),
+            Err(broken) if broken != ChainError::Empty => refusal(tx, records, broken).await?,
             _ => JournalError::ReplayPending.into(),
         });
     }
@@ -554,7 +634,10 @@ async fn whole(
     if !epoch_written(&mut *tx, mode).await? {
         return Err(JournalError::EpochPending.into());
     }
-    let named = erasures(&records.records, keys, &accepted).map_err(LiftError::Chain)?;
+    let named = match erasures(&records.records, keys, &accepted) {
+        Ok(named) => named,
+        Err(broken) => return Err(refusal(tx, records, broken).await?),
+    };
     let entries: Vec<(i64, [u8; 32])> = records
         .journal()
         .map(|journal| (journal.seq, journal.entry_hash))

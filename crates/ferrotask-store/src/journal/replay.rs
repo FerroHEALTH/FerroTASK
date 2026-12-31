@@ -26,7 +26,7 @@ use serde_json::value::RawValue;
 use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, PgPool};
 
-use crate::journal::lift::accepted;
+use crate::journal::lift::{UnknownKey, accepted};
 use crate::journal::safe_mode::safe_mode;
 use crate::journal::{
     Appended, ClusterIdentity, EntryType, Frame, HASH_ALGORITHM, JournalError, SIGNATURE_ALGORITHM,
@@ -258,11 +258,8 @@ pub enum ReplayError {
     #[error("the sink holds no entry {0} of the replay window")]
     Missing(i64),
     /// The entry is signed under a key no certificate here names.
-    #[error(
-        "entry {0} is signed under a journal key with no certificate here; name the certificate \
-         and restart, or accept the entry by name with `ferrotask journal accept-gap`"
-    )]
-    UnknownKey(i64),
+    #[error(transparent)]
+    UnknownKey(#[from] UnknownKey),
     /// This build applies no change of this type.
     #[error("entry {seq} is a {kind:?} change this build cannot apply")]
     Unapplied {
@@ -425,7 +422,10 @@ pub async fn replay<S: ServedTemplates + Sync>(
         let current = head(&mut tx).await?;
         let replayed = match verify(record, below, keys) {
             Err(Refusal::UnknownKey) if !accepted.contains(&(seq, record.entry_hash)) => {
-                return Err(ReplayError::UnknownKey(seq));
+                let waits = UnknownKey::at(&mut tx, record, read.journal())
+                    .await
+                    .map_err(JournalError::from)?;
+                return Err(waits.into());
             }
             Err(refusal) => refuse(&mut tx, mode.id, record, refusal, None).await?,
             Ok(verified)

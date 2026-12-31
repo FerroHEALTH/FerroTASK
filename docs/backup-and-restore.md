@@ -66,8 +66,10 @@ FerroTASK's own design.
    journal_certificates_file`; an entry under another role's key, with a broken
    chain or for an OPT the CDR now serves with another hash is refused and
    the restore report lists it. The replay stops at an entry under a key with no
-   certificate in that file, and goes on once you name the certificate and
-   restart the server.
+   certificate in that file, and no later entry is replayed, erasures included,
+   until you name the certificate or accept the entry by name. The restore report
+   says at which entry, under which key, and how many erased patients can be read
+   meanwhile ([When the lift is refused](#when-the-lift-is-refused)).
    It scans the change feed for `erase` events and journals them once the
    replay is complete. It checks each engine commit point against the CDR
    by its key and holds a point it does not find. It reads the executions
@@ -123,7 +125,8 @@ the lift again.
 | `no server has read the journal sink to its last entry yet` | Run `ferrotask restore-report` until it says that the sink is read to its end. A large sink takes longer. |
 | `the journal sink holds other entries than this store from entry N on` | Two servers wrote the journal, or the store was restored while the sink could not be read. In the second case nothing needs comparing. In the first, compare the rows of `journal_outbox` from sequence N with the sink's records of the same `seq`; no command shows them side by side. Then, as the signer role: `ferrotask journal resolve-fork`. Wait for the replay and run `ferrotask erasure replay`. |
 | `N erased patients can be read in this store` | As the privacy role: `ferrotask erasure replay`. If it answers `the erasure replay of this safe mode is complete`: `ferrotask erasure run --pending`. |
-| `the journal in the sink does not verify` | `UnknownKey` after a change of a journal key: put the former key's certificate back in `[keys] journal_certificates_file` and restart the server. It then goes on with the replay from that entry; run `ferrotask erasure replay` after it. Otherwise see [A lost journal](#a-lost-journal). |
+| `entry N of the journal sink is signed under the journal key K, which has no certificate here` | The recovery waits at entry N, and the text says how many patients whose erasure an entry from N on names can still be read. Put the certificate of the key with fingerprint K back in the file of `[keys] journal_certificates_file`. If you no longer have it, accept the entry by name as in [A lost journal](#a-lost-journal). After either, restart every server, wait for its replay and run `ferrotask erasure replay`. |
+| `the journal in the sink does not verify` | See [A lost journal](#a-lost-journal). |
 | `entry N of the journal sink was refused by a replay and is not in force` | An earlier restore refused it, and it verifies now. Accept it by name as in [A lost journal](#a-lost-journal), and make its change again: the command prints its type. |
 | `the journal sink lacks entry N` | Put the whole sink back. If you cannot, see [A lost journal](#a-lost-journal). |
 

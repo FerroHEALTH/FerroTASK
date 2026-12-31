@@ -46,7 +46,9 @@ pub enum ErasureReplayError {
     #[error("the store is not in safe mode")]
     NotInSafeMode,
     /// The journal replay of step 2 is not complete.
-    #[error("the journal replay of safe mode is not complete")]
+    #[error(
+        "the journal replay of safe mode is not complete; `ferrotask restore-report` says what it waits for"
+    )]
     ReplayPending,
     /// This safe mode's erasure replay is complete already.
     #[error("the erasure replay of this safe mode is complete")]

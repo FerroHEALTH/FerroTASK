@@ -4540,7 +4540,7 @@ recorded:
    restore between a commit and its mark, are marked by the publisher's
    test of section 8.5, and the entry that entered safe mode, allocated
    above the sink's highest, appends after them. The server refuses any
-   entry signed under another role's key. At an entry under a key no certificate names it stops, so nothing is applied out of its order, and goes on once the certificate is named or the entry is accepted by name (section 8.5). The privacy entries of the
+   entry signed under another role's key. At an entry under a key no certificate names it stops, so nothing is applied out of its order, and goes on once the certificate is named or the entry is accepted by name (section 8.5). The lift and the restore report then name the entry, its key and how many patients whose erasure an entry from it on names can still be read. The privacy entries of the
    window are re-applied by `erasure replay` in step 3. A signer entry of
    the window, a restore epoch of an earlier restore, is already in the
    sink as a published head. Every artefact upload (from the bytes the entry
