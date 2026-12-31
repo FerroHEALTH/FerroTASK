@@ -30,11 +30,12 @@ use ferrohealth_smart::client::{ClientCredentials, Endpoint};
 use ferrotask_cdr::adapter::{Config, client_tls, client_tls_presenting};
 use ferrotask_cdr::commit::compose::Origin;
 use ferrotask_cdr::commit::key::CommitKey;
-use ferrotask_cdr::commit::point::Outcome;
+use ferrotask_cdr::commit::point::{self, Outcome};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
 use ferrotask_engine::change::FeedDomain;
+use ferrotask_server::api::onward::actor;
 use ferrotask_server::change::ChangeLane;
 use ferrotask_server::commit::{CommitLane, Ended, Intent};
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
@@ -60,6 +61,9 @@ use crate::support::read_settings;
 
 /// FerroTASK's service identity, and the change feed reader it is granted.
 const SERVICE: &str = "ferrotask";
+
+/// The invented person of the committer case, by the subject of their token.
+const PERSON: &str = "example-nurse";
 
 /// The CDR's change feed scope (FerroEHR book, `beyond-core/outbox-feed.md`),
 /// which with `[authz.rbac]` on also needs the CDR's admin role, the service
@@ -632,4 +636,68 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
         "the description names the decision record: {audit}"
     );
     assert_composer_is_the_professional(&read["data"]["composer"]);
+}
+
+// NOTE: FerroEHR book, "Who is the committer": a stated committer is taken only when it states nothing the CDR's own does not.
+#[tokio::test]
+async fn a_person_is_the_committer_by_the_issuer_and_subject_of_their_token() {
+    const CASE: &str = "a_person_is_the_committer_by_the_issuer_and_subject_of_their_token";
+    if !admitted(CASE) {
+        return;
+    }
+    let mut cdr = cdr_with(CdrOptions::default()).await.unwrap();
+    let seeded = Seeder::new(cdr.base_url())
+        .unwrap()
+        .seed(&Plan {
+            ehrs: 1,
+            compositions_per_ehr: 0,
+            concurrency: 1,
+        })
+        .await
+        .unwrap();
+    let ehr = seeded.ehrs[0].ehr_id.clone();
+    let open = crate::reference_cdr_e2e::adapter(&cdr);
+    open.register_query(&point::key_query()).await.unwrap();
+    let (template, flat) = template_shaped(&open, |example| example).await;
+    let issuer = TestIssuer::new().unwrap();
+    if offered(CASE, cdr.restart_authenticated(&issuer, "", None).await).is_none() {
+        return;
+    }
+
+    let token = issuer
+        .person_token(
+            PERSON,
+            SERVICE,
+            "user/composition-*.cr user/aql-*.rs",
+            "http://eidas.europa.eu/LoA/substantial",
+            &[ferrotask_testkit::issuer::AUDIENCE],
+            jiff::Timestamp::now().as_second() + 600,
+        )
+        .unwrap();
+    let (person, _endpoint) = adapter(&cdr, token).await;
+    let key = CommitKey::new(EXECUTION, "/definition/tasks/1", "follow-up", 0).unwrap();
+    let composition = template
+        .compose(
+            &flat,
+            &key,
+            &Origin::Task,
+            "2026-12-11T09:30:00Z".parse().unwrap(),
+        )
+        .unwrap();
+    let outcome = point::attempt(
+        person.cdr(),
+        point::Attempt {
+            ehr: &ehr,
+            key: &key,
+            composition: serde_json::value::to_raw_value(&composition).unwrap(),
+            committer: &actor(Some(ISSUER), PERSON),
+            description: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(outcome, Outcome::Committed { .. }),
+        "the CDR takes the person as the committer: {outcome:?}"
+    );
 }
