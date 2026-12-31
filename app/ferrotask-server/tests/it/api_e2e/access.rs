@@ -8,6 +8,7 @@ use super::*;
 
 use ferrotask_server::api::BASE;
 use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
+use ferrotask_testkit::seed::note;
 use reqwest::StatusCode;
 use serde_json::json;
 
@@ -44,6 +45,66 @@ async fn unread() {
         assert_eq!(StatusCode::NOT_FOUND, status, "{path}: {refused}");
         assert_eq!("P-NOT-FOUND", code(&refused), "{path}");
     }
+}
+
+// NOTE: PROC 2.0.0 draft, REST binding, UPDATE_TASK_TRANSITION: a `finish` that names an entry of an incomplete composition version is refused.
+#[tokio::test]
+async fn a_finish_with_an_entry_of_a_draft_is_refused_and_leaves_the_task_underway() {
+    const CASE: &str = "a_finish_with_an_entry_of_a_draft_is_refused_and_leaves_the_task_underway";
+    if !admitted(CASE) {
+        return;
+    }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(unfinished_entry())).await;
+}
+
+async fn unfinished_entry() {
+    let case = Box::pin(case()).await;
+    let (_, loaded) = case
+        .post("/definition", &work_plan("1.0.0", "API note"))
+        .await;
+    approve(&case.stores, loaded["content_hash"].as_str().unwrap()).await;
+    case.deployed("1.0.0").await;
+    let (_, created) = case.create(&definition_id("1.0.0"), json!({})).await;
+    let execution = created["uid"].as_str().unwrap().to_owned();
+    let tag = case.tag(&format!("/work_plan_execution/{execution}")).await;
+    let (status, _) = case.activate(&execution, &tag).await;
+    assert_eq!(StatusCode::CREATED, status);
+    let (record, _) = item(&case, &execution, "record").await;
+    let task = format!("/task_execution/{record}");
+    let transition = format!("{task}/transition");
+    let post = async |body: Value| {
+        let tag = case.tag(&task).await;
+        call(
+            &case,
+            &case.base,
+            reqwest::Method::POST,
+            &transition,
+            Some(&tag),
+            Some(&body),
+        )
+        .await
+    };
+    let (status, started, _) = post(json!({"transition": "commence"})).await;
+    assert_eq!(StatusCode::CREATED, status, "{started}");
+
+    let seeder = Seeder::new(case.cdr.base_url()).unwrap();
+    let ehr = ferrotask_engine::cdr::EhrId::new(&case.ehr_id);
+    let draft = seeder.draft(&ehr, None, &note(0)).await.unwrap();
+    let finished = seeder.commit(&ehr, &note(1)).await.unwrap();
+    let finish = |version: &str| {
+        json!({"transition": "finish", "entries": [{
+            "_type": "LOCATABLE_REF", "namespace": "local", "type": "COMPOSITION",
+            "id": {"_type": "OBJECT_VERSION_ID", "value": version}
+        }]})
+    };
+    let (status, refused, _) = post(finish(draft.as_str())).await;
+    assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, status, "{refused}");
+    assert_eq!("P-COMMIT", code(&refused), "{refused}");
+    assert_eq!("underway", item(&case, &execution, "record").await.1);
+
+    let (status, done, _) = post(finish(finished.as_str())).await;
+    assert_eq!(StatusCode::CREATED, status, "{done}");
+    assert_eq!("completed", item(&case, &execution, "record").await.1);
 }
 
 /// A decision record of the case's EHR whose every value is a marker an

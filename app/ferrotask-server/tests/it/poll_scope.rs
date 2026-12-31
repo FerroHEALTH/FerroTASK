@@ -12,7 +12,7 @@ use ferrohealth_health::registry::Outcome;
 use ferrohealth_smart::client::{ClientCredentials, Endpoint};
 use ferrohealth_smart::scope::ScopeSet;
 use ferrotask_cdr::credentials::ServiceToken;
-use ferrotask_engine::change::FeedDomain;
+use ferrotask_engine::change::{self, FeedDomain};
 use ferrotask_server::change::health::FeedGaps;
 use ferrotask_server::change::scope::NarrowedScope;
 use ferrotask_server::indicator::{feed_gap_outcome, poll_scope_outcome};
@@ -20,9 +20,16 @@ use openehr_its::rest::client::CredentialsProvider;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+/// The scope a poll asks for while `templates` are watched.
+fn scope(templates: &[&str]) -> String {
+    let templates = templates.iter().map(|id| (*id).to_owned()).collect();
+    change::poll::scopes(&templates)
+}
+
 /// The scope the poller asks for while two templates are watched.
-const REQUESTED: &str = "system/aql-eu.ferrotask::changes_since.crs \
-system/composition-synthetic.vitals.v1.r system/composition-synthetic.labs.v1.r";
+fn asked() -> String {
+    scope(&["synthetic.vitals.v1", "synthetic.labs.v1"])
+}
 
 /// A token answer of RFC 6749 §5.1, naming `scope` when one is given.
 fn issued(token: &str, scope: Option<&str>) -> ResponseTemplate {
@@ -33,7 +40,7 @@ fn issued(token: &str, scope: Option<&str>) -> ResponseTemplate {
     )
 }
 
-/// The service token asking for [`REQUESTED`] at `server`'s token endpoint.
+/// The service token asking for [`asked`] at `server`'s token endpoint.
 fn token(server: &MockServer) -> ServiceToken {
     let endpoint = Endpoint::Token(url::Url::parse(&format!("{}/token", server.uri())).unwrap());
     let mut grant = ClientCredentials::new(
@@ -46,7 +53,7 @@ fn token(server: &MockServer) -> ServiceToken {
 }
 
 fn requested() -> ScopeSet {
-    ScopeSet::parse(REQUESTED).unwrap()
+    ScopeSet::parse(&asked()).unwrap()
 }
 
 /// Fetches a token and records what its grant narrowed away, returning the
@@ -69,12 +76,7 @@ async fn a_narrowed_grant_reports_each_template_it_dropped_by_name() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/token"))
-        .respond_with(issued(
-            "narrowed",
-            Some(
-                "system/aql-eu.ferrotask::changes_since.crs system/composition-synthetic.vitals.v1.r",
-            ),
-        ))
+        .respond_with(issued("narrowed", Some(&scope(&["synthetic.vitals.v1"]))))
         .mount(&server)
         .await;
     let narrowed = NarrowedScope::default();
@@ -98,7 +100,7 @@ async fn a_grant_that_covers_every_template_reports_nothing() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/token"))
-        .respond_with(issued("full", Some(REQUESTED)))
+        .respond_with(issued("full", Some(&asked())))
         .mount(&server)
         .await;
     let narrowed = NarrowedScope::default();
@@ -125,29 +127,19 @@ async fn a_renewal_that_changes_the_grant_changes_the_report() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/token"))
-        .respond_with(issued(
-            "first",
-            Some(
-                "system/aql-eu.ferrotask::changes_since.crs system/composition-synthetic.labs.v1.r",
-            ),
-        ))
+        .respond_with(issued("first", Some(&scope(&["synthetic.labs.v1"]))))
         .up_to_n_times(1)
         .mount(&server)
         .await;
     Mock::given(method("POST"))
         .and(path("/token"))
-        .respond_with(issued(
-            "second",
-            Some(
-                "system/aql-eu.ferrotask::changes_since.crs system/composition-synthetic.vitals.v1.r",
-            ),
-        ))
+        .respond_with(issued("second", Some(&scope(&["synthetic.vitals.v1"]))))
         .up_to_n_times(1)
         .mount(&server)
         .await;
     Mock::given(method("POST"))
         .and(path("/token"))
-        .respond_with(issued("third", Some(REQUESTED)))
+        .respond_with(issued("third", Some(&asked())))
         .mount(&server)
         .await;
     let token = token(&server);

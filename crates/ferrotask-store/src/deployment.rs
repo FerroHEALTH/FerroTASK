@@ -417,6 +417,41 @@ pub async fn current(
     ))
 }
 
+/// Returns the content hash of every artefact a deployment has bound, each
+/// with the hashes of the OPTs it compiled against, withdrawn deployments
+/// and superseded versions included.
+///
+/// # Errors
+///
+/// Returns [`DeploymentError::Store`] when the read fails or a hash is of
+/// another length.
+pub async fn artefacts(
+    conn: &mut PgConnection,
+) -> Result<Vec<([u8; 32], Vec<[u8; 32]>)>, DeploymentError> {
+    let rows: Vec<(Vec<u8>, Vec<Vec<u8>>)> = sqlx::query_as(
+        "SELECT d.artefact_hash, \
+         coalesce(array_agg(a.template_hash ORDER BY a.template_hash) \
+           FILTER (WHERE a.template_hash IS NOT NULL), '{}') \
+         FROM (SELECT DISTINCT artefact_hash FROM deployment) d \
+         LEFT JOIN artefact_template a ON a.artefact_hash = d.artefact_hash \
+         GROUP BY d.artefact_hash ORDER BY d.artefact_hash",
+    )
+    .fetch_all(conn)
+    .await?;
+    let hash = |bytes: Vec<u8>| {
+        <[u8; 32]>::try_from(bytes.as_slice())
+            .map_err(|length| DeploymentError::Store(sqlx::Error::Decode(Box::new(length))))
+    };
+    rows.into_iter()
+        .map(|(artefact, templates)| {
+            Ok((
+                hash(artefact)?,
+                templates.into_iter().map(hash).collect::<Result<_, _>>()?,
+            ))
+        })
+        .collect()
+}
+
 /// One version of a deployment as its revision history lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Revision {

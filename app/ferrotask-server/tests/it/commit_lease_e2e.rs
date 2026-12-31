@@ -100,6 +100,15 @@ impl CdrPort for Watched {
         self.port.composition(ehr, version).await
     }
 
+    async fn version(
+        &self,
+        ehr: &EhrId,
+        at: &ferrotask_engine::cdr::VersionAt,
+    ) -> Result<Option<ferrotask_engine::cdr::StoredVersion>, Self::Error> {
+        self.watch().await;
+        self.port.version(ehr, at).await
+    }
+
     async fn template(&self, id: &TemplateId) -> Result<Template, Self::Error> {
         self.watch().await;
         self.port.template(id).await
@@ -285,6 +294,15 @@ impl CdrPort for Gated {
         _ehr: &EhrId,
         _version: &ferrotask_engine::cdr::VersionUid,
     ) -> Result<Option<ferrotask_engine::cdr::CompositionVersion>, Self::Error> {
+        tokio::task::yield_now().await;
+        Ok(None)
+    }
+
+    async fn version(
+        &self,
+        _ehr: &EhrId,
+        _at: &ferrotask_engine::cdr::VersionAt,
+    ) -> Result<Option<ferrotask_engine::cdr::StoredVersion>, Self::Error> {
         tokio::task::yield_now().await;
         Ok(None)
     }

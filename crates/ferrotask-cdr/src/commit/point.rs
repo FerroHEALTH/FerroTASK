@@ -20,11 +20,9 @@ use openehr_query::ast::{
 use openehr_query::lexer::CompOp;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
 use serde_json::value::RawValue;
-use sha2::{Digest as _, Sha256};
 
 use ferrotask_engine::cdr::{
-    CdrPort, Commit, ContributionUid, EhrId, Parameter, QUERY_NAMESPACE, QUERY_VERSION, Query,
-    QueryRequest, Rows, StoredQuery, VersionUid,
+    CdrPort, Commit, ContributionUid, EhrId, Parameter, QueryRequest, Rows, StoredQuery, VersionUid,
 };
 
 use crate::commit::key::{CommitKey, NAMESPACE};
@@ -201,18 +199,7 @@ pub fn key_request(ehr: &EhrId, key: &CommitKey) -> QueryRequest {
 /// never holds two texts (section 9.2).
 #[must_use]
 pub fn key_query() -> StoredQuery {
-    named(&key_select())
-}
-
-/// Returns `select` as a stored query named in `eu.ferrotask` by the hex
-/// SHA-256 of its AQL text, so one name never holds two texts (section 9.2).
-pub(crate) fn named(select: &SelectQuery) -> StoredQuery {
-    let aql = openehr_query::printer::to_aql(select, None);
-    let name = format!(
-        "{QUERY_NAMESPACE}::{}",
-        hex::encode(Sha256::digest(aql.as_bytes()))
-    );
-    StoredQuery::new(Query::new(name, QUERY_VERSION), aql)
+    StoredQuery::named(openehr_query::printer::to_aql(&key_select(), None))
 }
 
 /// Returns the plain object path of `names`.

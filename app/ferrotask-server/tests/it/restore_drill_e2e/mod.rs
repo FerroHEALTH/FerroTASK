@@ -99,7 +99,7 @@ use uuid::Uuid;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::change_e2e::{self, RUN, page, result_set};
+use crate::change_e2e::{self, page, result_set};
 use crate::commit_e2e::{intend, seeded, template};
 use crate::deploy_e2e::run_sql;
 use crate::executing::{kek, lookup};

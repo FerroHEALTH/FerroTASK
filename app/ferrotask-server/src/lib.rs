@@ -45,6 +45,7 @@ pub mod publication;
 pub mod reconcile;
 pub mod recovery;
 pub mod reevaluate;
+pub mod registration;
 pub mod retention;
 pub mod scheduler;
 pub mod score;

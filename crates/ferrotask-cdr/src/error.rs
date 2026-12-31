@@ -53,6 +53,8 @@ pub enum Operation {
     StoredQuery,
     /// `GET /ehr/{ehr_id}/composition/{version_uid}`.
     ReadComposition,
+    /// `GET /ehr/{ehr_id}/versioned_composition/{id}/version/{version_uid}`.
+    ReadVersion,
     /// `GET /definition/template/adl1.4/{template_id}` or
     /// `GET /definition/template/adl2/{template_id}`.
     FetchTemplate,
@@ -80,6 +82,7 @@ impl fmt::Display for Operation {
             Self::RegisterQuery => "the stored query registration",
             Self::StoredQuery => "the stored query",
             Self::ReadComposition => "the composition read",
+            Self::ReadVersion => "the composition version read",
             Self::FetchTemplate => "the template fetch",
             Self::Commit => "the contribution commit",
             Self::EhrExistence => "the EHR existence check",

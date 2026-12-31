@@ -191,6 +191,20 @@ fn cdr_lanes(
         access.cloned(),
         stop.subscribe(),
     );
+    let registering = identity(
+        (store, cache),
+        acting,
+        "the registration lane's identity does not build; no stored query is registered at the start",
+    )
+    .map(|own| {
+        tokio::spawn(crate::registration::run(
+            store.clone(),
+            crate::hooks::catalog::StoreCatalog::new(store.clone(), acting.artefact_trust.clone()),
+            Arc::clone(cache),
+            own.cdr,
+            stop.subscribe(),
+        ))
+    });
     let kek_for_deliveries = kek.clone();
     let commits = crate::commit::start(
         store,
@@ -216,6 +230,7 @@ fn cdr_lanes(
             crate::dispatch::start(store, channel, (dispatcher, subjects), stop.subscribe())
         });
     [
+        registering.map(|task| (task, "the registration lane")),
         recovering.map(|task| (task, "the recovery lane")),
         commits.map(|task| (task, "the commit lane")),
         cancellations.map(|task| (task, "the dispatch and cancellation lane")),

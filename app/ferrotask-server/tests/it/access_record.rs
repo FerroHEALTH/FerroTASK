@@ -13,8 +13,9 @@ use ehds_logging::record::{AccessRecord, Acting, Action, Outcome};
 use ferrohealth_secret::secret_url::SecretUrl;
 use ferrotask_cdr::error::{CdrError, Operation, RequestId};
 use ferrotask_engine::cdr::{
-    CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, Parameter, Query, QueryRequest,
-    Rows, StoredQuery, Subject, Template, TemplateId, VersionUid,
+    CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, LifecycleCode, Parameter, Query,
+    QueryRequest, Rows, StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionAt,
+    VersionContent, VersionUid,
 };
 use ferrotask_engine::change::{
     ChangeEvent, ChangeFeed, ChangedVersion, EventKind, FeedDomain, FeedRead,
@@ -113,6 +114,22 @@ impl CdrPort for Stub {
         self.answer(
             Some(CompositionVersion::new(composition())),
             Operation::ReadComposition,
+        )
+    }
+
+    async fn version(
+        &self,
+        _ehr: &EhrId,
+        _at: &VersionAt,
+    ) -> Result<Option<StoredVersion>, CdrError> {
+        self.answer(
+            Some(StoredVersion {
+                uid: VersionUid::new(VERSION),
+                state: LifecycleCode::Complete,
+                preceding: None,
+                content: VersionContent::Composition(CompositionVersion::new(composition())),
+            }),
+            Operation::ReadVersion,
         )
     }
 

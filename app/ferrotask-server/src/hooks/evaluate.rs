@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use ferrotask_cdr::error::CdrError;
 use ferrotask_cds::evaluate::Evaluation;
-use ferrotask_cds::evaluate::retrieve::{Ehr, ReadError};
+use ferrotask_cds::evaluate::retrieve::Ehr;
 use ferrotask_cds::service::{Deployed, NO_EHR, Service, ServiceError};
 use ferrotask_cds::set::LoadedModule;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
@@ -124,13 +124,25 @@ where
         })?;
     let read = match prepared.read(cdr).await {
         Ok(read) => read,
-        Err(ReadError::Cdr { source, .. })
-            if source.status() == Some(http::StatusCode::NOT_FOUND) =>
-        {
+        Err(error) => {
+            let detail = error.to_string();
+            let Some(source) = error.into_cdr() else {
+                return Err(Failure::Engine(detail));
+            };
+            // NOTE: ITS-REST 1.1.0 query_execute_stored: an unknown EHR and an unknown stored query answer the same 404, and only the first is absent inputs.
+            let absent = source.status() == Some(http::StatusCode::NOT_FOUND)
+                && match ask.ehr {
+                    Some(ehr) => !cdr
+                        .reads_ehr(ehr)
+                        .await
+                        .map_err(|error| Failure::Cdr(Box::new(error)))?,
+                    None => true,
+                };
+            if !absent {
+                return Err(Failure::Cdr(Box::new(source)));
+            }
             Ehr::default()
         }
-        Err(ReadError::Cdr { source, .. }) => return Err(Failure::Cdr(Box::new(source))),
-        Err(other) => return Err(Failure::Engine(other.to_string())),
     };
     let terminology = ask.terminologies.current(ask.snapshot);
     let watched = Watched::new(terminology.as_ref());

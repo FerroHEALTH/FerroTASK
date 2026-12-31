@@ -5,7 +5,9 @@
 //! whose result is larger than one page arrives whole, page by page from
 //! offset 0 until a short page.
 
-use ferrotask_engine::cdr::{Column, EhrId, PAGE_ROWS, Query, QueryRequest, Rows, query_all};
+use ferrotask_engine::cdr::{
+    Column, EhrId, PAGE_ROWS, Query, QueryRequest, Rows, StoredQuery, query_all,
+};
 use ferrotask_testkit::cdr::{Call, FixtureCdr};
 use serde_json::value::RawValue;
 
@@ -31,7 +33,9 @@ fn request(query: &Query) -> QueryRequest {
 
 #[tokio::test]
 async fn a_result_larger_than_one_page_arrives_whole() {
-    let query = Query::derived(&[0x5a; 32], "/data_requirements/0");
+    let query = StoredQuery::named("SELECT e FROM EHR e -- 5a")
+        .query()
+        .clone();
     let total = PAGE_ROWS * 2 + 500;
     let cdr = FixtureCdr::default().with_rows(&query, Some(&EhrId::new(EHR)), rows(total));
     let read = query_all(&cdr, &request(&query)).await.unwrap();
@@ -66,7 +70,9 @@ async fn a_result_larger_than_one_page_arrives_whole() {
 
 #[tokio::test]
 async fn a_result_of_exactly_one_page_reads_one_empty_page_more() {
-    let query = Query::derived(&[0x5b; 32], "/data_requirements/0");
+    let query = StoredQuery::named("SELECT e FROM EHR e -- 5b")
+        .query()
+        .clone();
     let cdr = FixtureCdr::default().with_rows(&query, Some(&EhrId::new(EHR)), rows(PAGE_ROWS));
     let read = query_all(&cdr, &request(&query)).await.unwrap();
     assert_eq!(usize::try_from(PAGE_ROWS).unwrap(), read.rows.len());
@@ -75,7 +81,9 @@ async fn a_result_of_exactly_one_page_reads_one_empty_page_more() {
 
 #[tokio::test]
 async fn a_failed_page_fails_the_read() {
-    let query = Query::derived(&[0x5c; 32], "/data_requirements/0");
+    let query = StoredQuery::named("SELECT e FROM EHR e -- 5c")
+        .query()
+        .clone();
     let cdr = FixtureCdr::default();
     assert!(
         query_all(&cdr, &request(&query)).await.is_err(),

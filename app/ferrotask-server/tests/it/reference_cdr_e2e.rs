@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
+use ferrotask_cdr::error::CdrError;
 use ferrotask_cdr::feed::ItsRestFeed;
 use ferrotask_engine::cdr::{CdrPort, Query, StoredQuery, Template, TemplateId};
 use ferrotask_engine::change::FeedDomain;
@@ -23,6 +24,7 @@ use ferrotask_engine::history::{Attribution, Header};
 use ferrotask_engine::populate::{PopulateError, Read, populate};
 use ferrotask_engine::retrieve::compile::{CompiledRequirement, Fault, Reader};
 use ferrotask_engine::retrieve::templates::Templates;
+use ferrotask_engine::retrieve::versions::{self, Standing};
 use ferrotask_operator_api::settings::Group;
 use ferrotask_server::change::ChangeLane;
 use ferrotask_server::deploy::{Deployer, Request};
@@ -32,7 +34,7 @@ use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
 use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{
-    NOTE_ARCHETYPE, NOTE_TEXT_PATH, Plan, RM_VERSION, Seeded, Seeder, TEMPLATE_ID, subject,
+    NOTE_ARCHETYPE, NOTE_TEXT_PATH, Plan, RM_VERSION, Seeded, Seeder, TEMPLATE_ID, note, subject,
 };
 use ferrotask_testkit::systems::FixtureSystems;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -166,7 +168,7 @@ async fn a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_no
             approve(&stores, b"{}", &TEMPLATE_HASH, "approved").await;
             let deployer =
                 Deployer::new(stores.application.clone(), stores.lane(&stores.application));
-            let queries = [compiled.stored_query(&ARTEFACT)];
+            let queries = [compiled.stored_query()];
             let settings = crate::hooks_e2e::deployment(
                 "org.example::deployed.v1.0.0",
                 &serde_json::json!({}),
@@ -191,7 +193,6 @@ async fn a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_no
                     .query(
                         &compiled
                             .request(
-                                &ARTEFACT,
                                 &ehr.ehr_id,
                                 &"2026-03-31T10:00:00+00:00[UTC]"
                                     .parse::<jiff::ZonedDateTime>()
@@ -263,6 +264,77 @@ async fn a_composition_committed_as_rm_1_1_0_reads_back_unchanged() {
         Some(TEMPLATE_ID),
         details.template_id.as_ref().map(|id| id.value.as_str())
     );
+}
+
+/// The note `index` as a form saves it half way: no composer, language,
+/// territory or category, and an entry that names no subject.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a test edits the canonical JSON of a composition"
+)]
+fn half_filled(index: usize) -> String {
+    let mut form: serde_json::Value = serde_json::from_str(&note(index)).unwrap();
+    for member in ["composer", "language", "territory", "category"] {
+        form.as_object_mut().unwrap().remove(member);
+    }
+    for entry in form["content"].as_array_mut().unwrap() {
+        entry.as_object_mut().unwrap().remove("subject");
+    }
+    form.to_string()
+}
+
+// NOTE: CDS 3.0.0 draft master06, "Candidates, rows and the anchor": a saved draft is passed over for the finished version below it, and a draft alone is no candidate; the CDR's own query finds both.
+#[tokio::test]
+async fn a_draft_saved_on_the_cdr_is_passed_over_for_the_finished_version() {
+    if !admitted("a_draft_saved_on_the_cdr_is_passed_over_for_the_finished_version") {
+        return;
+    }
+    let cdr = cdr().await.unwrap();
+    let seed = seeded(&cdr, 1, 2).await;
+    let ehr = &seed.ehrs[0];
+    let seeder = Seeder::new(cdr.base_url()).unwrap();
+    let over = seeder
+        .draft(&ehr.ehr_id, Some(&ehr.versions[0]), &half_filled(7))
+        .await
+        .unwrap();
+    let alone = seeder
+        .draft(&ehr.ehr_id, None, &half_filled(8))
+        .await
+        .unwrap();
+    let adapter = adapter(&cdr);
+    let compiled = CompiledRequirement::compile(
+        &requirement(NOTE_TEXT_PATH),
+        Reader::Retrieve,
+        Generation::V1_2,
+        &templates(&adapter).await,
+        "/data_requirements/0",
+    )
+    .unwrap();
+    adapter
+        .register_query(&compiled.stored_query())
+        .await
+        .unwrap();
+    let now: jiff::ZonedDateTime = "2026-03-31T10:00:00+00:00[UTC]".parse().unwrap();
+    let rows = adapter
+        .query(&compiled.request(&ehr.ehr_id, &now).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(4, rows.rows.len(), "each version that holds the entry");
+    let named = versions::named::<CdrError>(&rows).unwrap();
+    let held = versions::read(&adapter, &ehr.ehr_id, named).await.unwrap();
+    let mut read: Vec<_> = held
+        .iter()
+        .map(|version| (version.uid.as_str().to_owned(), version.standing))
+        .collect();
+    read.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut expected = vec![
+        (ehr.versions[0].as_str().to_owned(), Standing::Read),
+        (over.as_str().to_owned(), Standing::Unfinished),
+        (ehr.versions[1].as_str().to_owned(), Standing::Read),
+        (alone.as_str().to_owned(), Standing::Unfinished),
+    ];
+    expected.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(expected, read);
 }
 
 /// An external variable of every note's text, populated by the stored

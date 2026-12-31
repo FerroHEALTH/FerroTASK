@@ -209,11 +209,7 @@ async fn a_decision_module_evaluates_over_the_compositions_the_cdr_holds() {
             let hash = module.content_hash();
             let stores = stores().await;
             approve(&stores, module.canonical(), &TEMPLATE_HASH, "approved").await;
-            let queries: Vec<_> = module
-                .requirements()
-                .iter()
-                .map(|requirement| requirement.stored_query(&hash))
-                .collect();
+            let queries = module.stored_queries();
             let settings = crate::hooks_e2e::deployment(
                 "org.example::deployed.v1.0.0",
                 &serde_json::json!({}),

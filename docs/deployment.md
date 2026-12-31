@@ -58,9 +58,9 @@ authorization server:
 | The call | The scope it asks for |
 |---|---|
 | Read the change feed, where the deployment sets one | `__ferroehr.outbox` |
-| Register the query of a data requirement | `system/aql-<name>.cr` |
+| Register the query of a data requirement, or one that asks for lifecycle states | `system/aql-<name>.cr` |
 | Run it | `system/aql-<name>.s`, with `system/composition-<template>.r` for each template below |
-| Read a composition that a callback or a task names | `system/composition-<template>.r` for each template below |
+| Read a version of a composition | `system/composition-<template>.r` for each template below |
 | Fetch an operational template, as the replay of a restore does | `system/template-<template>.r` |
 | Find the EHR of a person a plan names as a task's focus | `system/composition-*.r` |
 | Commit an engine's entry | `system/aql-<name>.crs` for the commit key's query, `system/composition-*.c`, and `system/composition-<template>.r` for each template it writes |
@@ -154,8 +154,8 @@ refused exchange answers `502` with the authorization server's status in
 
 Where the CDR has no feed, or no reader is set, FerroTASK polls with AQL
 over `commit_audit/time_committed` through one stored query it registers,
-`eu.ferrotask::changes_since`. The service identity's token then asks for
-`system/aql-eu.ferrotask::changes_since.crs` and
+named in `eu.ferrotask` by the SHA-256 of its text. The service identity's token then asks for
+`system/aql-<name>.crs` for it and
 `system/composition-<template>.r` for each template the deployments
 watch, never `composition-*`, so register those templates on the client
 at the authorization server.
@@ -634,6 +634,8 @@ one runs under an expected-failure marker naming the report, which fails as
 - [#656](https://github.com/FerroHEALTH/FerroTASK/issues/656): a contribution whose `audit` is the `UPDATE_AUDIT` clients are asked to send is refused `400` (ITS-REST 1.1.0 EHR API, `contribution_create`), so no engine result is committed.
 - [#657](https://github.com/FerroHEALTH/FerroTASK/issues/657): an `EHR` answer has no `ehr_access` (ITS-REST 1.1.0 EHR API, `Ehr`; RM 1.1.0 `EHR.ehr_access` 1..1), so no subject resolves to its EHR.
 - [#654](https://github.com/FerroHEALTH/FerroTASK/issues/654): `v/commit_audit/time_committed/value` on a `VERSION` is refused in `WHERE` and `ORDER BY` (ITS-REST 1.1.0 Query API; AQL 1.1.0 sections 3.13.3 and 3.13.5), so the AQL change poll does not run.
+- [#1501](https://github.com/FerroHEALTH/FerroTASK/issues/1501): a version of a versioned composition the EHR does not hold answers `500` (ITS-REST 1.1.0 EHR API, `versioned_composition_version_get_by_id`, `404`), so an unknown entry reads as a CDR that does not answer.
+- [#1502](https://github.com/FerroHEALTH/FerroTASK/issues/1502): a stored query with `VERSION v[ALL_VERSIONS]` is stored and then refused `400` when it runs (AQL 1.1.0, `versionPredicate`), so no data requirement reads, the AQL change poll does not run and no commit key is looked up.
 - [#651](https://github.com/FerroHEALTH/FerroTASK/issues/651): an operational template without a `description` is refused (ITS-REST 1.1.0 Definition API; BASE 1.2.0 `AUTHORED_RESOURCE.description` 0..1).
 - [#652](https://github.com/FerroHEALTH/FerroTASK/issues/652): a subject namespace with a `.` or `=` is refused (ITS-REST 1.1.0 EHR API, `ehr_create`; BASE 1.2.0 `OBJECT_REF.namespace`).
 - [#653](https://github.com/FerroHEALTH/FerroTASK/issues/653): concurrent first `POST /ehr` calls for distinct subjects answer `409` (ITS-REST 1.1.0 EHR API, `409_EHR`).

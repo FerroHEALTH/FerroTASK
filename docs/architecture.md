@@ -2103,15 +2103,15 @@ EHR id. Every path is checked at load against the deployment's operational
 templates. A window or a currency adds the draft's time predicate, whose
 literals each request fills at its instant. The query is ordered by the version uid and read in pages until a short page (draft "Paging"); the engine applies the subject, the version, the window, the currency, the selection, the uncertain-row rule, the order, the reduction and the cardinality.
 **Whose entry, and which version.** The retrieve decides both before the window, so every CDR gives the same answer; a predicate in the AQL only narrows. An entry counts when `ENTRY.subject` is a `PARTY_SELF` or a `PARTY_RELATED` coded `openehr::0` (self); every other one is counted as `other_subject`. A definition that reads below an entry's `subject` is refused at load.
-A composition is read in its latest version when that is 532, and otherwise in the nearest 532 version below it; 523 and 800 end the search. RM Release-1.1.0 knows 532, 553 and 523; 800 and 801 come from RM development and TERM Release-3.0.0. One query per evaluation finds the compositions whose latest version is not known to be 532, and the versions below are read by `preceding_version_uid` (ITS-REST 1.1.0, `versioned_composition`).
-When only unfinished or inactive entries remain the value is unknown (`only_unfinished`), for a list too, and the evaluation counts what was left out by reason. The rules are the CDS draft's (master06), our own design.
+A composition is read in its latest version when that is 532, and otherwise in the nearest 532 version below it; 523 and 800 end the search. RM Release-1.1.0 knows 532, 553 and 523; 800 and 801 come from RM development and TERM Release-3.0.0. A requirement's query names every version that holds an entry (`VERSION o[ALL_VERSIONS]`), so a draft that dropped the entry hides no finished version. Each composition it names is read once at its latest version, which brings state and content in one call (ITS-REST 1.1.0, `versioned_composition_version_get_at_time` with no time), and only below a version that is not finished are more read, by `preceding_version_uid`.
+When only entries of a version that is not 532 remain (553, 801, 800, another state or none), the value is unknown (`only_unfinished`), for one value and for a list, and the evaluation counts what was left out by reason. The rules are the CDS draft's (master06), our own design.
 A terminology function in a selection is never compiled into AQL either:
 the engine evaluates the selection on each row after the read (5.4).
 
 A Task Planning `QUERY_CALL` runs only the stored query its `query_name`
 and `query_version` name. The AQL a data requirement compiles to is
 registered as a stored query when its artefact is deployed, through `PUT /definition/query/{qualified_query_name}/{version}`, in the
-namespace `eu.ferrotask` under the hex SHA-256 of its AQL text, at version `1.0.0`, as every stored query FerroTASK registers: a changed text is a new name, so an upgraded server never runs the old text and is never refused for it. A start registers the queries of the current deployments before it evaluates. A
+namespace `eu.ferrotask` under the hex SHA-256 of its AQL text, at version `1.0.0`, as every stored query FerroTASK registers: a changed text is a new name, so an upgraded server never runs the old text and is never refused for it. A start registers the queries of the current deployments in a lane of its own; an evaluation whose query is not registered yet fails and says so. A
 `409` is a
 registration only when the stored version reads back the same text, and a
 failed registration leaves no deployment. The retrieve runs only that
@@ -2126,7 +2126,7 @@ with AQL where it does not. The change feed is the reference CDR's own design:
 a `read_change_feed` grant names a reader whose cursor moves over the CDR's
 event outbox. FerroTASK's adapter is labelled as an extension. AQL polling
 over `commit_audit/time_committed` is the portable baseline every ITS-REST CDR supports. It reads `VERSION v[ALL_VERSIONS]` with the lifecycle state, so a version finished between two polls is seen below a later draft. A 532, 800 or 523 version is a change; a 553 or 801 one marks no module, starts no evaluation and re-reads no watch.
-The change feed's event carries no state, so the lane reads the version before it acts on it. A change event names an EHR and a composition; the
+The change feed's event carries no state, so the lane asks the CDR for the states of the contribution's versions, by a stored query under its own scope (9.5), before it acts on it. A change event names an EHR and a composition; the
 change lane matches it against the watch index below, and the engine
 reads again each watched variable it can affect. FerroTASK's
 own design, the same split FerroBRIDGE's ETL makes between its batch path

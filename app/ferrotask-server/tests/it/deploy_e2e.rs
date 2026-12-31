@@ -8,11 +8,15 @@
 
 use ferrotask_cdr::adapter::{Config, ItsRestCdr, client_tls};
 use ferrotask_cdr::error::{CdrError, Operation};
-use ferrotask_engine::cdr::{Query, StoredQuery};
+use ferrotask_cds::trust::Keyring;
+use ferrotask_engine::cdr::{CdrPort as _, Query, StoredQuery};
+use ferrotask_engine::change::poll;
 use ferrotask_engine::change::watch::{WatchSpec, specs};
 use ferrotask_engine::governance::Deployment;
 use ferrotask_engine::retrieve::templates::Templates;
 use ferrotask_server::deploy::{DeployError, Deployer, Request, Unregistered, check_watched};
+use ferrotask_server::hooks::catalog::StoreCatalog;
+use ferrotask_server::registration;
 use ferrotask_store::deployment::Unready;
 use ferrotask_store::store::Store;
 use ferrotask_testkit::cdr::{Call, FixtureCdr};
@@ -201,18 +205,14 @@ async fn a_failed_registration_leaves_no_deployment_and_names_its_status_and_req
     );
 }
 
-/// The stored queries of the artefact, each under the name its path
-/// derives.
+/// The stored queries of the artefact, each under the hash of its text.
 fn stored_queries() -> Vec<StoredQuery> {
     ["/data_requirements/0", "/data_requirements/1"]
         .into_iter()
         .map(|path| {
-            StoredQuery::new(
-                Query::derived(&ARTEFACT, path),
-                format!(
-                    "SELECT e FROM EHR h[ehr_id/value = $ehr_id] CONTAINS OBSERVATION e -- {path}"
-                ),
-            )
+            StoredQuery::named(format!(
+                "SELECT e FROM EHR h[ehr_id/value = $ehr_id] CONTAINS OBSERVATION e -- {path}"
+            ))
         })
         .collect()
 }
@@ -378,20 +378,20 @@ fn watches() -> Vec<WatchSpec> {
 #[test]
 fn a_watched_requirement_whose_stored_query_is_not_registered_is_refused_by_name() {
     let watches = watches();
-    let needed = watches[0].requirements()[0].stored_query(&ARTEFACT);
+    let needed = watches[0].requirements()[0].stored_query();
     assert_eq!(
         Err(Unregistered {
             path: "/context/0/data_requirements/0".to_owned(),
             query: needed.query().clone(),
         }),
-        check_watched(&watches, &ARTEFACT, &stored_queries())
+        check_watched(&watches, &stored_queries())
     );
     let other_text = StoredQuery::new(needed.query().clone(), "SELECT e FROM EHR h");
     assert!(
-        check_watched(&watches, &ARTEFACT, &[other_text]).is_err(),
+        check_watched(&watches, &[other_text]).is_err(),
         "the query under its name with another text is no registration"
     );
-    assert_eq!(Ok(()), check_watched(&watches, &ARTEFACT, &[needed]));
+    assert_eq!(Ok(()), check_watched(&watches, &[needed]));
 }
 
 #[tokio::test]
@@ -413,4 +413,41 @@ async fn a_deployment_missing_a_watched_query_calls_nothing_and_writes_nothing()
     );
     assert!(cdr.calls().is_empty(), "no CDR call");
     assert_eq!(0, deployments(&stores.owner).await, "no deployment written");
+}
+
+// NOTE: ITS-REST 1.1.0, definition_query_version_store: a stored version is never replaced, so a changed text under an old name is refused; docs/architecture.md section 9.2 names each query by its text.
+#[tokio::test]
+async fn a_start_registers_the_queries_on_a_cdr_that_holds_those_of_an_earlier_version() {
+    if !admitted("a_start_registers_the_queries_on_a_cdr_that_holds_those_of_an_earlier_version") {
+        return;
+    }
+    let stores = stores().await;
+    let cdr = FixtureCdr::default();
+    let old = Query::new("eu.ferrotask::changes_since", "1.0.0");
+    let held = StoredQuery::new(old.clone(), "SELECT v FROM EHR e CONTAINS VERSION v");
+    cdr.register_query(&held).await.unwrap();
+    assert!(
+        cdr.register_query(&StoredQuery::new(old.clone(), poll::stored().aql()))
+            .await
+            .is_err(),
+        "the old name takes no new text"
+    );
+    let catalog = StoreCatalog::new(stores.application.clone(), Keyring::default());
+    let deployed = registration::deployed(&stores.application, &catalog)
+        .await
+        .unwrap();
+    for query in deployed.iter().chain([&poll::stored(), &poll::committed()]) {
+        cdr.register_query(query).await.unwrap();
+        cdr.register_query(query).await.unwrap();
+    }
+    let registered = cdr.registered();
+    assert_eq!(
+        Some("SELECT v FROM EHR e CONTAINS VERSION v"),
+        registered.get(&old).map(String::as_str),
+        "the earlier version's query stays as it is"
+    );
+    assert_eq!(
+        Some(poll::stored().aql()),
+        registered.get(poll::stored().query()).map(String::as_str)
+    );
 }

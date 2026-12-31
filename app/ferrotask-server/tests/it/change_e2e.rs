@@ -16,7 +16,7 @@ use std::sync::Arc;
 use ferrohealth_smart::client::{ClientCredentials, Endpoint};
 use ferrotask_cdr::credentials::{ServiceCdr, ServiceToken};
 use ferrotask_cdr::feed::{ItsRestFeed, Reader};
-use ferrotask_engine::change::FeedDomain;
+use ferrotask_engine::change::{FeedDomain, poll};
 use ferrotask_server::change::{ChangeLane, Round, Stopped};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
@@ -58,7 +58,10 @@ async fn cdr(server: &MockServer) -> ServiceCdr {
     ServiceCdr::new(&config, move || Some(url.clone()), token).unwrap()
 }
 
-async fn lane(stores: &Stores, server: &MockServer) -> (ChangeLane<Watches>, ItsRestFeed) {
+pub(crate) async fn lane(
+    stores: &Stores,
+    server: &MockServer,
+) -> (ChangeLane<Watches>, ItsRestFeed) {
     let cdr = cdr(server).await;
     let feed = ItsRestFeed::new(cdr.cdr().clone(), Reader::new("ferrotask").unwrap());
     let lane = ChangeLane::with_cdr(
@@ -90,15 +93,16 @@ pub(crate) fn page(seqs: &[u64]) -> String {
 
 /// The CDR's store of the change poll's query, to be answered.
 fn stores_query() -> wiremock::MockBuilder {
-    Mock::given(method("PUT")).and(path(
-        "/openehr/v1/definition/query/eu.ferrotask::changes_since/1.0.0",
-    ))
+    Mock::given(method("PUT")).and(path(format!(
+        "/openehr/v1/definition/query/{}/1.0.0",
+        poll::stored().query().name()
+    )))
 }
 
 /// A run of the stored query, answered with the result set of `row`.
 fn runs(row: &str) -> Mock {
     Mock::given(method("POST"))
-        .and(path(RUN))
+        .and(path(run_path()))
         .respond_with(ResponseTemplate::new(200).set_body_raw(result_set(row), "application/json"))
 }
 
@@ -364,11 +368,13 @@ async fn after_a_restore_a_cdr_that_serves_only_after_its_cursor_is_found_unposi
 }
 
 /// The change query's run path on the stub.
-pub(crate) const RUN: &str = "/openehr/v1/query/eu.ferrotask::changes_since/1.0.0";
+pub(crate) fn run_path() -> String {
+    format!("/openehr/v1/query/{}/1.0.0", poll::stored().query().name())
+}
 
 pub(crate) fn result_set(rows: &str) -> String {
     format!(
-        r#"{{"meta":{{"_type":"RESULTSET","_schema_version":"1.0.0"}},"columns":[{{"name":"ehr_id"}},{{"name":"contribution_id"}},{{"name":"committed_at"}},{{"name":"version_uid"}},{{"name":"change_type"}},{{"name":"template_id"}}],"rows":[{rows}]}}"#
+        r#"{{"meta":{{"_type":"RESULTSET","_schema_version":"1.0.0"}},"columns":[{{"name":"ehr_id"}},{{"name":"contribution_id"}},{{"name":"committed_at"}},{{"name":"version_uid"}},{{"name":"change_type"}},{{"name":"template_id"}},{{"name":"lifecycle_state"}}],"rows":[{rows}]}}"#
     )
 }
 
@@ -381,14 +387,12 @@ async fn a_poll_registers_its_query_runs_it_from_the_position_and_moves_it() {
     let server = MockServer::start().await;
     stores_query()
         .and(query_param("query_type", "AQL"))
-        .and(wiremock::matchers::body_string(
-            ferrotask_engine::change::poll::AQL,
-        ))
+        .and(wiremock::matchers::body_string(poll::stored().aql()))
         .respond_with(ResponseTemplate::new(200))
         .expect(1)
         .mount(&server)
         .await;
-    runs(r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c1","2099-01-01T00:00:00Z","v1::sys::1","249","vital_signs.v1"]"#)
+    runs(r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c1","2099-01-01T00:00:00Z","v1::sys::1","249","vital_signs.v1","532"]"#)
         .mount(&server)
         .await;
     let (lane, _source) = lane(&stores, &server).await;
@@ -419,7 +423,7 @@ async fn a_poll_never_runs_a_query_beyond_the_deployment_s_in_flight_bound() {
         .respond_with(ResponseTemplate::new(200))
         .mount(&server)
         .await;
-    runs(r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c1","2099-01-01T00:00:00Z","v1::sys::1","249","vital_signs.v1"]"#)
+    runs(r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c1","2099-01-01T00:00:00Z","v1::sys::1","249","vital_signs.v1","532"]"#)
         .mount(&server)
         .await;
     let (lane, _source) = lane(&stores, &server).await;
@@ -445,7 +449,7 @@ async fn a_poll_never_runs_a_query_beyond_the_deployment_s_in_flight_bound() {
     let runs = |requests: &[wiremock::Request]| {
         requests
             .iter()
-            .filter(|request| request.url.path() == RUN)
+            .filter(|request| request.url.path() == run_path())
             .count()
     };
     assert_eq!(
@@ -502,7 +506,7 @@ async fn an_assurance_refusal_applies_nothing_and_is_reported_until_a_round_pass
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path(RUN))
+        .and(path(run_path()))
         .respond_with(ResponseTemplate::new(200).set_body_raw(result_set(""), "application/json"))
         .mount(&server)
         .await;

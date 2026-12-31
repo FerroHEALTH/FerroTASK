@@ -24,6 +24,7 @@ use crate::check::{Ctx, items, run};
 use crate::load::{LoadContext, deployed_literal};
 use crate::read::read;
 use crate::refusal::{Findings, LoadCode, LoadError};
+use ferrotask_engine::cdr::{Query, StoredQuery};
 use ferrotask_engine::governance::Deployment;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_tp::canonical::{DigestAlgorithm, artefact_bytes, authentication_bytes};
@@ -104,6 +105,22 @@ impl LoadedModule {
     #[must_use]
     pub fn requirements(&self) -> &[CompiledRequirement] {
         &self.requirements
+    }
+
+    /// Returns the stored queries an evaluation of the module runs: one per
+    /// data requirement of it and of every module it imports, each once.
+    #[must_use]
+    pub fn stored_queries(&self) -> Vec<StoredQuery> {
+        let mut queries: BTreeMap<Query, StoredQuery> = BTreeMap::new();
+        let mut stack = vec![self];
+        while let Some(module) = stack.pop() {
+            for requirement in &module.requirements {
+                let stored = requirement.stored_query();
+                queries.insert(stored.query().clone(), stored);
+            }
+            stack.extend(module.imports.values().map(Arc::as_ref));
+        }
+        queries.into_values().collect()
     }
 
     /// Returns the loaded module each import alias names.

@@ -5,12 +5,12 @@
 //! master06 "The compiled query" and "Classes", and of the PROC 2.0.0
 //! draft's "Data requirements and change detection".
 
-use ferrotask_engine::cdr::{EhrId, Parameter, Query};
+use ferrotask_engine::cdr::{EhrId, Parameter, StoredQuery};
 use ferrotask_engine::retrieve::compile::{CompiledRequirement, Fault, Reader};
 use ferrotask_engine::temporal::DurationFault;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
-use openehr_query::ast::{ClassExprOperand, ContainsExpr};
+use openehr_query::ast::{ClassExprOperand, ContainsExpr, VersionPredicate};
 use openehr_rm::Generation;
 
 use super::{compiled, requirement};
@@ -66,8 +66,8 @@ fn the_draft_example_compiles_to_the_draft_query_shape() {
         panic!("the example has one requirement");
     };
     assert_eq!(
-        "SELECT c/uid/value, c/context/start_time, e \
-         FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c \
+        "SELECT DISTINCT c/uid/value \
+         FROM EHR h[ehr_id/value=$ehr_id] CONTAINS VERSION o[ALL_VERSIONS] CONTAINS COMPOSITION c \
          CONTAINS EVALUATION e[openEHR-EHR-EVALUATION.problem_diagnosis.v1] \
          ORDER BY c/uid/value",
         diagnoses.aql()
@@ -80,8 +80,8 @@ fn a_named_template_adds_the_where_clause_with_an_escaped_literal() {
         r#", "template_id": "ferrotask.o'clock.v1", "cardinality": "many""#,
     ));
     assert_eq!(
-        "SELECT c/uid/value, c/context/start_time, e \
-         FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c \
+        "SELECT DISTINCT c/uid/value \
+         FROM EHR h[ehr_id/value=$ehr_id] CONTAINS VERSION o[ALL_VERSIONS] CONTAINS COMPOSITION c \
          CONTAINS OBSERVATION e[openEHR-EHR-OBSERVATION.ferrotask_reading.v1] \
          WHERE c/archetype_details/template_id/value = 'ferrotask.o\\'clock.v1' \
          ORDER BY c/uid/value",
@@ -111,9 +111,9 @@ fn a_window_or_a_currency_compiles_the_time_predicate_on_the_event_time() {
            "descending": true}], "cardinality": "one", "reduction": "latest""#,
     ));
     assert_eq!(
-        "SELECT c/uid/value, c/context/start_time, e \
+        "SELECT DISTINCT c/uid/value \
          FROM EHR h[ehr_id/value=$ehr_id] \
-         CONTAINS COMPOSITION c \
+         CONTAINS VERSION o[ALL_VERSIONS] CONTAINS COMPOSITION c \
          CONTAINS OBSERVATION e[openEHR-EHR-OBSERVATION.ferrotask_reading.v1] \
          CONTAINS EVENT v[at0002] \
          WHERE v/time/value >= $anchor_from AND v/time/value < $anchor_before \
@@ -145,7 +145,7 @@ fn the_request_fills_the_time_predicate_at_the_instant() {
     ));
     let ehr = EhrId::new("7d44b88c-4199-4bad-97dc-d78268e01398");
     let now = super::amsterdam("2026-03-31T01:00:00+02:00");
-    let request = compiled.request(&ARTEFACT, &ehr, &now).unwrap();
+    let request = compiled.request(&ehr, &now).unwrap();
     let day = compiled.time().unwrap().day();
     assert_eq!(
         Some(&Parameter::Text(
@@ -162,9 +162,8 @@ fn the_request_fills_the_time_predicate_at_the_instant() {
 }
 
 #[test]
-fn the_query_reads_the_latest_version_of_each_composition() {
-    // NOTE: CDS draft master06 "The compiled query" and SPECQUERY-38: a COMPOSITION class
-    // expression, with no VERSION operand, reads the latest version of each composition.
+fn the_query_names_every_version_of_each_composition() {
+    // NOTE: CDS draft master06 "The compiled query": ALL_VERSIONS names every version that holds an entry.
     fn operands(expr: &ContainsExpr, out: &mut Vec<ClassExprOperand>) {
         match expr {
             ContainsExpr::Contained { operand, contains } => {
@@ -186,20 +185,25 @@ fn the_query_reads_the_latest_version_of_each_composition() {
         .iter()
         .map(|operand| match operand {
             ClassExprOperand::Class { rm_type, .. } => rm_type.as_str(),
+            ClassExprOperand::Version {
+                predicate: Some(VersionPredicate::All),
+                ..
+            } => "ALL_VERSIONS",
             ClassExprOperand::Version { .. } => "VERSION",
         })
         .collect();
-    assert_eq!(vec!["EHR", "COMPOSITION", "OBSERVATION"], classes);
+    assert_eq!(
+        vec!["EHR", "ALL_VERSIONS", "COMPOSITION", "OBSERVATION"],
+        classes
+    );
 }
 
-const ARTEFACT: [u8; 32] = [0xaa; 32];
-
 #[test]
-fn the_stored_query_holds_the_compiled_aql_under_a_name_of_the_artefact_and_path() {
+fn the_stored_query_holds_the_compiled_aql_under_a_name_of_its_text() {
     let compiled = compiled(&with(r#", "cardinality": "many""#));
-    let stored = compiled.stored_query(&ARTEFACT);
+    let stored = compiled.stored_query();
     assert_eq!(compiled.aql(), stored.aql());
-    assert_eq!(&Query::derived(&ARTEFACT, compiled.path()), stored.query());
+    assert_eq!(StoredQuery::named(compiled.aql()), stored);
     assert_eq!("1.0.0", stored.query().version());
     let name = stored.query().name();
     let hex = name.strip_prefix("eu.ferrotask::").unwrap();
@@ -210,13 +214,8 @@ fn the_stored_query_holds_the_compiled_aql_under_a_name_of_the_artefact_and_path
     );
     assert_ne!(
         stored.query(),
-        compiled.stored_query(&[0xab; 32]).query(),
-        "another artefact registers another name"
-    );
-    assert_ne!(
-        stored.query(),
-        &Query::derived(&ARTEFACT, "/data_requirements/1"),
-        "another path registers another name"
+        StoredQuery::named(format!("{} ", compiled.aql())).query(),
+        "another text registers another name"
     );
 }
 
@@ -225,8 +224,8 @@ fn the_request_bounds_the_read_to_one_ehr() {
     let compiled = compiled(&with(r#", "cardinality": "many""#));
     let ehr = EhrId::new("7d44b88c-4199-4bad-97dc-d78268e01398");
     let now = super::amsterdam("2026-03-31T10:00:00+02:00");
-    let request = compiled.request(&ARTEFACT, &ehr, &now).unwrap();
-    assert_eq!(compiled.stored_query(&ARTEFACT).query(), &request.query);
+    let request = compiled.request(&ehr, &now).unwrap();
+    assert_eq!(compiled.stored_query().query(), &request.query);
     assert_eq!(Some(ehr), request.ehr);
     assert_eq!(
         Some(&Parameter::Text(

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use ferrotask_cdr::error::Refusal;
 use ferrotask_engine::cdr::{
     CdrPort, Column, Commit, EhrId, Parameter, Query, QueryRequest, StoredQuery, Subject, Template,
-    TemplateId, VersionUid,
+    TemplateId, VersionAt, VersionContent, VersionUid,
 };
 use http::StatusCode;
 use openehr_rm::v1_2::common::generic::party_proxy::PartyProxy;
@@ -506,4 +506,126 @@ async fn a_commit_posts_a_contribution_and_reads_its_uid_from_the_etag() {
             .all(|version| version.get("preceding_version_uid").is_none()),
         "every version creates a composition"
     );
+}
+
+// NOTE: ITS-REST 1.1.0 versioned_composition_version_get_by_id; RM Common IM: a deleted version has no data, and an imported one has the state of the version it wraps.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures are the wire's JSON"
+)]
+async fn a_version_is_read_with_its_state_and_its_predecessor() {
+    use ferrotask_engine::cdr::LifecycleCode;
+    let object = VERSION.split("::").next().unwrap();
+    let below = format!("{object}::example.org::7");
+    let original = |code: &str, data: Option<serde_json::Value>| {
+        let mut version = serde_json::json!({
+            "_type": "ORIGINAL_VERSION",
+            "uid": {"_type": "OBJECT_VERSION_ID", "value": VERSION},
+            "preceding_version_uid": {"_type": "OBJECT_VERSION_ID", "value": below},
+            "lifecycle_state": {
+                "_type": "DV_CODED_TEXT",
+                "value": "a state",
+                "defining_code": {
+                    "_type": "CODE_PHRASE",
+                    "terminology_id": {"_type": "TERMINOLOGY_ID", "value": "openehr"},
+                    "code_string": code
+                }
+            }
+        });
+        if let Some(data) = data {
+            version["data"] = data;
+        }
+        version
+    };
+    let content = serde_json::to_value(composition()).unwrap();
+    let imported = serde_json::json!({
+        "_type": "IMPORTED_VERSION",
+        "item": original("553", Some(content.clone()))
+    });
+    for (body, state, held) in [
+        (
+            original("532", Some(content.clone())),
+            LifecycleCode::Complete,
+            true,
+        ),
+        (original("523", None), LifecycleCode::Deleted, false),
+        (imported, LifecycleCode::Incomplete, true),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/openehr/v1/ehr/{EHR}/versioned_composition/{object}/version/{VERSION}"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+        let read = adapter(&server.uri())
+            .version(&EhrId::new(EHR), &VersionAt::Uid(VersionUid::new(VERSION)))
+            .await
+            .unwrap()
+            .expect("the version");
+        assert_eq!(VERSION, read.uid.as_str());
+        assert_eq!(state, read.state);
+        assert_eq!(Some(VersionUid::new(below.clone())), read.preceding);
+        assert_eq!(
+            held,
+            !matches!(read.content, VersionContent::Nothing),
+            "{state:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_version_the_cdr_does_not_know_is_absent_and_a_refused_read_is_an_error() {
+    for (status, absent) in [(404, true), (403, false)] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(status))
+            .mount(&server)
+            .await;
+        let read = adapter(&server.uri())
+            .version(&EhrId::new(EHR), &VersionAt::Uid(VersionUid::new(VERSION)))
+            .await;
+        assert_eq!(absent, matches!(read, Ok(None)), "{status}");
+        assert_eq!(!absent, read.is_err(), "{status}");
+    }
+}
+
+// NOTE: ITS-REST 1.1.0 versioned_composition_version_get_at_time: "otherwise retrieves the latest VERSION".
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures are the wire's JSON"
+)]
+async fn the_latest_version_is_asked_with_no_time_and_names_itself() {
+    let object = VERSION.split("::").next().unwrap();
+    let named = serde_json::json!({
+        "_type": "ORIGINAL_VERSION",
+        "uid": {"_type": "OBJECT_VERSION_ID", "value": VERSION}
+    });
+    let unnamed = serde_json::json!({"_type": "ORIGINAL_VERSION"});
+    for (body, answers) in [(named, true), (unnamed, false)] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/openehr/v1/ehr/{EHR}/versioned_composition/{object}/version"
+            )))
+            .and(wiremock::matchers::query_param_is_missing(
+                "version_at_time",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let older = VersionUid::new(format!("{object}::example.org::1"));
+        let read = adapter(&server.uri())
+            .version(&EhrId::new(EHR), &VersionAt::LatestOf(older))
+            .await;
+        assert_eq!(
+            answers.then(|| VersionUid::new(VERSION)),
+            read.ok().flatten().map(|version| version.uid),
+            "a version that names no identifier is unread"
+        );
+    }
 }
