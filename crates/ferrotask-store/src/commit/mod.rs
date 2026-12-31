@@ -131,16 +131,6 @@ pub enum CommitPointError {
     NoDecision,
 }
 
-impl CommitPointError {
-    /// Returns whether the point's subject key did not open under this
-    /// replica's key-encryption key, which may be the key at fault and not
-    /// the point.
-    #[must_use]
-    pub const fn is_unopened_key(&self) -> bool {
-        matches!(self, Self::OtherKek(_) | Self::KeyUnopened { .. })
-    }
-}
-
 /// The state of a commit point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {

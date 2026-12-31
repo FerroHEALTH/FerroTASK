@@ -194,8 +194,9 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     ///
     /// A point whose key is destroyed, or whose values do not open under a
     /// key that is there, is held and stays held until an operator decides:
-    /// the second belongs to a living patient. One whose key does not open
-    /// waits in `commit pending` and is tried again, when the key-encryption
+    /// the second belongs to a living patient. One whose key is wrapped under
+    /// another key-encryption key waits in `commit pending`, and so does one
+    /// whose key does not unwrap when the key-encryption
     /// key opens another subject's; when it opens none, that key is wrong,
     /// and the claim fails with nothing set aside. The operator's list of
     /// waiting points names each with its class (`docs/architecture.md` sections 8.5 and 25.8).
@@ -206,7 +207,8 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         error: CommitError,
     ) -> Result<(), CommitError> {
         let (class, held) = match error {
-            CommitError::Store(unopened) if unopened.is_unopened_key() => {
+            CommitError::Store(CommitPointError::OtherKek(_)) => (OTHER_KEK, false),
+            CommitError::Store(unopened @ CommitPointError::KeyUnopened { .. }) => {
                 if !claimed.kek_opens_another(tx, &self.kek).await? {
                     return Err(CommitError::WrongKek(unopened));
                 }
@@ -393,7 +395,11 @@ const KEY_DESTROYED: &str = "key_destroyed";
 /// there: a living patient's.
 const UNREADABLE: &str = "unreadable";
 
-/// The refusal class of a point whose subject key does not open.
+/// The refusal class of a point whose subject key is wrapped under another
+/// key-encryption key than the configured one.
+const OTHER_KEK: &str = "other_key_encryption_key";
+
+/// The refusal class of a point whose subject key does not unwrap.
 const KEY_UNOPENED: &str = "subject_key_unopened";
 
 /// What one claim took: the points to attempt, the id of every point it

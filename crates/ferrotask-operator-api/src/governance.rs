@@ -131,6 +131,12 @@ pub struct CommitPointPage {
 pub struct WaitingCommit {
     /// The commit point's own id, a UUID.
     pub commit_id: String,
+    /// The execution it came from, a UUID, when a plan made it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution: Option<String>,
+    /// The decision record it came from, a UUID, when an evaluation made it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<String>,
     /// The state it waits in.
     pub state: WaitingState,
     /// The content hash of the artefact that generated it, in hexadecimal.

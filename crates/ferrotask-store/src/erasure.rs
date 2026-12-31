@@ -218,13 +218,10 @@ async fn take(
     Ok(Some(abandoned))
 }
 
-/// Erases the subject [`take`] took, whose running executions it
-/// `abandoned`.
-async fn shred(
-    connection: &mut PgConnection,
-    key_id: Uuid,
-    abandoned: Vec<Uuid>,
-) -> Result<Erasure, ErasureError> {
+/// Deletes what the store holds of the subject [`take`] took, its key and its
+/// queued requests included, and returns its executions. The caller writes
+/// the erasure record.
+async fn shred(connection: &mut PgConnection, key_id: Uuid) -> Result<Vec<Uuid>, ErasureError> {
     let executions: Vec<Uuid> = sqlx::query_scalar(
         "SELECT execution_id FROM work_plan_execution WHERE key_id = $1 ORDER BY execution_id",
     )
@@ -272,12 +269,7 @@ async fn shred(
         .bind(key_id)
         .execute(&mut *connection)
         .await?;
-    record(connection, key_id, ERASURE_EVENT, key_id).await?;
-    Ok(Erasure::Erased {
-        key_id,
-        abandoned,
-        executions,
-    })
+    Ok(executions)
 }
 
 /// Erases the subject of `ehr_id`, found by its HMAC under every lookup key
@@ -313,11 +305,16 @@ pub async fn erase_ehr(
     let Some(abandoned) = take(&mut tx, key_id).await? else {
         return Ok(Erasure::NoSubjectKey);
     };
+    let executions = shred(&mut tx, key_id).await?;
     // NOTE: docs/architecture.md section 8.5; the journal's sequence lock is taken once nothing is waited for, so no other entry, a halt included, waits behind an erasure.
-    privacy::request(&mut tx, journal, key_id, Origin::PrivacyRequest).await?;
-    let erasure = shred(&mut tx, key_id, abandoned).await?;
+    privacy::requested(&mut tx, journal, key_id, Origin::PrivacyRequest).await?;
+    record(&mut tx, key_id, ERASURE_EVENT, key_id).await?;
     tx.commit().await?;
-    Ok(erasure)
+    Ok(Erasure::Erased {
+        key_id,
+        abandoned,
+        executions,
+    })
 }
 
 /// Drains the erasure queue, oldest request first, one transaction per
@@ -347,7 +344,13 @@ pub async fn erase_pending(pool: &PgPool) -> Result<Vec<(Uuid, Erasure)>, Erasur
             None
         };
         let outcome = if let Some(abandoned) = taken {
-            shred(&mut tx, key_id, abandoned).await?
+            let executions = shred(&mut tx, key_id).await?;
+            record(&mut tx, key_id, ERASURE_EVENT, key_id).await?;
+            Erasure::Erased {
+                key_id,
+                abandoned,
+                executions,
+            }
         } else {
             sqlx::query("DELETE FROM erasure_request WHERE key_id = $1")
                 .bind(key_id)

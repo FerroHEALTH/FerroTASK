@@ -102,18 +102,25 @@ pub async fn request(
     key_id: Uuid,
     origin: Origin,
 ) -> Result<Appended, PrivacyError> {
-    let appended = journal_entry(
-        tx,
-        journal,
-        &RequestEntry {
-            kind: EntryType::ErasureRequest.name(),
-            key_id,
-            origin: origin.name(),
-        },
-    )
-    .await?;
+    let appended = requested(tx, journal, key_id, origin).await?;
     queue(tx, key_id, origin, &appended).await?;
     Ok(appended)
+}
+
+/// Writes the privacy journal entry of a request to erase the subject whose
+/// key is `key_id` inside `tx`, and queues nothing.
+pub(crate) async fn requested(
+    tx: &mut Transaction<'_, Postgres>,
+    journal: Journal<'_>,
+    key_id: Uuid,
+    origin: Origin,
+) -> Result<Appended, PrivacyError> {
+    let entry = RequestEntry {
+        kind: EntryType::ErasureRequest.name(),
+        key_id,
+        origin: origin.name(),
+    };
+    journal_entry(tx, journal, &entry).await
 }
 
 async fn queue(

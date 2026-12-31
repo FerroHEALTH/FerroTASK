@@ -50,9 +50,9 @@ pub(super) fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
 }
 
 impl Claimed {
-    /// Returns whether `kek` opens the key of any other subject, asked of up
-    /// to three. When it opens none, the key-encryption key is at fault and
-    /// no point.
+    /// Returns whether `kek` opens the key of any other subject wrapped under
+    /// its id, asked of up to three. When it opens none, the key-encryption
+    /// key is at fault and no point.
     ///
     /// # Errors
     ///
@@ -62,15 +62,16 @@ impl Claimed {
         tx: &mut PgConnection,
         kek: &Kek,
     ) -> Result<bool, CommitPointError> {
-        let others: Vec<(Uuid, Vec<u8>, String, String)> = sqlx::query_as(
-            "SELECT key_id, wrapped_key, wrap_algorithm, kek_id FROM subject_key \
-             WHERE key_id <> $1 ORDER BY key_id LIMIT 3",
+        let others: Vec<(Uuid, Vec<u8>, String)> = sqlx::query_as(
+            "SELECT key_id, wrapped_key, wrap_algorithm FROM subject_key \
+             WHERE key_id <> $1 AND kek_id = $2 ORDER BY key_id LIMIT 3",
         )
         .bind(self.key_id)
+        .bind(kek.id())
         .fetch_all(&mut *tx)
         .await?;
-        Ok(others.iter().any(|(key_id, wrapped, algorithm, kek_id)| {
-            kek_id == kek.id() && kek.unwrap_key(*key_id, algorithm, wrapped).is_ok()
+        Ok(others.iter().any(|(key_id, wrapped, algorithm)| {
+            kek.unwrap_key(*key_id, algorithm, wrapped).is_ok()
         }))
     }
 
