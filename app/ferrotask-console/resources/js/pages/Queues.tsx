@@ -149,9 +149,7 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
             meta: { phone: held ? 'under' : 'hide' },
             // The server's class of a point whose key the CDR shows nothing of after a restore.
             cell: ({ row }) =>
-                row.original.refusal === 'restored'
-                    ? q.restored
-                    : (row.original.refusal ?? (held ? q.byHalt : null)),
+                row.original.refusal === 'restored' ? q.restored : (row.original.refusal ?? (held ? q.byHalt : null)),
         },
         {
             id: 'request',

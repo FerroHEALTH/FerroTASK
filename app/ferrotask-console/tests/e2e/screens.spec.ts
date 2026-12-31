@@ -182,9 +182,7 @@ test.describe('the queues', () => {
     test('no point is held', async ({ page }) => {
         await page.request.delete('http://127.0.0.1:18080/decided');
         for (const point of HELD) {
-            await page.request.post(
-                `http://127.0.0.1:18080/ferrotask/rest/openehr/v1/held_commit/${point}/decision`,
-            );
+            await page.request.post(`http://127.0.0.1:18080/ferrotask/rest/openehr/v1/held_commit/${point}/decision`);
         }
         await page.goto('/queues/held');
         await expect(page.getByText('No commit point is held')).toBeVisible();
