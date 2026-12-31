@@ -357,7 +357,7 @@ async fn an_erased_patient_s_optional_member_ends_and_the_other_patient_s_task_r
         .await
         .unwrap();
     assert!(
-        matches!(outcome, erasure::Erasure::Erased { .. }),
+        matches!(outcome, Erasure::Erased { .. }),
         "{outcome:?}"
     );
     let erased = member(&case.owner, "erased").await;
