@@ -215,7 +215,6 @@ cat > secrets/ferrotask-setup-client << JSON
   "client_id": "ferrotask-setup",
   "client_name": "FerroTASK quickstart setup",
   "token_endpoint_auth_method": "private_key_jwt",
-  "token_endpoint_auth_signing_alg": "RS384",
   "jwks": {"keys": [{"kty": "RSA", "kid": "ferrotask-setup", "alg": "RS384", "use": "sig", "e": "AQAB", "n": "$modulus"}]},
   "scope": "ferroehr/scim",
   "grant_types": ["client_credentials"],
