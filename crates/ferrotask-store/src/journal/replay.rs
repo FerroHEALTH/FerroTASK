@@ -495,7 +495,10 @@ async fn apply(
         return Ok(Replayed::Recorded);
     }
     match verified.kind {
-        EntryType::SafeModeEntered | EntryType::SafeModeLifted => Ok(Replayed::Recorded),
+        // NOTE: docs/architecture.md section 8.5: a retry made a point due, and a restored point is reconciled by its key, so its replay changes none.
+        EntryType::SafeModeEntered | EntryType::SafeModeLifted | EntryType::CommitPointRetry => {
+            Ok(Replayed::Recorded)
+        }
         EntryType::Setting | EntryType::SettingsSeed | EntryType::SettingsMigration => {
             settings::replay(tx, verified.kind, &verified.entry, seq, &record.entry_hash)
                 .await
@@ -539,8 +542,6 @@ async fn apply(
                 .map_err(|source| ReplayError::CommitPoint { seq, source })?;
             Ok(applied_or_recorded(applied))
         }
-        // NOTE: docs/architecture.md section 8.5: a retry made a point due, and a restored point is reconciled by its key, so its replay changes none.
-        EntryType::CommitPointRetry => Ok(Replayed::Recorded),
         EntryType::UserMappingProposal
         | EntryType::UserMappingApproval
         | EntryType::UserMappingRetirement
