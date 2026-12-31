@@ -152,9 +152,19 @@ pub(crate) async fn intend(
 
 impl Case {
     pub(crate) async fn intend(&self, key: &CommitKey) -> Uuid {
+        self.intend_for(&self.ehr, &self.subject, key).await
+    }
+
+    /// Writes the intent of `key` to `ehr`, sealed under `subject`.
+    pub(crate) async fn intend_for(
+        &self,
+        ehr: &EhrId,
+        subject: &SubjectKey,
+        key: &CommitKey,
+    ) -> Uuid {
         intend(
             &self.stores.application,
-            &self.subject,
+            subject,
             &Intent {
                 execution: EXECUTION,
                 artefact_hash: &ARTEFACT,
@@ -163,7 +173,7 @@ impl Case {
                     id: "follow_up".to_owned(),
                     hash: ARTEFACT,
                 },
-                ehr: &self.ehr,
+                ehr,
                 template: &self.template,
                 flat: &self.flat,
                 audit: &EngineAudit::new("dr-1", hex::encode(ARTEFACT)),
@@ -451,7 +461,7 @@ impl Case {
         )
     }
 
-    fn held(&self) -> HeldPoints<ItsRestCdr> {
+    pub(crate) fn held(&self) -> HeldPoints<ItsRestCdr> {
         HeldPoints::new(
             self.stores.application.clone(),
             self.stores.lane(&self.stores.application),

@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use ferrotask_engine::execution::{Act, Loaded};
 use ferrotask_engine::phase::{Create, Supplied};
-use ferrotask_store::erasure::{self, settle};
+use ferrotask_store::erasure::{self, Erasure, settle};
 use ferrotask_store::executor::task::Transitioning;
 use ferrotask_store::executor::{self};
 use ferrotask_store::history;
@@ -356,10 +356,7 @@ async fn an_erased_patient_s_optional_member_ends_and_the_other_patient_s_task_r
     let outcome = erasure::erase_ehr(case.privacy.pool(), ERASED_EHR, &lookup(), journal())
         .await
         .unwrap();
-    assert!(
-        matches!(outcome, erasure::Erasure::Erased { .. }),
-        "{outcome:?}"
-    );
+    assert!(matches!(outcome, Erasure::Erased { .. }), "{outcome:?}");
     let erased = member(&case.owner, "erased").await;
     tombstone(&erased);
     assert_eq!(
@@ -486,4 +483,72 @@ async fn an_erasure_replayed_after_a_restore_ends_the_member_again() {
             .is_ok(),
         "the chain verifies"
     );
+}
+
+#[tokio::test]
+async fn an_erasure_waits_for_a_writer_in_the_group_and_both_end() {
+    if !admitted("an_erasure_waits_for_a_writer_in_the_group_and_both_end") {
+        return;
+    }
+    let case = running(false).await;
+    let key_id = case.ring.ehr(ERASED_EHR).await.unwrap().key_id();
+    let mut writer = case.application.pool().begin().await.unwrap();
+    sqlx::query("SELECT FROM work_plan_execution WHERE execution_id = $1 FOR UPDATE")
+        .bind(EXECUTION)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let pool = case.privacy.pool().clone();
+    let erasing =
+        tokio::spawn(
+            async move { erasure::erase_ehr(&pool, ERASED_EHR, &lookup(), journal()).await },
+        );
+    waits(&case.owner, &erasing).await;
+    let added = sqlx::query(
+        "INSERT INTO item_execution (item_execution_id, execution_id, plan_execution_id, is_group, \
+         item_id, execution_number, parent, state, key_id, record_sealed, seal_algorithm) \
+         SELECT gen_random_uuid(), execution_id, plan_execution_id, is_group, item_id, \
+         execution_number + 1, parent, state, key_id, record_sealed, seal_algorithm \
+         FROM item_execution WHERE execution_id = $1 AND item_id = 'erased'",
+    )
+    .bind(EXECUTION)
+    .execute(&mut *writer)
+    .await
+    .expect("the writer takes the patient's key while the erasure waits for the group");
+    assert_eq!(1, added.rows_affected());
+    writer.commit().await.unwrap();
+    let erased = erasing.await.unwrap().unwrap();
+    assert!(matches!(erased, Erasure::Erased { .. }), "{erased:?}");
+    let left: (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE key_id = $2 OR record_sealed IS NOT NULL) \
+         FROM item_execution WHERE execution_id = $1 AND item_id = 'erased'",
+    )
+    .bind(EXECUTION)
+    .bind(key_id)
+    .fetch_one(case.owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        (2, 0),
+        left,
+        "the member the writer added is a tombstone too"
+    );
+}
+
+/// Returns once `erasing` waits for a lock another transaction holds.
+async fn waits<T>(owner: &Store, erasing: &tokio::task::JoinHandle<T>) {
+    for _ in 0..100_000 {
+        assert!(!erasing.is_finished(), "the erasure waits for the writer");
+        let blocked: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0",
+        )
+        .fetch_one(owner.pool())
+        .await
+        .unwrap();
+        if blocked > 0 {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!("the erasure neither waits nor ends");
 }

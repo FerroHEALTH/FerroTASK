@@ -9,6 +9,7 @@ use super::{
 };
 use crate::seal::Kek;
 use sqlx::PgConnection;
+use uuid::Uuid;
 
 /// Returns the claimed point a claim row holds.
 pub(super) fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
@@ -49,13 +50,40 @@ pub(super) fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
 }
 
 impl Claimed {
+    /// Returns whether `kek` opens the key of any other subject wrapped under
+    /// its id, asked of up to three. When it opens none, the key-encryption
+    /// key is at fault and no point.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CommitPointError::Store`] when the statement fails.
+    pub async fn kek_opens_another(
+        &self,
+        tx: &mut PgConnection,
+        kek: &Kek,
+    ) -> Result<bool, CommitPointError> {
+        let others: Vec<(Uuid, Vec<u8>, String)> = sqlx::query_as(
+            "SELECT key_id, wrapped_key, wrap_algorithm FROM subject_key \
+             WHERE key_id <> $1 AND kek_id = $2 ORDER BY key_id LIMIT 3",
+        )
+        .bind(self.key_id)
+        .bind(kek.id())
+        .fetch_all(&mut *tx)
+        .await?;
+        Ok(others.iter().any(|(key_id, wrapped, algorithm)| {
+            kek.unwrap_key(*key_id, algorithm, wrapped).is_ok()
+        }))
+    }
+
     /// Opens the point's EHR id and composition, unwrapping its key under
     /// `kek`.
     ///
     /// # Errors
     ///
     /// Returns [`CommitPointError::KeyUnavailable`] when the key's row is
-    /// gone or wrapped under another key-encryption key,
+    /// gone, [`CommitPointError::OtherKek`] when it is wrapped under another
+    /// key-encryption key,
+    /// [`CommitPointError::KeyUnopened`] when it does not unwrap,
     /// [`CommitPointError::Seal`] when a value does not open and
     /// [`CommitPointError::Store`] when a statement fails.
     pub async fn open(&self, tx: &mut PgConnection, kek: &Kek) -> Result<Opened, CommitPointError> {
@@ -69,9 +97,14 @@ impl Claimed {
             return Err(CommitPointError::KeyUnavailable(self.key_id));
         };
         if kek_id != kek.id() {
-            return Err(CommitPointError::KeyUnavailable(self.key_id));
+            return Err(CommitPointError::OtherKek(self.key_id));
         }
-        let subject = kek.unwrap_key(self.key_id, &algorithm, &wrapped)?;
+        let subject = kek
+            .unwrap_key(self.key_id, &algorithm, &wrapped)
+            .map_err(|source| CommitPointError::KeyUnopened {
+                key_id: self.key_id,
+                source,
+            })?;
         let ehr_id = subject.open(EHR_COLUMN, &self.seal_algorithm, &self.ehr_id_sealed)?;
         let composition = subject.open(
             COMPOSITION_COLUMN,

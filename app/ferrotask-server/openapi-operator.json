@@ -1946,6 +1946,16 @@
             "format": "uuid",
             "description": "The commit point's own id."
           },
+          "execution": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The execution it came from, when a plan made it."
+          },
+          "decision": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The decision record it came from, when an evaluation made it."
+          },
           "state": {
             "type": "string",
             "enum": [

@@ -193,6 +193,7 @@ const PRIVACY: &[(&str, &[&str])] = &[
     ("history_segment.ends_execution", &["UPDATE"]),
     ("history_segment.last_seq", &["UPDATE"]),
     ("hold", &["DELETE"]),
+    ("hold_erasing_keys()", &["EXECUTE"]),
     ("item_execution", &["DELETE"]),
     ("journal_entry_superseded()", &["EXECUTE"]),
     ("journal_head", &["SELECT", "UPDATE"]),

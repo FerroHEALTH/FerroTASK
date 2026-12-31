@@ -102,7 +102,7 @@ async fn a_result_a_running_execution_holds_is_kept_past_its_period_until_the_ex
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
     let retention = login_as(&postgres, &owner, "ferrotask_retention").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
