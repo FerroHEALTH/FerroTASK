@@ -8,7 +8,7 @@ use super::{EntryType, JournalError, SigningRole};
 
 impl EntryType {
     /// Every entry type.
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::ArtefactUpload,
         Self::Approval,
         Self::Retirement,
@@ -39,6 +39,7 @@ impl EntryType {
         Self::RestoreEpoch,
         Self::LostInstances,
         Self::ForkRecord,
+        Self::GapAccepted,
         Self::SegmentAnchor,
         Self::StateCheckpoint,
     ];
@@ -77,6 +78,7 @@ impl EntryType {
             Self::RestoreEpoch => "restore_epoch",
             Self::LostInstances => "lost_instances",
             Self::ForkRecord => "fork_record",
+            Self::GapAccepted => "gap_accepted",
             Self::SegmentAnchor => "segment_anchor",
             Self::StateCheckpoint => "state_checkpoint",
         }
@@ -100,6 +102,7 @@ impl EntryType {
             Self::RestoreEpoch
             | Self::LostInstances
             | Self::ForkRecord
+            | Self::GapAccepted
             | Self::SegmentAnchor
             | Self::StateCheckpoint => SigningRole::Signer,
             _ => SigningRole::Application,
@@ -119,6 +122,7 @@ impl EntryType {
                 | Self::RestoreEpoch
                 | Self::LostInstances
                 | Self::ForkRecord
+                | Self::GapAccepted
         )
     }
 

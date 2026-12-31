@@ -15,7 +15,7 @@ use ferrotask_operator_api::settings::Group;
 use ferrotask_server::settings::snapshot::SettingsCache;
 
 use crate::hooks_e2e::set;
-use crate::settings_e2e::{admitted, seeded};
+use crate::settings_e2e::{admitted, certificates, seeded};
 
 /// The rows of the outbox the publisher has not appended to the sink.
 async fn unpublished(stores: &crate::settings_e2e::Stores) -> i64 {
@@ -53,7 +53,7 @@ async fn an_entry_another_lane_writes_is_published_on_its_notification() {
     cache.refresh().await;
     let publisher = stores.lane(&stores.application);
     let (_stop, stopped) = tokio::sync::watch::channel(false);
-    let following = tokio::spawn(Arc::clone(&publisher).follow(cache, stopped));
+    let following = tokio::spawn(Arc::clone(&publisher).follow(cache, certificates(), stopped));
     assert!(
         drained(&stores, Duration::from_secs(10)).await,
         "the first pass publishes what is there"

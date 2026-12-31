@@ -71,6 +71,7 @@ use ferrotask_store::feed::{self, Erasures};
 use ferrotask_store::halt::Scope;
 use ferrotask_store::journal::SigningRole;
 use ferrotask_store::journal::check::Finding;
+use ferrotask_store::journal::lift::erasures_of;
 use ferrotask_store::journal::publish::SegmentPolicy;
 use ferrotask_store::journal::replay::{Keyring, Replayed, Report};
 use ferrotask_store::privacy;
@@ -442,6 +443,11 @@ pub(crate) fn keyring(privacy: &Key, signer: &SignerKey) -> Keyring {
     )
 }
 
+/// [`keyring`] as the halt service takes it.
+pub(crate) fn certified(privacy: &Key, signer: &SignerKey) -> Arc<Keyring> {
+    Arc::new(keyring(privacy, signer))
+}
+
 /// Runs the signer's `restore-anchor` on the restored store, then the
 /// check of a starting server, which finds safe mode; returns its lane.
 pub(crate) async fn anchored(stores: &Stores, signer: &SignerKey) -> Arc<Lane> {
@@ -496,7 +502,7 @@ pub(crate) fn privacy_lane(stores: &Stores, store: &Store, key: &Key) -> Arc<Lan
 }
 
 /// Runs `erasure replay` as the privacy role, as the job does; returns whom it erased.
-async fn erasure_replayed(lane: &Lane, store: &Store) -> Vec<Uuid> {
+async fn erasure_replayed(lane: &Lane, store: &Store, keys: &Keyring) -> Vec<Uuid> {
     lane.pass(POLICY).await.unwrap();
     let replayed = erasure_replay(
         store.pool(),
@@ -504,6 +510,7 @@ async fn erasure_replayed(lane: &Lane, store: &Store) -> Vec<Uuid> {
             signer: lane.signer(),
             view: lane.view(),
         },
+        &erasures_of(lane.sink(), keys).await.unwrap(),
     )
     .await
     .unwrap();

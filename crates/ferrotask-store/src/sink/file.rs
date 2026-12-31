@@ -164,6 +164,29 @@ impl FileSink {
         Ok(segments)
     }
 
+    /// Returns the last record of the newest segment that holds one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SinkError::Io`] when a segment cannot be read.
+    pub async fn last(&self) -> Result<Option<Record>, SinkError> {
+        for path in self.files().await?.iter().rev() {
+            let text = tokio::fs::read(path)
+                .await
+                .map_err(|source| io(path, source))?;
+            let mut lines: Vec<&[u8]> = text.split(|byte| *byte == b'\n').collect();
+            // NOTE: no specification governs this: our own design; the last piece is empty or a torn line, which `records` reads as no record too.
+            lines.pop();
+            for line in lines.iter().skip(1).rev() {
+                match Record::from_line(line) {
+                    Ok(record) if !matches!(record, Record::Segment(_)) => return Ok(Some(record)),
+                    Ok(_) | Err(_) => {}
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// Reads every record of every segment, oldest first.
     ///
     /// # Errors

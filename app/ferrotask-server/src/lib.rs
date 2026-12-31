@@ -181,6 +181,9 @@ pub async fn dispatch(cli: Cli) -> Result<ExitCode, Failure> {
         Command::Journal {
             command: JournalCommand::ResolveFork,
         } => journal_cli::resolve_fork(settings).await,
+        Command::Journal {
+            command: JournalCommand::AcceptGap { apply, by, reason },
+        } => journal_cli::accept_gap(settings, apply, (&by, &reason)).await,
         Command::Retention {
             command: RetentionCommand::Run,
         } => retention_run(settings).await,
@@ -494,7 +497,7 @@ async fn serve(mut settings: Settings) -> Result<ExitCode, Failure> {
     let code = match Box::pin(serve::serve(
         settings,
         Arc::new(key),
-        keyring,
+        Arc::from(keyring),
         sink,
         Arc::clone(installed.telemetry()),
     ))

@@ -3,6 +3,9 @@
 
 //! The replay of a lost window, with its refusals of another role's key and a classical signature.
 
+use ferrotask_store::journal::gap::accept_gap;
+use ferrotask_testkit::containers::Postgres;
+
 use super::*;
 
 #[tokio::test]
@@ -34,11 +37,9 @@ async fn a_replay_applies_the_window_refuses_another_roles_key_and_a_classical_s
     enter_safe_mode(store.pool(), application(), view.highest)
         .await
         .unwrap();
-    let pending = lift_safe_mode(store.pool(), application(), view, "operator", None)
-        .await
-        .unwrap_err();
+    let pending = lift(&store, &sink).await.unwrap_err();
     assert!(
-        matches!(pending, JournalError::ReplayPending),
+        matches!(pending, LiftError::Journal(JournalError::ReplayPending)),
         "{pending:?}"
     );
     let refused = commit(&store, application(), &setting(9), view)
@@ -79,17 +80,12 @@ async fn a_replay_applies_the_window_refuses_another_roles_key_and_a_classical_s
     )
     .await
     .unwrap();
-    let view = SinkView {
-        highest: highest(&sink).await,
-        writable: true,
-    };
-    let lifted = lift_safe_mode(store.pool(), application(), view, "operator", None)
-        .await
-        .unwrap();
+    accept_the_refused(&postgres, &owner, &store, &sink).await;
+    let lifted = lift(&store, &sink).await.unwrap();
     let run = publish(store.pool(), &sink, POLICY).await.unwrap();
     assert_eq!(Outcome::Clean, run.outcome);
     assert_eq!(
-        Some(lifted),
+        Some(lifted.seq),
         run.appended.last().copied(),
         "the lift publishes"
     );
@@ -108,6 +104,33 @@ async fn a_replay_applies_the_window_refuses_another_roles_key_and_a_classical_s
     )
     .await
     .expect("a change after the lift chains on");
+}
+
+/// Accepts by name the three entries the replay refused, which hold the lift
+/// back until then.
+async fn accept_the_refused(postgres: &Postgres, owner: &Store, store: &Store, sink: &Sink) {
+    let refused = lift(store, sink).await.unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            LiftError::Chain(ChainError::Refused {
+                seq: 3,
+                refusal: Refusal::WrongRoleKey
+            })
+        ),
+        "nothing says what an entry that does not verify holds: {refused:?}"
+    );
+    let signing = login_as(postgres, owner, "ferrotask_signer").await;
+    accept_gap(
+        signing.pool(),
+        sink,
+        &keyring(),
+        signer(),
+        POLICY,
+        ("officer-1", "read by hand"),
+    )
+    .await
+    .unwrap();
 }
 
 /// Appends to the sink the lost window of the replay case, entries 2 to 6
