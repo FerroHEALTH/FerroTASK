@@ -34,7 +34,9 @@ use ferrotask_cds::refusal::LoadCode;
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::change::watch::specs;
 use ferrotask_engine::governance::{Deployment, ParameterRefusal};
+use ferrotask_engine::retrieve::compile::CompiledRequirement;
 use ferrotask_engine::retrieve::templates::Templates;
+use ferrotask_engine::retrieve::versions::unfinished_query;
 use ferrotask_operator_api::lifecycle::LifecycleState;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::artefact::ArtefactError;
@@ -56,7 +58,7 @@ pub struct Request<'a> {
     /// The OPT hashes the artefact compiled against, in its compile order.
     pub template_hashes: Vec<[u8; 32]>,
     /// The stored queries the artefact runs, each the AQL a data
-    /// requirement of it compiles to under its derived name
+    /// requirement of it compiles to under the hash of its text
     /// (`CompiledRequirement::stored_query`).
     pub stored_queries: &'a [StoredQuery],
     /// The watched variables of a Task Planning artefact; the stored query
@@ -118,14 +120,13 @@ pub struct Unregistered {
 /// missing or registered with another text.
 pub fn check_watched(
     watches: &[WatchSpec],
-    artefact_hash: &[u8; 32],
     stored_queries: &[StoredQuery],
 ) -> Result<(), Unregistered> {
     for requirement in watches.iter().flat_map(WatchSpec::requirements) {
         if requirement.currency().is_none() {
             continue;
         }
-        let needed = requirement.stored_query(artefact_hash);
+        let needed = requirement.stored_query();
         if !stored_queries.contains(&needed) {
             return Err(Unregistered {
                 path: requirement.path().to_owned(),
@@ -214,7 +215,7 @@ fn misplaced(deployment: &Deployment) -> Vec<(String, String)> {
 
 /// The watched variables of `plan`'s context, each requirement compiled
 /// against `templates`.
-fn watches<E: std::error::Error + 'static>(
+pub(crate) fn watches<E: std::error::Error + 'static>(
     plan: &WorkPlan,
     templates: &[(String, Vec<u8>)],
 ) -> Result<Vec<WatchSpec>, DefinitionError<E>> {
@@ -306,12 +307,7 @@ impl Deployer {
                     (deployment, definition.existing.is_none()),
                 )
                 .await?;
-                let queries = module
-                    .requirements()
-                    .iter()
-                    .map(|requirement| requirement.stored_query(&hash))
-                    .collect();
-                (queries, Vec::new())
+                (module.stored_queries(), Vec::new())
             }
             ArtefactKind::Tp => {
                 // NOTE: PROC 2.0.0 draft, "Execution operations": create_execution refuses a plan not in published or release_candidate, so no deployment serves one.
@@ -336,7 +332,7 @@ impl Deployer {
                 let queries = watches
                     .iter()
                     .flat_map(WatchSpec::requirements)
-                    .map(|requirement| requirement.stored_query(&hash))
+                    .map(CompiledRequirement::stored_query)
                     .collect();
                 (queries, watches)
             }
@@ -375,11 +371,7 @@ impl Deployer {
         cdr: &C,
         request: &Request<'_>,
     ) -> Result<Written, DeployError<C::Error>> {
-        check_watched(
-            request.watches,
-            &request.artefact_hash,
-            request.stored_queries,
-        )?;
+        check_watched(request.watches, request.stored_queries)?;
         let mut conn = self
             .store
             .pool()
@@ -390,7 +382,7 @@ impl Deployer {
             .await?
             .map_err(DeployError::Unready)?;
         drop(conn);
-        for stored in request.stored_queries {
+        for stored in request.stored_queries.iter().chain([&unfinished_query()]) {
             cdr.register_query(stored)
                 .await
                 .map_err(|source| DeployError::Register {

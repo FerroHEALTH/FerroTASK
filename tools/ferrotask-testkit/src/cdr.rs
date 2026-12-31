@@ -22,9 +22,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use ferrotask_engine::cdr::{
-    CdrPort, Column, Commit, CompositionVersion, ContributionUid, EhrId, Query, QueryRequest, Rows,
-    StoredQuery, Subject, Template, TemplateId, VersionUid,
+    CdrPort, Column, Commit, CompositionVersion, ContributionUid, EhrId, LifecycleCode, Query,
+    QueryRequest, Rows, StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionUid,
 };
+use ferrotask_engine::retrieve::versions;
 use openehr_rm::v1_2::composition::composition::Composition;
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -42,6 +43,8 @@ pub enum Call {
     Query(QueryRequest),
     /// A composition read.
     Composition(EhrId, VersionUid),
+    /// A read of a composition version with its lifecycle state.
+    Version(EhrId, VersionUid),
     /// A template fetch.
     Template(TemplateId),
     /// A commit.
@@ -137,6 +140,7 @@ pub struct FixtureCdr {
     queries: BTreeMap<String, Rows>,
     registered: Mutex<BTreeMap<Query, String>>,
     compositions: BTreeMap<(EhrId, VersionUid), CompositionVersion>,
+    states: BTreeMap<(EhrId, VersionUid), (LifecycleCode, Option<VersionUid>)>,
     templates: BTreeMap<TemplateId, Template>,
     hidden: BTreeSet<EhrId>,
     failing: bool,
@@ -297,6 +301,68 @@ impl FixtureCdr {
         self
     }
 
+    /// Returns the fixture holding `version` as `uid` in `ehr`; a version
+    /// held by [`FixtureCdr::with_composition`] alone is a complete first
+    /// version.
+    #[must_use]
+    pub fn with_version(mut self, ehr: EhrId, uid: VersionUid, version: StoredVersion) -> Self {
+        let place = (ehr, uid);
+        if let Some(composition) = version.composition {
+            self.compositions.insert(place.clone(), composition);
+        }
+        self.states
+            .insert(place, (version.state, version.preceding));
+        self
+    }
+
+    /// Returns the version `uid` held in `ehr`.
+    fn held(&self, ehr: &EhrId, uid: &VersionUid) -> Option<StoredVersion> {
+        let place = (ehr.clone(), uid.clone());
+        let composition = self.compositions.get(&place).cloned();
+        match self.states.get(&place) {
+            Some((state, preceding)) => Some(StoredVersion {
+                state: *state,
+                preceding: preceding.clone(),
+                composition,
+            }),
+            None => composition.map(|composition| StoredVersion {
+                state: LifecycleCode::Complete,
+                preceding: None,
+                composition: Some(composition),
+            }),
+        }
+    }
+
+    /// The answer to [`versions::unfinished_query`]: each version of `ehr`
+    /// no other follows that holds a composition and is not complete.
+    fn unfinished(&self, ehr: &EhrId) -> Rows {
+        let followed: BTreeSet<&VersionUid> = self
+            .states
+            .iter()
+            .filter(|((held, _), _)| held == ehr)
+            .filter_map(|(_, (_, preceding))| preceding.as_ref())
+            .collect();
+        let rows = self
+            .states
+            .iter()
+            .filter(|((held, uid), (state, _))| {
+                held == ehr
+                    && *state != LifecycleCode::Complete
+                    && !followed.contains(uid)
+                    && self.compositions.contains_key(&(held.clone(), uid.clone()))
+            })
+            .filter_map(|((_, uid), _)| serde_json::value::to_raw_value(uid.as_str()).ok())
+            .map(|cell| vec![cell])
+            .collect();
+        Rows {
+            columns: vec![Column {
+                name: "version_uid".to_owned(),
+                path: None,
+            }],
+            rows,
+        }
+    }
+
     /// Returns the fixture holding `template` as `id`.
     #[must_use]
     pub fn with_template(mut self, id: TemplateId, template: Template) -> Self {
@@ -407,11 +473,17 @@ impl CdrPort for FixtureCdr {
         request: &QueryRequest,
     ) -> impl Future<Output = Result<Rows, FixtureError>> + Send {
         ready(self.log(Call::Query(request.clone())).and_then(|()| {
-            let mut rows = self
+            let stated = self
                 .queries
                 .get(&key(&request.query, request.ehr.as_ref()))
-                .cloned()
-                .ok_or(FixtureError::UnknownQuery)?;
+                .cloned();
+            let mut rows = match (stated, &request.ehr) {
+                (Some(rows), _) => rows,
+                (None, Some(ehr)) if request.query == *versions::unfinished_query().query() => {
+                    self.unfinished(ehr)
+                }
+                (None, _) => return Err(FixtureError::UnknownQuery),
+            };
             // NOTE: ITS-REST Release-1.1.0, Query API: `offset` skips rows and `fetch` bounds the page, as a CDR serves them.
             let skip = request
                 .offset
@@ -440,6 +512,17 @@ impl CdrPort for FixtureCdr {
                         .get(&(ehr.clone(), version.clone()))
                         .cloned()
                 }),
+        )
+    }
+
+    fn version(
+        &self,
+        ehr: &EhrId,
+        version: &VersionUid,
+    ) -> impl Future<Output = Result<Option<StoredVersion>, FixtureError>> + Send {
+        ready(
+            self.log(Call::Version(ehr.clone(), version.clone()))
+                .map(|()| self.held(ehr, version)),
         )
     }
 

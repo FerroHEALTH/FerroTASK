@@ -51,7 +51,7 @@ names, as the reference CDR does and declares with
 that exempts service clients from restrictions cannot run FerroTASK's
 background work within Art 8. The identity asks for the least it needs:
 `__ferroehr.outbox` for the change feed, or
-`system/aql-eu.ferrotask::changes_since.crs` and one
+the scope `system/aql-<name>.crs` of its change query and one
 `system/composition-<template>.r` per watched template for the AQL poll.
 
 Every engine commit runs under the service identity too. Its token asks for
@@ -99,8 +99,8 @@ refused exchange answers `502` with the authorization server's status in
 
 Where the CDR has no feed, or no reader is set, FerroTASK polls with AQL
 over `commit_audit/time_committed` through one stored query it registers,
-`eu.ferrotask::changes_since`. The service identity's token then asks for
-`system/aql-eu.ferrotask::changes_since.crs` and
+named in `eu.ferrotask` by the SHA-256 of its text. The service identity's token then asks for
+`system/aql-<name>.crs` for it and
 `system/composition-<template>.r` for each template the deployments
 watch, never `composition-*`, so register those templates on the client
 at the authorization server.

@@ -100,6 +100,10 @@ pub enum Refusal {
     /// An entry the callback reports is outside the task's EHR.
     #[error("an entry the callback reports is outside the task's EHR")]
     Entries,
+    /// The callback completes the task with an entry of a composition
+    /// version that is not complete.
+    #[error("an entry the callback names is in a composition version that is not complete")]
+    Unfinished,
     /// The output is refused.
     #[error(transparent)]
     Output(#[from] OutputRefusal),
@@ -147,6 +151,7 @@ impl Refusal {
             Self::NoOpenDispatch => proc::CORRELATION,
             Self::Conflict | Self::NoTransition => proc::STATE,
             Self::Entries => proc::ENTRIES,
+            Self::Unfinished => proc::COMMIT,
             Self::Output(OutputRefusal::NoCall | OutputRefusal::Outputs(_)) => proc::PARAMETER,
             Self::Output(_) => proc::COMMIT,
             Self::Unavailable(_) => proc::UNAVAILABLE,
@@ -260,6 +265,10 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
         let placement = patient::place(&service.cdr, prepared.home.as_ref(), entries)
             .await
             .map_err(|error| Refusal::Unavailable(Some(Box::new(error))))?;
+        // NOTE: PROC 2.0.0 draft, REST binding, UPDATE_TASK_TRANSITION.composition: a callback with outcome completed names no entry of a version that is not complete.
+        if body.notification.outcome == CallbackOutcome::Completed && placement.unfinished() {
+            return Err(Refusal::Unfinished);
+        }
         // NOTE: docs/architecture.md section 7.6: a sender is named by its client_id, as the service identity is.
         let sender = PartyProxy::PartyIdentified(
             PartyIdentifiedData {

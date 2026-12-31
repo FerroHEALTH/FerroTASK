@@ -57,6 +57,7 @@ use crate::evaluate::terminology::{Answers, TerminologyServer};
 use crate::evaluate::time::Clock;
 use crate::evaluate::value::State;
 use crate::set::LoadedModule;
+use ferrotask_engine::retrieve::rows;
 use ferrotask_tp::canonical::DigestAlgorithm;
 
 /// What the result records of the engine itself (master10).
@@ -189,7 +190,11 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
                 && collected
                     .inputs
                     .iter()
-                    .all(|input| input.draft_index.is_none());
+                    .all(|input| input.draft_index.is_none())
+                && !collected
+                    .exclusions
+                    .iter()
+                    .any(|left| [rows::UNFINISHED, rows::INACTIVE].contains(&left.reason.as_str()));
             let placeholders = outcome
                 .as_mut()
                 .map_or_default(|outcome| std::mem::take(&mut outcome.placeholders));
@@ -412,7 +417,11 @@ fn run(
             .inputs
             .values()
             .chain(run.requirements.values())
-            .all(|state| matches!(state, State::Present(_))),
+            .all(|state| matches!(state, State::Present(_)))
+            // NOTE: CDS 3.0.0 draft master13, A-INPUTS: a data requirement of cardinality many with no row is not read present.
+            && run.requirements.values().all(
+                |state| !matches!(state, State::Present(ElValue::List(rows)) if rows.is_empty()),
+            ),
         ..Outcome::default()
     };
     for input in items(&module.module().inputs) {

@@ -4,8 +4,9 @@
 //! The CDR port: every read and every commit FerroTASK makes against the
 //! openEHR CDR (`docs/architecture.md` section 9.1).
 //!
-//! Six operations: resolve a subject to its EHR id, register a stored AQL
-//! query, run a stored query, read a composition at a version, fetch an
+//! Seven operations: resolve a subject to its EHR id, register a stored AQL
+//! query, run a stored query, read a composition at a version, read a version with its
+//! lifecycle state, fetch an
 //! operational template, and commit a contribution. FerroTASK sends no ad
 //! hoc AQL: every query it runs is one it registered. The production adapter speaks
 //! ITS-REST 1.1.0 (`ferrotask-cdr`); the testkit's adapter answers from
@@ -75,6 +76,15 @@ impl VersionUid {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Returns the id of the versioned object: the part before the first
+    /// `::` (BASE, `OBJECT_VERSION_ID`).
+    #[must_use]
+    pub fn object(&self) -> &str {
+        self.0
+            .split_once("::")
+            .map_or(self.0.as_str(), |(object, _)| object)
+    }
 }
 
 /// The uid of a contribution the CDR committed.
@@ -139,7 +149,7 @@ impl Subject {
 pub const QUERY_NAMESPACE: &str = "eu.ferrotask";
 
 /// The version every stored query FerroTASK registers carries: its name is
-/// derived from its content's place, so one name never holds two texts.
+/// the hash of its text, so one name never holds two texts.
 pub const QUERY_VERSION: &str = "1.0.0";
 
 /// A stored AQL query, by its qualified name and its exact version
@@ -159,22 +169,6 @@ impl Query {
             name: name.into(),
             version: version.into(),
         }
-    }
-
-    /// Returns the stored query FerroTASK registers for the element at the
-    /// JSON pointer `path` of the artefact whose content hash is
-    /// `artefact_hash`: in [`QUERY_NAMESPACE`], named by the hex SHA-256 of
-    /// the hash, a zero byte and the path, at [`QUERY_VERSION`].
-    #[must_use]
-    pub fn derived(artefact_hash: &[u8; 32], path: &str) -> Self {
-        let mut digest = Sha256::new();
-        digest.update(artefact_hash);
-        digest.update([0]);
-        digest.update(path.as_bytes());
-        Self::new(
-            format!("{QUERY_NAMESPACE}::{}", hex::encode(digest.finalize())),
-            QUERY_VERSION,
-        )
     }
 
     /// Returns the qualified query name.
@@ -206,6 +200,20 @@ impl StoredQuery {
             query,
             aql: aql.into(),
         }
+    }
+
+    /// Returns `aql` as FerroTASK registers it: in [`QUERY_NAMESPACE`],
+    /// named by the hex SHA-256 of the text, at [`QUERY_VERSION`], so a
+    /// changed text is a new name and an upgraded server never runs the old
+    /// one (`docs/architecture.md` section 9.2).
+    #[must_use]
+    pub fn named(aql: impl Into<String>) -> Self {
+        let aql = aql.into();
+        let name = format!(
+            "{QUERY_NAMESPACE}::{}",
+            hex::encode(Sha256::digest(aql.as_bytes()))
+        );
+        Self::new(Query::new(name, QUERY_VERSION), aql)
     }
 
     /// Returns the name and version it is registered under.
@@ -388,6 +396,54 @@ impl CompositionVersion {
     }
 }
 
+/// The lifecycle state of a version, by its code in the openEHR group
+/// "version lifecycle state" (RM Common IM, Version Lifecycle).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LifecycleCode {
+    /// `532`, complete.
+    Complete,
+    /// `553`, incomplete.
+    Incomplete,
+    /// `801`, abandoned.
+    Abandoned,
+    /// `800`, inactive.
+    Inactive,
+    /// `523`, deleted.
+    Deleted,
+    /// Any other code, or none.
+    Other,
+}
+
+impl LifecycleCode {
+    /// Returns the state the code `code` names.
+    #[must_use]
+    pub fn of(code: Option<&str>) -> Self {
+        // NOTE: RM Release-1.1.0 Common IM 6.3.1 has 532, 553 and 523; 800 and 801 are of RM development, Common IM 6.3.1.2, and TERM Release-3.0.0.
+        match code {
+            Some("532") => Self::Complete,
+            Some("553") => Self::Incomplete,
+            Some("801") => Self::Abandoned,
+            Some("800") => Self::Inactive,
+            Some("523") => Self::Deleted,
+            Some(_) | None => Self::Other,
+        }
+    }
+}
+
+/// One version of a composition with its place among the versions, as
+/// `GET /ehr/{ehr_id}/versioned_composition/{id}/version/{version_uid}`
+/// answers it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredVersion {
+    /// Its lifecycle state; an imported version has that of the version it
+    /// wraps (RM Common IM, `IMPORTED_VERSION.lifecycle_state`).
+    pub state: LifecycleCode,
+    /// The version it follows, none for a first version.
+    pub preceding: Option<VersionUid>,
+    /// Its composition, none for a deletion.
+    pub composition: Option<CompositionVersion>,
+}
+
 /// A contribution to commit: the compositions it creates and its audit. Its
 /// `Debug` rendering names no value and no party.
 ///
@@ -531,6 +587,15 @@ pub trait CdrPort {
         ehr: &EhrId,
         version: &VersionUid,
     ) -> impl Future<Output = Result<Option<CompositionVersion>, Self::Error>> + Send;
+
+    /// Reads the version `version` of a composition in the EHR `ehr` with its
+    /// lifecycle state; `None` when the CDR answers `404` for the EHR or the
+    /// version.
+    fn version(
+        &self,
+        ehr: &EhrId,
+        version: &VersionUid,
+    ) -> impl Future<Output = Result<Option<StoredVersion>, Self::Error>> + Send;
 
     /// Fetches the operational template `id`.
     fn template(

@@ -51,7 +51,6 @@ const WINDOWS: [(&str, i64); 5] = [
 ];
 
 /// The artefact the requirements' stored queries are registered under.
-const ARTEFACT: [u8; 32] = [0x9b; 32];
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct Options {
@@ -166,7 +165,7 @@ async fn registered(
         path,
     )
     .map_err(|error| RetrieveBenchError::Requirement(Box::new(error)))?;
-    port.register_query(&compiled.stored_query(&ARTEFACT))
+    port.register_query(&compiled.stored_query())
         .await
         .map_err(RetrieveBenchError::Query)?;
     Ok(compiled)
@@ -253,12 +252,7 @@ pub(crate) async fn run(options: &Options) -> Result<bool, RetrieveBenchError> {
         (&requirement(None)?, "/data_requirements/0"),
     )
     .await?;
-    let before = timed(
-        &port,
-        &every.request(&ARTEFACT, &ehr, &now)?,
-        options.samples,
-    )
-    .await?;
+    let before = timed(&port, &every.request(&ehr, &now)?, options.samples).await?;
     let mut windows = Vec::new();
     let mut sound = true;
     for (index, (window, hours)) in (1_usize..).zip(WINDOWS) {
@@ -268,12 +262,7 @@ pub(crate) async fn run(options: &Options) -> Result<bool, RetrieveBenchError> {
             .timestamp()
             .checked_sub(SignedDuration::from_hours(hours))?;
         let kept = times.iter().filter(|at| **at >= lower).count();
-        let after = timed(
-            &port,
-            &compiled.request(&ARTEFACT, &ehr, &now)?,
-            options.samples,
-        )
-        .await?;
+        let after = timed(&port, &compiled.request(&ehr, &now)?, options.samples).await?;
         sound &= after.rows >= kept;
         println!(
             "window {window}: {} rows in {} ms before, {} rows in {} ms after, {kept} kept",

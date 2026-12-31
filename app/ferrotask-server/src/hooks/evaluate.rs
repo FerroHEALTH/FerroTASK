@@ -124,13 +124,25 @@ where
         })?;
     let read = match prepared.read(cdr).await {
         Ok(read) => read,
-        Err(ReadError::Cdr { source, .. })
-            if source.status() == Some(http::StatusCode::NOT_FOUND) =>
-        {
-            Ehr::default()
+        Err(error) => {
+            let Some(status) = error.cdr().map(CdrError::status) else {
+                return Err(Failure::Engine(error.to_string()));
+            };
+            // NOTE: ITS-REST 1.1.0 query_execute_stored: an unknown EHR and an unknown stored query answer the same 404, and only the first is absent inputs.
+            let absent = status == Some(http::StatusCode::NOT_FOUND)
+                && match ask.ehr {
+                    Some(ehr) => !cdr
+                        .reads_ehr(ehr)
+                        .await
+                        .map_err(|error| Failure::Cdr(Box::new(error)))?,
+                    None => true,
+                };
+            match error.into_cdr() {
+                _ if absent => Ehr::default(),
+                Some(source) => return Err(Failure::Cdr(Box::new(source))),
+                None => return Err(Failure::Engine("the EHR was not read".to_owned())),
+            }
         }
-        Err(ReadError::Cdr { source, .. }) => return Err(Failure::Cdr(Box::new(source))),
-        Err(other) => return Err(Failure::Engine(other.to_string())),
     };
     let terminology = ask.terminologies.current(ask.snapshot);
     let watched = Watched::new(terminology.as_ref());

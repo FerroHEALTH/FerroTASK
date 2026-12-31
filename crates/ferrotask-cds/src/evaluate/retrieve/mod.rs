@@ -8,17 +8,16 @@
 //! selection is evaluated per row, and steps 3 to 8 run through
 //! `ferrotask_engine::retrieve::rows`.
 
-use path::collect_entries;
 use path::element;
 use path::reach;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use ferrotask_engine::cdr::{CdrPort, EhrId, VersionUid};
-
+use ferrotask_engine::cdr::{CdrPort, EhrId, PagedError};
 use ferrotask_engine::retrieve::compile::CompiledRequirement;
-use ferrotask_engine::retrieve::rows::{self, Anchor, Selection};
+use ferrotask_engine::retrieve::rows::{self, Anchor, PassedOver, Selection};
+use ferrotask_engine::retrieve::versions::{self, Standing, VersionsError};
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_cds::draft::cds_3_0::module::content_digest::ContentDigest;
@@ -41,15 +40,6 @@ use crate::set::LoadedModule;
 use ferrotask_tp::canonical::{DigestAlgorithm, jcs_data};
 
 mod path;
-
-/// The RM entry classes a requirement reads (master06, `Entry_class`).
-const ENTRY_CLASSES: [&str; 5] = [
-    "OBSERVATION",
-    "EVALUATION",
-    "INSTRUCTION",
-    "ACTION",
-    "ADMIN_ENTRY",
-];
 
 /// Where a candidate's composition comes from.
 #[derive(Clone)]
@@ -77,6 +67,7 @@ impl Source {
 #[derive(Clone)]
 struct Candidate {
     source: Source,
+    standing: Standing,
     template_id: Option<String>,
     context_start: Option<String>,
     position: u32,
@@ -87,9 +78,9 @@ struct Candidate {
     entry: Value,
 }
 
-/// The subject's EHR as an evaluation reads it: the entries of the latest
-/// version of each composition the compiled queries return (master06,
-/// "Candidates, rows and the anchor").
+/// The subject's EHR as an evaluation reads it: the entries of the version
+/// the draft reads of each composition, and of each version passed over on
+/// the way to it (master06, "Candidates, rows and the anchor").
 #[derive(Default)]
 pub struct Ehr {
     candidates: Vec<Candidate>,
@@ -109,8 +100,8 @@ impl std::fmt::Debug for Ehr {
 pub struct UnreadComposition(#[source] serde_json::Error);
 
 impl Ehr {
-    /// Adds the latest version `version_uid` of a composition, with every
-    /// entry it holds in depth-first order.
+    /// Adds the version `version_uid` of a composition as the one read, with
+    /// every entry it holds in depth-first order.
     ///
     /// # Errors
     ///
@@ -121,13 +112,17 @@ impl Ehr {
         version_uid: &ObjectVersionId,
         composition: &Composition,
     ) -> Result<(), UnreadComposition> {
-        self.push(&Source::Committed(version_uid.clone()), composition)
+        self.push(
+            &Source::Committed(version_uid.clone()),
+            Standing::Read,
+            composition,
+        )
     }
 
     /// Adds the composition being edited at position `index` of the
-    /// request's `context.draft_compositions`, from 1, in place of the
-    /// committed latest version of the versioned composition its `uid`
-    /// names (master06, "The composition being edited").
+    /// request's `context.draft_compositions`, from 1, in place of every
+    /// committed version of the versioned composition its `uid` names
+    /// (master06, "The composition being edited").
     ///
     /// # Errors
     ///
@@ -141,12 +136,13 @@ impl Ehr {
                 Source::Draft(_) => true,
             });
         }
-        self.push(&Source::Draft(index), composition)
+        self.push(&Source::Draft(index), Standing::Read, composition)
     }
 
     fn push(
         &mut self,
         source: &Source,
+        standing: Standing,
         composition: &Composition,
     ) -> Result<(), UnreadComposition> {
         let template_id = composition
@@ -158,14 +154,12 @@ impl Ehr {
             .context
             .as_ref()
             .map(|context| context.start_time.value.clone());
-        let mut entries = Vec::new();
-        collect_entries(
-            serde_json::to_value(composition).map_err(UnreadComposition)?,
-            &mut entries,
-        );
+        let entries =
+            versions::entries(serde_json::to_value(composition).map_err(UnreadComposition)?);
         for (index, entry) in entries.into_iter().enumerate() {
             self.candidates.push(Candidate {
                 source: source.clone(),
+                standing,
                 template_id: template_id.clone(),
                 context_start: context_start.clone(),
                 position: u32::try_from(index + 1).unwrap_or(u32::MAX),
@@ -220,6 +214,9 @@ pub enum ReadError<E: std::error::Error + 'static> {
         /// The requirement.
         requirement: String,
     },
+    /// The versions to read were not found through the CDR.
+    #[error("the versions of the subject's compositions were not read")]
+    Versions(#[source] VersionsError<E>),
     /// A composition does not serialise to its canonical JSON.
     #[error(transparent)]
     Composition(#[from] UnreadComposition),
@@ -230,23 +227,50 @@ impl<E: std::error::Error + 'static> ReadError<E> {
     /// `cdr_failure`; every other read error is the engine's own fault.
     #[must_use]
     pub fn is_cdr(&self) -> bool {
-        matches!(self, Self::Cdr { .. })
+        self.cdr().is_some()
+    }
+
+    /// Returns the CDR's failure, taken; `None` for a read error of the
+    /// engine's own.
+    #[must_use]
+    pub fn into_cdr(self) -> Option<E> {
+        match self {
+            Self::Cdr { source, .. }
+            | Self::Versions(
+                VersionsError::Version(source) | VersionsError::Query(PagedError::Cdr(source)),
+            ) => Some(source),
+            _ => None,
+        }
+    }
+
+    /// Returns the CDR's failure, `None` for a read error of the engine's
+    /// own.
+    #[must_use]
+    pub fn cdr(&self) -> Option<&E> {
+        match self {
+            Self::Cdr { source, .. }
+            | Self::Versions(
+                VersionsError::Version(source) | VersionsError::Query(PagedError::Cdr(source)),
+            ) => Some(source),
+            _ => None,
+        }
     }
 }
 
 impl Ehr {
     /// Reads the subject's EHR `ehr` for `module` through `cdr`: each
     /// compiled query of the module's import closure run as the stored query
-    /// its deployment registered, and the latest version of every
-    /// composition the rows name read once (master06, "The compiled
-    /// query").
+    /// its deployment registered, and each composition the rows name, or
+    /// whose latest version is not complete, read once in the version the
+    /// draft reads (master06, "Candidates, rows and the anchor").
     ///
     /// # Errors
     ///
     /// Returns [`ReadError::Cdr`] when the CDR fails a query or a read,
     /// [`ReadError::Bound`] for a window bound out of range,
     /// [`ReadError::TooMany`] for a query no paged read finishes,
-    /// [`ReadError::Row`] for a row with no version uid, and
+    /// [`ReadError::Row`] for a row with no version uid,
+    /// [`ReadError::Versions`] when the versions to read are not found, and
     /// [`ReadError::Composition`] for a composition that does not
     /// serialise.
     pub async fn read<C: CdrPort + Sync>(
@@ -254,7 +278,7 @@ impl Ehr {
         (ehr, now): (&EhrId, &jiff::ZonedDateTime),
         cdr: &C,
     ) -> Result<Self, ReadError<C::Error>> {
-        let mut versions: BTreeMap<String, &str> = BTreeMap::new();
+        let mut latest = Vec::new();
         let mut seen = BTreeSet::new();
         let mut stack = vec![module];
         let mut reads = Vec::new();
@@ -262,15 +286,13 @@ impl Ehr {
             if !seen.insert(module.module().id.value.as_str()) {
                 continue;
             }
-            let hash = module.content_hash();
             for requirement in module.requirements() {
-                let request =
-                    requirement
-                        .request(&hash, ehr, now)
-                        .map_err(|source| ReadError::Bound {
-                            requirement: requirement.name().to_owned(),
-                            source,
-                        })?;
+                let request = requirement
+                    .request(ehr, now)
+                    .map_err(|source| ReadError::Bound {
+                        requirement: requirement.name().to_owned(),
+                        source,
+                    })?;
                 reads.push((requirement, request));
             }
             stack.extend(module.imports().values().map(Arc::as_ref));
@@ -279,44 +301,33 @@ impl Ehr {
             let rows = ferrotask_engine::cdr::query_all(cdr, request)
                 .await
                 .map_err(|failed| match failed {
-                    ferrotask_engine::cdr::PagedError::Cdr(source) => ReadError::Cdr {
+                    PagedError::Cdr(source) => ReadError::Cdr {
                         requirement: requirement.name().to_owned(),
                         what: "query",
                         source,
                     },
-                    ferrotask_engine::cdr::PagedError::TooMany => ReadError::TooMany {
+                    PagedError::TooMany => ReadError::TooMany {
                         requirement: requirement.name().to_owned(),
                     },
                 })?;
-            for row in &rows.rows {
-                // NOTE: master06, The compiled query: the first column is `c/uid/value`.
-                let uid = row
-                    .first()
-                    .and_then(|cell| serde_json::from_str::<String>(cell.get()).ok())
-                    .ok_or_else(|| ReadError::Row {
-                        requirement: requirement.name().to_owned(),
-                    })?;
-                versions.entry(uid).or_insert(requirement.name());
-            }
+            latest.extend(versions::named::<C::Error>(&rows).map_err(|_unnamed| {
+                ReadError::Row {
+                    requirement: requirement.name().to_owned(),
+                }
+            })?);
         }
         let mut read = Self::default();
-        for (uid, requirement) in versions {
-            let version_uid =
-                ObjectVersionId::new(uid.clone()).map_err(|_unread| ReadError::Row {
-                    requirement: requirement.to_owned(),
-                })?;
-            let found = cdr
-                .composition(ehr, &VersionUid::new(uid))
-                .await
-                .map_err(|source| ReadError::Cdr {
-                    requirement: requirement.to_owned(),
-                    what: "composition read",
-                    source,
-                })?;
-            // NOTE: a version deleted between the query and the read is absent, as the CDR's 404 says.
-            if let Some(found) = found {
-                read.add(&version_uid, found.composition())?;
-            }
+        for held in versions::read(cdr, ehr, latest)
+            .await
+            .map_err(ReadError::Versions)?
+        {
+            let uid = ObjectVersionId::new(held.uid.as_str())
+                .map_err(|_unread| ReadError::Versions(VersionsError::Row))?;
+            read.push(
+                &Source::Committed(uid),
+                held.standing,
+                held.composition.composition(),
+            )?;
         }
         Ok(read)
     }
@@ -439,20 +450,36 @@ pub(crate) fn retrieve(
     requirement: &CompiledRequirement,
 ) -> Result<Retrieved, Fault> {
     let mut built = Vec::new();
+    let mut passed = PassedOver::default();
     for candidate in run.ehr.candidates.iter().filter(|c| {
         c.entry.get("archetype_node_id").and_then(Value::as_str) == Some(requirement.archetype_id())
             && requirement
                 .template_id()
                 .is_none_or(|t| c.template_id.as_deref() == Some(t))
     }) {
-        built.extend(rows_of(run, requirement, candidate)?);
+        let count = match (
+            candidate.standing,
+            versions::about_subject(&candidate.entry),
+        ) {
+            (Standing::Read, true) => {
+                built.extend(rows_of(run, requirement, candidate)?);
+                continue;
+            }
+            (Standing::Read, false) => &mut passed.other_subject,
+            (_, false) => continue,
+            (Standing::Unfinished, true) => &mut passed.incomplete,
+            (Standing::Abandoned, true) => &mut passed.abandoned,
+            (Standing::Inactive, true) => &mut passed.inactive,
+        };
+        *count = count.saturating_add(1);
     }
     let retrieved = rows::retrieve(
         requirement,
         &run.clock().now,
         built.iter().map(|b| b.row.clone()).collect(),
     )
-    .map_err(|_unread| Fault::engine("a window bound out of range"))?;
+    .map_err(|_unread| Fault::engine("a window bound out of range"))?
+    .with_passed_over(passed);
     let find = |row: &rows::Row<Key>| {
         built.iter().find(|b| {
             b.row.version == row.version

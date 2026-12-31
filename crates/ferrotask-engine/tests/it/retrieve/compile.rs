@@ -5,7 +5,7 @@
 //! master06 "The compiled query" and "Classes", and of the PROC 2.0.0
 //! draft's "Data requirements and change detection".
 
-use ferrotask_engine::cdr::{EhrId, Parameter, Query};
+use ferrotask_engine::cdr::{EhrId, Parameter, StoredQuery};
 use ferrotask_engine::retrieve::compile::{CompiledRequirement, Fault, Reader};
 use ferrotask_engine::temporal::DurationFault;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
@@ -145,7 +145,7 @@ fn the_request_fills_the_time_predicate_at_the_instant() {
     ));
     let ehr = EhrId::new("7d44b88c-4199-4bad-97dc-d78268e01398");
     let now = super::amsterdam("2026-03-31T01:00:00+02:00");
-    let request = compiled.request(&ARTEFACT, &ehr, &now).unwrap();
+    let request = compiled.request(&ehr, &now).unwrap();
     let day = compiled.time().unwrap().day();
     assert_eq!(
         Some(&Parameter::Text(
@@ -192,14 +192,12 @@ fn the_query_reads_the_latest_version_of_each_composition() {
     assert_eq!(vec!["EHR", "COMPOSITION", "OBSERVATION"], classes);
 }
 
-const ARTEFACT: [u8; 32] = [0xaa; 32];
-
 #[test]
-fn the_stored_query_holds_the_compiled_aql_under_a_name_of_the_artefact_and_path() {
+fn the_stored_query_holds_the_compiled_aql_under_a_name_of_its_text() {
     let compiled = compiled(&with(r#", "cardinality": "many""#));
-    let stored = compiled.stored_query(&ARTEFACT);
+    let stored = compiled.stored_query();
     assert_eq!(compiled.aql(), stored.aql());
-    assert_eq!(&Query::derived(&ARTEFACT, compiled.path()), stored.query());
+    assert_eq!(StoredQuery::named(compiled.aql()), stored);
     assert_eq!("1.0.0", stored.query().version());
     let name = stored.query().name();
     let hex = name.strip_prefix("eu.ferrotask::").unwrap();
@@ -210,13 +208,8 @@ fn the_stored_query_holds_the_compiled_aql_under_a_name_of_the_artefact_and_path
     );
     assert_ne!(
         stored.query(),
-        compiled.stored_query(&[0xab; 32]).query(),
-        "another artefact registers another name"
-    );
-    assert_ne!(
-        stored.query(),
-        &Query::derived(&ARTEFACT, "/data_requirements/1"),
-        "another path registers another name"
+        StoredQuery::named(format!("{} ", compiled.aql())).query(),
+        "another text registers another name"
     );
 }
 
@@ -225,8 +218,8 @@ fn the_request_bounds_the_read_to_one_ehr() {
     let compiled = compiled(&with(r#", "cardinality": "many""#));
     let ehr = EhrId::new("7d44b88c-4199-4bad-97dc-d78268e01398");
     let now = super::amsterdam("2026-03-31T10:00:00+02:00");
-    let request = compiled.request(&ARTEFACT, &ehr, &now).unwrap();
-    assert_eq!(compiled.stored_query(&ARTEFACT).query(), &request.query);
+    let request = compiled.request(&ehr, &now).unwrap();
+    assert_eq!(compiled.stored_query().query(), &request.query);
     assert_eq!(Some(ehr), request.ehr);
     assert_eq!(
         Some(&Parameter::Text(

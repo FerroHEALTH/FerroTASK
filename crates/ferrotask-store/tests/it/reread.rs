@@ -88,7 +88,6 @@ fn cdr(texts: &[&str], started: &str) -> FixtureCdr {
     let spec = spec();
     let compiled = spec.requirements()[0]
         .request(
-            &ARTEFACT,
             &ehr,
             &"2026-03-31T10:00:00+00:00[UTC]"
                 .parse::<ZonedDateTime>()
@@ -255,7 +254,6 @@ async fn run(
             due,
             variable: &variable,
             spec: &spec,
-            artefact_hash: &ARTEFACT,
             now,
         },
         recording(Some(key)),

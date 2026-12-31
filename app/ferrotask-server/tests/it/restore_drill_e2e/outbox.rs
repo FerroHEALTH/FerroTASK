@@ -5,6 +5,8 @@
 //! whose mark the restore lost, an erase event parked in a sink outage,
 //! and a CDR that serves only after its cursor.
 
+use ferrotask_engine::change::poll;
+
 use super::*;
 
 /// The journal sequences the store holds, in order.
@@ -322,18 +324,19 @@ async fn on_a_cdr_that_serves_only_after_its_cursor_the_poll_reads_the_lost_wind
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
-        .and(path(
-            "/openehr/v1/definition/query/eu.ferrotask::changes_since/1.0.0",
-        ))
+        .and(path(format!(
+            "/openehr/v1/definition/query/{}/1.0.0",
+            poll::stored().query().name()
+        )))
         .respond_with(ResponseTemplate::new(200))
         .mount(&server)
         .await;
     // The lost window's commits 6 and 7, as the change query reads them.
     Mock::given(method("POST"))
-        .and(path(RUN))
+        .and(path(change_e2e::run_path()))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             result_set(
-                r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c6","2099-01-01T00:00:00Z","v6::sys::1","249","vital_signs.v1"],["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c7","2099-01-01T00:00:00Z","v7::sys::1","249","vital_signs.v1"]"#,
+                r#"["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c6","2099-01-01T00:00:00Z","v6::sys::1","249","vital_signs.v1","532"],["8f6e3b4c-1a2d-4e5f-9a0b-0c1d2e3f4a5b","c7","2099-01-01T00:00:00Z","v7::sys::1","249","vital_signs.v1","532"]"#,
             ),
             "application/json",
         ))
@@ -361,7 +364,7 @@ async fn on_a_cdr_that_serves_only_after_its_cursor_the_poll_reads_the_lost_wind
     let runs = |requests: &[wiremock::Request]| {
         requests
             .iter()
-            .filter(|request| request.url.path() == RUN)
+            .filter(|request| request.url.path() == change_e2e::run_path())
             .map(|request| String::from_utf8_lossy(&request.body).into_owned())
             .collect::<Vec<_>>()
     };

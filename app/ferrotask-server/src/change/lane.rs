@@ -84,6 +84,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             refusal: AssuranceRefusal::default(),
             gaps: FeedGaps::default(),
             recorder,
+            committed: Mutex::new(false),
         })
     }
 
@@ -145,6 +146,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             refusal: AssuranceRefusal::default(),
             gaps: FeedGaps::default(),
             recorder,
+            committed: Mutex::new(false),
         }
     }
 

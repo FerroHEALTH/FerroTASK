@@ -9,7 +9,7 @@
 //! At each size the run commits notes at a fixed rate while the lane reads
 //! the feed, and records each commit's lag from the CDR's answer to the
 //! commit until the lane applies its event. It then times the change query
-//! `eu.ferrotask::changes_since` per poll, empty and over the page those
+//! the change query per poll, empty and over the page those
 //! commits made. The trigger fan-out measures wait on the watch index
 //! (#503) and the executions they run over on the execution records (#57);
 //! the results name them as pending.

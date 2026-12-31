@@ -238,7 +238,8 @@ where
         &read.task.item_id,
     )
     .ok_or(TaskError::NotInDefinition)?;
-    let mut entries = request.entries;
+    // NOTE: PROC 2.0.0 draft, REST binding, UPDATE_TASK_TRANSITION.composition: a finish that names an entry of a version that is not complete is refused before anything is committed.
+    let mut entries = place(cdr, read.home.as_ref(), request.entries, request.verb).await?;
     if let Some(commit) = request.commit {
         if work.task.commits == Commits::NotToEhr {
             return Err(TaskError::NoCommit);
@@ -273,16 +274,9 @@ where
             },
         )
         .await?;
-        entries.extend(compose::entries(&composition, outcome.version())?);
+        let written = compose::entries(&composition, outcome.version())?;
+        entries.extend(place(cdr, read.home.as_ref(), written, request.verb).await?);
     }
-    let entries = if entries.is_empty() {
-        entries
-    } else {
-        patient::place(cdr, read.home.as_ref(), entries)
-            .await
-            .map_err(TaskError::Cdr)?
-            .into_entries()?
-    };
     let applied = executor::task::transition_from(
         store.pool(),
         service,
@@ -306,6 +300,31 @@ where
         error => TaskError::Executor(error),
     })?;
     Ok(applied)
+}
+
+/// Places `entries` in the task's patient's EHR `home`; a `finish` takes
+/// only entries of complete composition versions.
+async fn place<P>(
+    cdr: &P,
+    home: Option<&HierObjectId>,
+    entries: Vec<LocatableRef>,
+    verb: &TaskTransition,
+) -> Result<Vec<LocatableRef>, TaskError>
+where
+    P: CdrPort<Error = CdrError> + Sync,
+{
+    if entries.is_empty() {
+        return Ok(entries);
+    }
+    let placement = patient::place(cdr, home, entries)
+        .await
+        .map_err(TaskError::Cdr)?;
+    let unfinished = *verb == TaskTransition::Finish && placement.unfinished();
+    let entries = placement.into_entries()?;
+    if unfinished {
+        return Err(PatientRefusal::EntryUnfinished.into());
+    }
+    Ok(entries)
 }
 
 /// The instant of an act.

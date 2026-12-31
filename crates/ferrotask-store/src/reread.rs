@@ -19,6 +19,7 @@
 
 use ferrotask_engine::cdr::CdrPort;
 use ferrotask_engine::change::watch::{WatchSpec, newest, stale_at};
+use ferrotask_engine::retrieve::versions::{self, VersionsError};
 use ferrotask_engine::system_call::SystemCaller;
 use ferrotask_engine::temporal::OutOfRange;
 use jiff::{Timestamp, ZonedDateTime};
@@ -45,9 +46,6 @@ pub struct Rereading<'a> {
     pub variable: &'a ExternalVariable,
     /// Its watched requirements, checked at load.
     pub spec: &'a WatchSpec,
-    /// The content hash of the artefact, whose deployment registered each
-    /// requirement's stored query.
-    pub artefact_hash: &'a [u8; 32],
     /// The instant of the read, from the clock port.
     pub now: &'a ZonedDateTime,
 }
@@ -66,10 +64,13 @@ where
     /// The scope the watches are armed in could not be read.
     #[error("the watches' scope could not be read")]
     Scope(#[source] ExecutionError),
-    /// A requirement's stored query was refused or failed, or no paged
-    /// read finishes it.
-    #[error("a requirement's stored query did not answer in full")]
-    Requirement(#[source] ferrotask_engine::cdr::PagedError<Q>),
+    /// A requirement's stored query or a read of the versions it names was
+    /// refused or failed, or no paged read finishes it.
+    #[error("a requirement was not read in full")]
+    Requirement(#[source] VersionsError<Q>),
+    /// A composition does not serialise to its canonical JSON.
+    #[error("a composition does not serialise to its canonical JSON")]
+    Unread(#[source] serde_json::Error),
     /// The instant an entry becomes stale leaves the range of a date-time.
     #[error("the instant an entry becomes stale is out of range")]
     StaleAt(#[source] OutOfRange),
@@ -165,16 +166,22 @@ where
     let zone = rereading.now.time_zone();
     let now = rereading.now.timestamp();
     let mut marks = Vec::new();
+    // NOTE: PROC 2.0.0 draft, "Data requirements and change detection": the read of a watch's currency follows the CDS draft's rules on the subject and the version of an entry.
     for requirement in rereading.spec.requirements() {
         if requirement.currency().is_none() {
             continue;
         }
         let request = requirement
-            .request(rereading.artefact_hash, ehr, rereading.now)
+            .request(ehr, rereading.now)
             .map_err(RereadError::StaleAt)?;
         let rows = ferrotask_engine::cdr::query_all(cdr, &request)
             .await
+            .map_err(|failed| RereadError::Requirement(VersionsError::Query(failed)))?;
+        let latest = versions::named(&rows).map_err(RereadError::Requirement)?;
+        let held = versions::read(cdr, ehr, latest)
+            .await
             .map_err(RereadError::Requirement)?;
+        let rows = versions::rows(requirement, &held).map_err(RereadError::Unread)?;
         let at = match newest(requirement, &rows, zone) {
             Some(anchor) => stale_at(requirement, &anchor, zone).map_err(RereadError::StaleAt)?,
             None => None,

@@ -10,8 +10,8 @@ use super::{
 };
 use crate::error::{CdrError, Operation, Refusal, RequestId};
 use ferrotask_engine::cdr::{
-    CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, QueryRequest, Rows, StoredQuery,
-    Subject, Template, TemplateId, VersionUid,
+    CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, LifecycleCode, QueryRequest, Rows,
+    StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionUid,
 };
 use http::StatusCode;
 use openehr_its::rest::client::ClientError;
@@ -25,11 +25,13 @@ use openehr_its::rest::generated::definition::{
 };
 use openehr_its::rest::generated::ehr::client::{
     CompositionGetOutcome, ContributionCreateOutcome, EhrClient, EhrGetByIdOutcome,
-    EhrGetBySubjectOutcome,
+    EhrGetBySubjectOutcome, VersionedCompositionVersionGetByIdOutcome,
 };
 use openehr_its::rest::generated::ehr::{
     CompositionGetParams, ContributionCreateParams, EhrGetByIdParams, EhrGetBySubjectParams,
+    VersionedCompositionVersionGetByIdParams,
 };
+use openehr_rm::v1_2::common::change_control::version::Version;
 
 impl CdrPort for ItsRestCdr {
     type Error = CdrError;
@@ -140,6 +142,47 @@ impl CdrPort for ItsRestCdr {
             CompositionGetOutcome::Ok { body, .. } => Some(CompositionVersion::new(body)),
             // NOTE: ITS-REST 1.1.0 composition_get: 204 is a deleted version, and a 404 on a read of the EHR's data is absent inputs (docs/architecture.md 9.1).
             CompositionGetOutcome::NoContent | CompositionGetOutcome::NotFound { .. } => None,
+        })
+    }
+
+    async fn version(
+        &self,
+        ehr: &EhrId,
+        version: &VersionUid,
+    ) -> Result<Option<StoredVersion>, CdrError> {
+        let params = VersionedCompositionVersionGetByIdParams {
+            ehr_id: ehr.as_str().to_owned(),
+            versioned_object_uid: version.object().to_owned(),
+            version_uid: version.as_str().to_owned(),
+            accept: None,
+            content_type: None,
+        };
+        let call = self.prepare(Operation::ReadVersion)?;
+        let outcome = renewing!(call, options => {
+            EhrClient::new(&call.client)
+                .with_options(options)
+                .versioned_composition_version_get_by_id(&params)
+                .await
+        })?;
+        Ok(match outcome {
+            VersionedCompositionVersionGetByIdOutcome::Ok { body, .. } => {
+                // NOTE: RM Common IM, IMPORTED_VERSION: its state, predecessor and data are those of the version it wraps.
+                let version = match body {
+                    Version::OriginalVersion(version) => version,
+                    Version::ImportedVersion(imported) => imported.item,
+                };
+                Some(StoredVersion {
+                    state: LifecycleCode::of(Some(
+                        &version.lifecycle_state.defining_code.code_string,
+                    )),
+                    preceding: version
+                        .preceding_version_uid
+                        .map(|uid| VersionUid::new(uid.value())),
+                    composition: version.data.map(CompositionVersion::new),
+                })
+            }
+            // NOTE: docs/architecture.md section 9.1: a 404 on a read of the EHR's data is absent inputs.
+            VersionedCompositionVersionGetByIdOutcome::NotFound { .. } => None,
         })
     }
 

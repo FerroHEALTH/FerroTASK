@@ -25,7 +25,7 @@ use openehr_cds::draft::cds_3_0::result::data_requirement_readout::DataRequireme
 use openehr_query::ast::SelectQuery;
 use openehr_rm::Generation;
 
-use crate::cdr::{EhrId, Parameter, Query, QueryRequest, StoredQuery};
+use crate::cdr::{EhrId, Parameter, QueryRequest, StoredQuery};
 use crate::retrieve::templates::Templates;
 use crate::temporal::{self, Duration, DurationFault, OutOfRange};
 
@@ -83,6 +83,11 @@ pub enum Fault {
     /// A path does not match the `entry-path` rule (master A, "Paths").
     #[error("{0:?} is no entry path")]
     Path(String),
+    /// A path reads below the entry's `subject`: a requirement reads only
+    /// entries about the subject of the EHR (master06, "Candidates, rows and
+    /// the anchor").
+    #[error("{0:?} reads below the entry's subject")]
+    Subject(String),
     /// An element's RM type is no `DATA_VALUE` of the module's RM release.
     #[error("{0} is no DATA_VALUE type")]
     ElementType(String),
@@ -578,12 +583,11 @@ impl CompiledRequirement {
         &self.path
     }
 
-    /// Returns the stored query a deployment registers for the requirement
-    /// of the artefact whose content hash is `artefact_hash`: the compiled
-    /// AQL under the name [`Query::derived`] gives its path.
+    /// Returns the stored query a deployment registers for the requirement:
+    /// the compiled AQL under the hash of its text ([`StoredQuery::named`]).
     #[must_use]
-    pub fn stored_query(&self, artefact_hash: &[u8; 32]) -> StoredQuery {
-        StoredQuery::new(Query::derived(artefact_hash, &self.path), self.aql.clone())
+    pub fn stored_query(&self) -> StoredQuery {
+        StoredQuery::named(self.aql.clone())
     }
 
     /// Returns the time predicate compiled into the query, when the
@@ -594,21 +598,15 @@ impl CompiledRequirement {
     }
 
     /// Returns the request that runs the requirement's stored query, as a
-    /// deployment of the artefact `artefact_hash` registered it, for the
-    /// EHR `ehr` at the instant `now`, the time predicate's literals among
+    /// deployment registered it, for the EHR `ehr` at the instant `now`, the time predicate's literals among
     /// its parameters.
     ///
     /// # Errors
     ///
     /// Returns [`OutOfRange`] when a window bound leaves the range of a
     /// date-time.
-    pub fn request(
-        &self,
-        artefact_hash: &[u8; 32],
-        ehr: &EhrId,
-        now: &ZonedDateTime,
-    ) -> Result<QueryRequest, OutOfRange> {
-        let mut request = QueryRequest::new(Query::derived(artefact_hash, &self.path));
+    pub fn request(&self, ehr: &EhrId, now: &ZonedDateTime) -> Result<QueryRequest, OutOfRange> {
+        let mut request = QueryRequest::new(self.stored_query().query().clone());
         request.ehr = Some(ehr.clone());
         request.parameters.insert(
             EHR_PARAMETER.to_owned(),

@@ -29,7 +29,7 @@ use ferrotask_cdr::error::{CdrError, Operation};
 use ferrotask_cdr::existence::ExistenceAnswer;
 use ferrotask_engine::cdr::{
     CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, QueryRequest, Rows, StoredQuery,
-    Subject, Template, TemplateId, VersionUid,
+    StoredVersion, Subject, Template, TemplateId, VersionUid,
 };
 use ferrotask_engine::change::{ChangeFeed, FeedDomain, FeedRead};
 use openehr_rm::v1_2::composition::composition::Composition;
@@ -437,6 +437,41 @@ where
             operation: Operation::ReadComposition,
             action: Action::Read,
             name: "composition_get_by_version_uid",
+            subject: DataSubject {
+                ehrs: self.ehrs([ehr]),
+                ..DataSubject::default()
+            },
+            resource: Some(version.as_str().to_owned()),
+            stored_query: None,
+        };
+        self.read_recorded(place, call, ended, evidence, delivered)
+            .await
+    }
+
+    async fn version(
+        &self,
+        ehr: &EhrId,
+        version: &VersionUid,
+    ) -> Result<Option<StoredVersion>, CdrError> {
+        let place = self.reserve(Operation::ReadVersion).await?;
+        let ended = self.port.version(ehr, version).await;
+        let read = ended
+            .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
+            .and_then(|read| read.composition.as_ref());
+        let evidence = match read {
+            Some(read) => Evidence::reached(
+                Basis::Returned,
+                vec![root(read.composition(), Some(version.as_str()))],
+            ),
+            None => Evidence::unreadable(Unreadable::NoObject),
+        };
+        let delivered = ended.as_ref().ok().map(|_| usize::from(read.is_some()));
+        let call = Call {
+            operation: Operation::ReadVersion,
+            action: Action::Read,
+            name: "versioned_composition_version_get_by_id",
             subject: DataSubject {
                 ehrs: self.ehrs([ehr]),
                 ..DataSubject::default()

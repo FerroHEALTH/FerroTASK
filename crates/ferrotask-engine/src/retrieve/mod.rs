@@ -17,7 +17,9 @@
 //! the window, the currency, the selection verdicts, the uncertain-row
 //! rule, the order, the reduction and the cardinality. [`templates`] holds the
 //! deployment's operational templates every path is checked against.
+//! [`versions`] finds the version of each composition the draft reads.
 
 pub mod compile;
 pub mod rows;
 pub mod templates;
+pub mod versions;

@@ -23,7 +23,7 @@ use openehr_proc::draft::proc_2_0::execution::group_execution::GroupExecution;
 use openehr_proc::draft::proc_2_0::execution::task_execution::TaskExecution;
 use openehr_proc::draft::proc_2_0::execution::work_plan_execution::WorkPlanExecution;
 
-use crate::cdr::{CdrPort, EhrId, VersionUid};
+use crate::cdr::{CdrPort, EhrId, LifecycleCode, VersionUid};
 
 /// Why an entry or a commit is refused for the task's patient.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -40,6 +40,9 @@ pub enum PatientRefusal {
     /// patient's EHR.
     #[error("entry {0} is not held in the task's patient's EHR")]
     EntryOutside(usize),
+    /// An entry is in a composition version that is not complete.
+    #[error("an entry is in a composition version that is not complete")]
+    EntryUnfinished,
 }
 
 /// Returns the EHR every entry of `task` belongs to, or `None` when it has
@@ -95,9 +98,17 @@ pub fn commit(home: Option<&HierObjectId>, target: &EhrId) -> Result<(), Patient
 pub struct Placement {
     home: bool,
     entries: Vec<(LocatableRef, bool)>,
+    unfinished: bool,
 }
 
 impl Placement {
+    /// Returns whether an entry held in the task's EHR is in a composition
+    /// version whose lifecycle state is not complete.
+    #[must_use]
+    pub fn unfinished(&self) -> bool {
+        self.unfinished
+    }
+
     /// Returns whether `entry` is one of the placed entries and is held in
     /// the task's EHR.
     #[must_use]
@@ -141,21 +152,38 @@ pub async fn place<C: CdrPort>(
     let Some(home) = home else {
         return Ok(Placement {
             home: false,
+            unfinished: false,
             entries: entries.into_iter().map(|entry| (entry, false)).collect(),
         });
     };
     let ehr = EhrId::new(home.value());
     let mut placed = Vec::with_capacity(entries.len());
+    let mut unfinished = false;
     for entry in entries {
-        let version = VersionUid::new(match &entry.id {
-            UidBasedId::HierObjectId(id) => id.value(),
-            UidBasedId::ObjectVersionId(id) => id.value(),
-        });
-        let held = cdr.composition(&ehr, &version).await?.is_some();
-        placed.push((entry, held));
+        let named = match &entry.id {
+            UidBasedId::ObjectVersionId(id) => Some(VersionUid::new(id.value())),
+            // NOTE: ITS-REST 1.1.0 composition_get: a versioned object's id reads its latest version, whose uid the composition carries.
+            UidBasedId::HierObjectId(id) => cdr
+                .composition(&ehr, &VersionUid::new(id.value()))
+                .await?
+                .and_then(|read| {
+                    let uid = read.composition().uid.as_ref()?;
+                    Some(VersionUid::new(uid.value()))
+                }),
+        };
+        let version = match named {
+            Some(uid) => cdr.version(&ehr, &uid).await?,
+            None => None,
+        }
+        .filter(|version| version.composition.is_some());
+        unfinished |= version
+            .as_ref()
+            .is_some_and(|version| version.state != LifecycleCode::Complete);
+        placed.push((entry, version.is_some()));
     }
     Ok(Placement {
         home: true,
+        unfinished,
         entries: placed,
     })
 }

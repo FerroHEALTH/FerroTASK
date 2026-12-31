@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ferrotask_engine::cdr::{
     CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, QueryRequest, Rows, StoredQuery,
-    Subject, Template, TemplateId, VersionUid,
+    StoredVersion, Subject, Template, TemplateId, VersionUid,
 };
 
 tokio::task_local! {
@@ -51,6 +51,7 @@ enum Call {
     RegisterQuery(StoredQuery),
     Query(QueryRequest),
     Composition(EhrId, VersionUid),
+    Version(EhrId, VersionUid),
     Template(TemplateId),
 }
 
@@ -62,6 +63,7 @@ enum Reply {
     Registered,
     Rows(Rows),
     Composition(Option<CompositionVersion>),
+    Version(Option<StoredVersion>),
     Template(Template),
 }
 
@@ -189,6 +191,7 @@ async fn ask<P: CdrPort + Sync>(cdr: &P, call: &Call) -> Result<Reply, P::Error>
         }
         Call::Query(request) => Reply::Rows(cdr.query(request).await?),
         Call::Composition(ehr, version) => Reply::Composition(cdr.composition(ehr, version).await?),
+        Call::Version(ehr, version) => Reply::Version(cdr.version(ehr, version).await?),
         Call::Template(id) => Reply::Template(cdr.template(id).await?),
     })
 }
@@ -249,6 +252,20 @@ where
         ready(
             match self.answer(Call::Composition(ehr.clone(), version.clone())) {
                 Ok(Reply::Composition(found)) => Ok(found),
+                Ok(_) => Err(AnswerError::Mismatch),
+                Err(error) => Err(error),
+            },
+        )
+    }
+
+    fn version(
+        &self,
+        ehr: &EhrId,
+        version: &VersionUid,
+    ) -> impl Future<Output = Result<Option<StoredVersion>, Self::Error>> + Send {
+        ready(
+            match self.answer(Call::Version(ehr.clone(), version.clone())) {
+                Ok(Reply::Version(found)) => Ok(found),
                 Ok(_) => Err(AnswerError::Mismatch),
                 Err(error) => Err(error),
             },

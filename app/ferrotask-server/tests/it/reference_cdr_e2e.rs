@@ -166,7 +166,7 @@ async fn a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_no
             approve(&stores, b"{}", &TEMPLATE_HASH, "approved").await;
             let deployer =
                 Deployer::new(stores.application.clone(), stores.lane(&stores.application));
-            let queries = [compiled.stored_query(&ARTEFACT)];
+            let queries = [compiled.stored_query()];
             let settings = crate::hooks_e2e::deployment(
                 "org.example::deployed.v1.0.0",
                 &serde_json::json!({}),
