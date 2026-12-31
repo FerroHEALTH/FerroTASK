@@ -286,9 +286,16 @@ fn half_filled(index: usize) -> String {
 // NOTE: CDS 3.0.0 draft master06, "Candidates, rows and the anchor": a saved draft is passed over for the finished version below it, and a draft alone is no candidate; the CDR's own query finds both.
 #[tokio::test]
 async fn a_draft_saved_on_the_cdr_is_passed_over_for_the_finished_version() {
-    if !admitted("a_draft_saved_on_the_cdr_is_passed_over_for_the_finished_version") {
+    const CASE: &str = "a_draft_saved_on_the_cdr_is_passed_over_for_the_finished_version";
+    if !admitted(CASE) {
         return;
     }
+    // NOTE: EHRbase refuses a half-filled draft (#1506) and a query over every version (#1502).
+    deviates_on_ehrbase(&[1506, 1502], CASE, a_draft_is_passed_over()).await;
+}
+
+/// The body of the saved draft's case.
+async fn a_draft_is_passed_over() {
     let cdr = cdr().await.unwrap();
     let seed = seeded(&cdr, 1, 2).await;
     let ehr = &seed.ehrs[0];
