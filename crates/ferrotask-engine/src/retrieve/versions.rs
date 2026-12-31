@@ -62,11 +62,9 @@ pub fn unfinished_request(ehr: &EhrId) -> QueryRequest {
 pub enum Standing {
     /// The version whose entries are candidates.
     Read,
-    /// An incomplete version, or one of a state the draft does not name,
-    /// passed over.
+    /// A version that is not complete, passed over: incomplete, abandoned,
+    /// or in another state or none.
     Unfinished,
-    /// An abandoned version, passed over.
-    Abandoned,
     /// An inactive version, which ended the search.
     Inactive,
 }
@@ -158,8 +156,9 @@ pub async fn read<C: CdrPort + Sync>(
             };
             let standing = match version.state {
                 LifecycleCode::Complete => Standing::Read,
-                LifecycleCode::Incomplete | LifecycleCode::Other => Standing::Unfinished,
-                LifecycleCode::Abandoned => Standing::Abandoned,
+                LifecycleCode::Incomplete | LifecycleCode::Abandoned | LifecycleCode::Other => {
+                    Standing::Unfinished
+                }
                 LifecycleCode::Inactive => Standing::Inactive,
                 LifecycleCode::Deleted => break,
             };
@@ -170,7 +169,7 @@ pub async fn read<C: CdrPort + Sync>(
                     composition,
                 });
             }
-            if matches!(standing, Standing::Unfinished | Standing::Abandoned) {
+            if standing == Standing::Unfinished {
                 next = version.preceding;
             }
         }

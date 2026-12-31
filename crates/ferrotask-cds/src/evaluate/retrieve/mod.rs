@@ -469,8 +469,7 @@ pub(crate) fn retrieve(
             }
             (Standing::Read, false) => &mut passed.other_subject,
             (_, false) => continue,
-            (Standing::Unfinished, true) => &mut passed.incomplete,
-            (Standing::Abandoned, true) => &mut passed.abandoned,
+            (Standing::Unfinished, true) => &mut passed.unfinished,
             (Standing::Inactive, true) => &mut passed.inactive,
         };
         *count = count.saturating_add(1);

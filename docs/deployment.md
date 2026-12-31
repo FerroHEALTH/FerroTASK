@@ -54,6 +54,36 @@ background work within Art 8. The identity asks for the least it needs:
 the scope `system/aql-<name>.crs` of its change query and one
 `system/composition-<template>.r` per watched template for the AQL poll.
 
+The scheduler, the dispatch lane, the callbacks and what a person's act
+starts ask for one token per call, with the scope of that call alone, so
+register these for the client at the authorization server:
+
+| The call | The scope it asks for |
+|---|---|
+| Register the query of a data requirement | `system/aql-<name>.cr` |
+| Run it, or the query for the compositions whose latest version is not finished | `system/aql-<name>.s`, with `system/composition-<template>.r` for each template below |
+| Ask for the lifecycle states of the versions a change event names | the scopes of the two rows above, for its own query |
+| Read a version of a composition | `system/composition-<template>.r` for each template below |
+| Fetch an operational template, as the replay of a restore does | `system/template-<template>.r` |
+| Find the EHR of a person a plan names as a task's focus | `system/composition-*.r` |
+
+The templates are those of the current deployments, of the artefacts of
+executions that have not ended, and of held commit points. A requirement
+that names no template therefore reads, in the background, the
+compositions of these templates only. The names of the queries are
+`eu.ferrotask::` and the SHA-256 of the query's text, so
+you cannot list them ahead. An authorization server that matches openEHR id
+patterns takes `system/aql-eu.ferrotask::*.crs` for every one. FerroSMART
+0.27.1 matches a resource by its whole name or by `*` alone, so there the
+client needs `system/*.crs`. That is wide: whoever holds the client's key can
+ask for a token that reads, creates and searches everything the CDR admits
+this client to. FerroTASK's own tokens carry the scope of their call alone.
+The narrower registration needs FerroSMART to match the patterns
+(FerroHEALTH/FerroSMART#1555).
+
+The last row is what the reference CDR asks of a client that finds an EHR by
+its subject, and only a plan with such a focus needs it.
+
 Every engine commit runs under the service identity too. Its token asks for
 the commit key's query, `system/composition-<template>.r` for each template
 it writes and `system/composition-*.c`: the engine commits a contribution,

@@ -38,7 +38,7 @@ pub struct Ticked {
 pub enum LaneBuildError {
     /// The service identity's CDR client does not build.
     #[error(transparent)]
-    Client(#[from] crate::cdr::ServiceClientError),
+    Client(#[from] ferrotask_cdr::credentials::ServiceClientError),
 }
 
 impl<S: ChangeSink> ChangeLane<S> {
@@ -66,6 +66,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             crate::cdr::location(Arc::clone(&settings)),
         );
         let cdr = crate::cdr::service_cdr(&identity, &settings, None)?.into_cdr();
+        let states = crate::cdr::background_cdr(&identity, &settings, &store)?.into_cdr();
         let config = adapter::Config::new(*identity.tls);
         let poller = Poller::Identity(Box::new(Identity {
             grant: identity.grant,
@@ -77,6 +78,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             settings,
             lane,
             cdr,
+            states,
             poller,
             lookup,
             sink,
@@ -138,6 +140,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             store,
             settings,
             lane,
+            states: cdr.clone(),
             cdr,
             poller,
             lookup,

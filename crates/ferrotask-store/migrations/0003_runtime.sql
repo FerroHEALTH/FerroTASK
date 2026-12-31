@@ -121,6 +121,9 @@ CREATE TABLE work_plan_execution (
 );
 CREATE INDEX work_plan_execution_by_key ON work_plan_execution (key_id);
 CREATE INDEX work_plan_execution_by_artefact ON work_plan_execution (artefact_hash);
+-- The artefacts still run, whose templates the service identity's token asks
+-- read on (ferrotask_store::poll::read_templates).
+CREATE INDEX work_plan_execution_running ON work_plan_execution (artefact_hash) WHERE ended_at IS NULL;
 -- The execution listing's two orders, which a page walks from the place it
 -- continues after (ferrotask_store::execution::listing::listed).
 CREATE INDEX work_plan_execution_listing ON work_plan_execution (created_at, execution_id);

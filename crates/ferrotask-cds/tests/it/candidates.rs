@@ -101,6 +101,11 @@ fn related(code: &str, rubric: &str) -> Value {
 /// Evaluates the example over a CDR that holds `histories`, its query
 /// answering the latest version of each that holds an entry.
 async fn evaluated(histories: Vec<(&str, History)>) -> Evaluation {
+    edited(histories, None).await
+}
+
+/// Evaluates as [`evaluated`] does, with the composition `open` in a form.
+async fn edited(histories: Vec<(&str, History)>, open: Option<Value>) -> Evaluation {
     let module = loaded(&example());
     let ehr = EhrId::new(EHR);
     let mut cdr = FixtureCdr::default();
@@ -130,14 +135,16 @@ async fn evaluated(histories: Vec<(&str, History)>) -> Evaluation {
             );
         }
     }
-    evaluate(&module, cdr, rows).await
+    evaluate(&module, cdr, rows, open).await
 }
 
-/// Evaluates `module` over `cdr`, whose compiled query answers `rows`.
+/// Evaluates `module` over `cdr`, whose compiled query answers `rows`, with
+/// the composition `open` in a form.
 async fn evaluate(
     module: &LoadedModule,
     cdr: FixtureCdr,
     rows: Vec<Vec<Box<serde_json::value::RawValue>>>,
+    open: Option<Value>,
 ) -> Evaluation {
     let ehr = EhrId::new(EHR);
     let case = &module.module().test_cases.as_ref().expect("cases")[0];
@@ -168,9 +175,13 @@ async fn evaluate(
     let now = "2026-03-31T10:00:00+00:00[UTC]"
         .parse::<jiff::ZonedDateTime>()
         .expect("an instant");
-    let read = Ehr::read(module, (&ehr, &now), &cdr)
+    let mut read = Ehr::read(module, (&ehr, &now), &cdr)
         .await
         .expect("the EHR reads");
+    if let Some(open) = open {
+        let open = serde_json::from_value(open).expect("a composition");
+        read.edit(1, &open).expect("the form's composition reads");
+    }
     ferrotask_cds::evaluate::evaluate_rendering(
         module,
         &admitted,
@@ -308,6 +319,26 @@ async fn a_draft_alone_is_unknown_and_never_an_empty_list() {
 async fn a_version_in_no_named_state_alone_is_unknown() {
     let evaluation = evaluated(vec![(OBJECT, vec![("999", Some(diagnoses()))])]).await;
     assert_eq!(only("unfinished", 2), told(&evaluation));
+}
+
+#[tokio::test]
+async fn an_abandoned_version_alone_is_unknown_and_never_an_empty_list() {
+    let evaluation = evaluated(vec![(OBJECT, vec![("801", Some(diagnoses()))])]).await;
+    assert_eq!(only("unfinished", 2), told(&evaluation));
+    assert!(!evaluation.inputs_present);
+}
+
+// NOTE: CDS 3.0.0 draft master06, "The composition being edited": the form's content stands in place of every saved version of its composition, a saved draft and its count included.
+#[tokio::test]
+async fn the_composition_open_in_a_form_replaces_its_own_saved_draft() {
+    let mut open = diagnoses();
+    open["uid"] = json!({"_type": "OBJECT_VERSION_ID", "value": uid(OBJECT, 1)});
+    let evaluation = edited(vec![(OBJECT, vec![("553", Some(diagnoses()))])], Some(open)).await;
+    assert_eq!(
+        (ValueState::Present, None, Vec::new(), Vec::new()),
+        told(&evaluation)
+    );
+    assert_eq!(2, evaluation.result.inputs.iter().flatten().count());
 }
 
 #[tokio::test]

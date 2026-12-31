@@ -5,7 +5,9 @@
 //! retrieve", steps 3 to 8, with master05 "Windows and currency").
 
 use ferrotask_engine::retrieve::compile::CompiledRequirement;
-use ferrotask_engine::retrieve::rows::{Anchor, Retrieved, Row, Selection, Value, retrieve};
+use ferrotask_engine::retrieve::rows::{
+    Anchor, ONLY_UNFINISHED, PassedOver, Retrieved, Row, Selection, Value, retrieve,
+};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use openehr_cds::draft::cds_3_0::result::exclusion_reason::ExclusionReason;
@@ -389,6 +391,32 @@ fn cardinality_one_with_several_rows_is_ambiguous() {
 fn cardinality_many_with_no_row_is_the_empty_list() {
     let requirement = hba1c(r#", "cardinality": "many""#);
     assert_eq!(Value::Many(Vec::new()), run(&requirement, Vec::new()).value);
+}
+
+// NOTE: CDS 3.0.0 draft master06, "Cardinality and reduction": an entry in a version that is not complete makes a value with no row unknown, with either cardinality.
+#[test]
+fn an_entry_passed_over_makes_a_value_with_no_row_unknown() {
+    let passed = [
+        PassedOver {
+            unfinished: 1,
+            ..PassedOver::default()
+        },
+        PassedOver {
+            inactive: 1,
+            ..PassedOver::default()
+        },
+    ];
+    for cardinality in ["", r#", "cardinality": "many""#] {
+        for passed in passed {
+            assert_eq!(
+                Value::Unknown(UnknownReason::Other(ONLY_UNFINISHED.to_owned())),
+                run(&hba1c(cardinality), Vec::new())
+                    .with_passed_over(passed)
+                    .value,
+                "{cardinality} {passed:?}"
+            );
+        }
+    }
 }
 
 #[test]

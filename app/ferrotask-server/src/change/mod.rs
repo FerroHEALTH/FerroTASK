@@ -125,6 +125,9 @@ pub struct ChangeLane<S> {
     settings: Arc<SettingsCache>,
     lane: Arc<Lane>,
     cdr: ItsRestCdr,
+    /// The client that asks for the lifecycle states of a contribution, each
+    /// call under its own scope.
+    states: ItsRestCdr,
     poller: Poller,
     lookup: Arc<LookupKeys>,
     sink: S,

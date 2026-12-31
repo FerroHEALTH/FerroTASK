@@ -262,7 +262,7 @@ impl<S: ChangeSink> ChangeLane<S> {
             }) {
                 continue;
             }
-            let cdr = self.recorded(self.cdr.clone());
+            let cdr = self.recorded(self.states.clone());
             let mut registered = self.committed.lock().await;
             if !*registered {
                 cdr.register_query(&poll::committed()).await?;

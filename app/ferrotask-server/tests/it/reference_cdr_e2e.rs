@@ -23,6 +23,7 @@ use ferrotask_engine::history::{Attribution, Header};
 use ferrotask_engine::populate::{PopulateError, Read, populate};
 use ferrotask_engine::retrieve::compile::{CompiledRequirement, Fault, Reader};
 use ferrotask_engine::retrieve::templates::Templates;
+use ferrotask_engine::retrieve::versions::{self, Standing};
 use ferrotask_operator_api::settings::Group;
 use ferrotask_server::change::ChangeLane;
 use ferrotask_server::deploy::{Deployer, Request};
@@ -32,7 +33,7 @@ use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_server::watch::Watches;
 use ferrotask_testkit::containers::{Cdr, cdr};
 use ferrotask_testkit::seed::{
-    NOTE_ARCHETYPE, NOTE_TEXT_PATH, Plan, RM_VERSION, Seeded, Seeder, TEMPLATE_ID, subject,
+    NOTE_ARCHETYPE, NOTE_TEXT_PATH, Plan, RM_VERSION, Seeded, Seeder, TEMPLATE_ID, note, subject,
 };
 use ferrotask_testkit::systems::FixtureSystems;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -263,6 +264,44 @@ async fn a_composition_committed_as_rm_1_1_0_reads_back_unchanged() {
         Some(TEMPLATE_ID),
         details.template_id.as_ref().map(|id| id.value.as_str())
     );
+}
+
+// NOTE: CDS 3.0.0 draft master06, "Candidates, rows and the anchor": a saved draft is passed over for the finished version below it, and a draft alone is no candidate; the CDR's own query finds both.
+#[tokio::test]
+async fn a_draft_saved_on_the_cdr_is_passed_over_for_the_finished_version() {
+    if !admitted("a_draft_saved_on_the_cdr_is_passed_over_for_the_finished_version") {
+        return;
+    }
+    let cdr = cdr().await.unwrap();
+    let seed = seeded(&cdr, 1, 2).await;
+    let ehr = &seed.ehrs[0];
+    let seeder = Seeder::new(cdr.base_url()).unwrap();
+    let over = seeder
+        .draft(&ehr.ehr_id, Some(&ehr.versions[0]), &note(7))
+        .await
+        .unwrap();
+    let alone = seeder.draft(&ehr.ehr_id, None, &note(8)).await.unwrap();
+    let adapter = adapter(&cdr);
+    adapter
+        .register_query(&versions::unfinished_query())
+        .await
+        .unwrap();
+    let held = versions::read(&adapter, &ehr.ehr_id, vec![ehr.versions[1].clone()])
+        .await
+        .unwrap();
+    let mut read: Vec<_> = held
+        .iter()
+        .map(|version| (version.uid.as_str().to_owned(), version.standing))
+        .collect();
+    read.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut expected = vec![
+        (ehr.versions[0].as_str().to_owned(), Standing::Read),
+        (over.as_str().to_owned(), Standing::Unfinished),
+        (ehr.versions[1].as_str().to_owned(), Standing::Read),
+        (alone.as_str().to_owned(), Standing::Unfinished),
+    ];
+    expected.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(expected, read);
 }
 
 /// An external variable of every note's text, populated by the stored

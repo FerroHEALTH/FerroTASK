@@ -58,7 +58,10 @@ async fn cdr(server: &MockServer) -> ServiceCdr {
     ServiceCdr::new(&config, move || Some(url.clone()), token).unwrap()
 }
 
-async fn lane(stores: &Stores, server: &MockServer) -> (ChangeLane<Watches>, ItsRestFeed) {
+pub(crate) async fn lane(
+    stores: &Stores,
+    server: &MockServer,
+) -> (ChangeLane<Watches>, ItsRestFeed) {
     let cdr = cdr(server).await;
     let feed = ItsRestFeed::new(cdr.cdr().clone(), Reader::new("ferrotask").unwrap());
     let lane = ChangeLane::with_cdr(
@@ -384,9 +387,7 @@ async fn a_poll_registers_its_query_runs_it_from_the_position_and_moves_it() {
     let server = MockServer::start().await;
     stores_query()
         .and(query_param("query_type", "AQL"))
-        .and(wiremock::matchers::body_string(
-            ferrotask_engine::change::poll::AQL,
-        ))
+        .and(wiremock::matchers::body_string(poll::stored().aql()))
         .respond_with(ResponseTemplate::new(200))
         .expect(1)
         .mount(&server)

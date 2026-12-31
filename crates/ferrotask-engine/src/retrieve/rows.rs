@@ -196,7 +196,7 @@ pub const UNFINISHED: &str = "unfinished";
 pub const INACTIVE: &str = "inactive";
 
 /// `UNKNOWN_REASON.only_unfinished`: no row remains, and an entry was passed
-/// over in an incomplete or inactive version.
+/// over in a version that is not complete.
 pub const ONLY_UNFINISHED: &str = "only_unfinished";
 
 /// The entries of a requirement that are no candidates (master06, "The
@@ -205,11 +205,9 @@ pub const ONLY_UNFINISHED: &str = "only_unfinished";
 pub struct PassedOver {
     /// Entries about another person than the subject of the EHR.
     pub other_subject: u32,
-    /// Entries in an incomplete version, or in one of a state the draft does
-    /// not name.
-    pub incomplete: u32,
-    /// Entries in an abandoned version.
-    pub abandoned: u32,
+    /// Entries in an incomplete or abandoned version, or in one of another
+    /// state or none.
+    pub unfinished: u32,
     /// Entries in an inactive version.
     pub inactive: u32,
 }
@@ -227,21 +225,21 @@ impl<R> Retrieved<R> {
     /// Returns this outcome with the entries `passed` that were no
     /// candidates counted by reason.
     ///
-    /// When no row remains and one of them is in an incomplete or inactive
-    /// version, the value is unknown with either cardinality: an empty list
+    /// When no row remains and one of them is in a version that is not
+    /// complete, the value is unknown with either cardinality: an empty list
     /// would tell a rule that nothing is recorded (master06, "The retrieve",
     /// "Cardinality and reduction").
     #[must_use]
     pub fn with_passed_over(mut self, passed: PassedOver) -> Self {
         self.exclusions.other_subject = passed.other_subject;
-        self.exclusions.unfinished = passed.incomplete.saturating_add(passed.abandoned);
+        self.exclusions.unfinished = passed.unfinished;
         self.exclusions.inactive = passed.inactive;
         let empty = match &self.value {
             Value::Absent => true,
             Value::Many(rows) => rows.is_empty(),
             Value::One(_) | Value::Unknown(_) => false,
         };
-        if empty && (passed.incomplete > 0 || passed.inactive > 0) {
+        if empty && (passed.unfinished > 0 || passed.inactive > 0) {
             self.value = Value::Unknown(UnknownReason::Other(ONLY_UNFINISHED.to_owned()));
         }
         self
