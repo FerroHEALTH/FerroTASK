@@ -154,7 +154,7 @@ pub struct Page {
 /// A result set the poller does not read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PollError {
-    /// The columns are not those [`AQL`] selects, in order.
+    /// The columns are not those the change query selects, in order.
     #[error("the change query answered other columns")]
     Columns,
     /// A cell is not of its column's shape.
