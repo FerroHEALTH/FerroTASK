@@ -159,9 +159,10 @@ where
     }
 }
 
-/// Asks the CDR for the composition that carries `key` in the EHR `ehr`, in
-/// the versions `reads` names, and returns the first version of it that
-/// does: FerroTASK creates compositions only, so that one is its commit.
+/// Asks the CDR for the composition that carries `key` in the EHR `ehr`.
+///
+/// It reads the versions `reads` names and returns the first that carries
+/// the key: FerroTASK creates compositions only, so that one is its commit.
 ///
 /// A composition the CDR deleted for good, or one restricted for the
 /// service identity, answers nothing, as a key never written does.
@@ -243,8 +244,10 @@ pub fn key_request(ehr: &EhrId, key: &CommitKey, reads: Reads) -> QueryRequest {
 }
 
 /// Returns the stored query that finds the composition carrying a commit
-/// key in the versions `reads` names, named in `eu.ferrotask` by the hex
-/// SHA-256 of its text, so one name never holds two texts (section 9.2).
+/// key in the versions `reads` names.
+///
+/// It is named in `eu.ferrotask` by the hex SHA-256 of its text, so one name
+/// never holds two texts (section 9.2).
 #[must_use]
 pub fn key_query(reads: Reads) -> StoredQuery {
     StoredQuery::named(openehr_query::printer::to_aql(&key_select(reads), None))

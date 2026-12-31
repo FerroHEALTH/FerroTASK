@@ -66,8 +66,6 @@ INSERT INTO lookup_key (lookup_key_id) VALUES (NULL);
 -- nothing. WORK_PLAN_EXECUTION.history_head is read from history_segment.
 CREATE TABLE work_plan_execution (
   execution_id uuid PRIMARY KEY,
-  -- When the row was made, which tells an execution a restore brought back.
-  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
   subject_kind text NOT NULL CHECK (subject_kind IN ('individual', 'group')),
   status text NOT NULL CHECK (
