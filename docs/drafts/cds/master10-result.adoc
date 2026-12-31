@@ -179,7 +179,7 @@ h|Attribute h|Type h|Card. h|Meaning
 |`uncertain_window` |A partial anchor time straddles the window.
 |`uncertain_selection` |A selection expression was unknown for a row.
 |`uncertain_currency` |A date anchor's day contains the currency limit, so the row may or may not be stale.
-|`only_unfinished` |No row remains, and an entry was passed over in an incomplete or inactive version.
+|`only_unfinished` |No row remains, and an entry was passed over in a version that is not complete: incomplete, abandoned, inactive, or in another state or none.
 |===
 
 === VALUE_STATE enumeration
