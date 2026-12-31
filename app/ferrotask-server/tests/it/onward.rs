@@ -381,3 +381,18 @@ async fn a_refused_exchange_keeps_its_upstream_status() {
     );
     assert_eq!(0, case.cdr_calls().await);
 }
+
+// NOTE: RFC 6749 §5.2: `invalid_scope` is a scope the server does not grant, here one of the ceiling.
+#[tokio::test]
+async fn an_exchange_refused_for_its_scope_names_the_ceiling() {
+    let case = Case::start(Some("user/composition-*.cr user/aql-*.crs")).await;
+    case.exchanging(Some(
+        ResponseTemplate::new(400).set_body_json(json!({"error": "invalid_scope"})),
+    ))
+    .await;
+    let (status, body) = case.read_twice().await;
+    assert_eq!(StatusCode::BAD_GATEWAY, status, "{body}");
+    let detail = body["detail"].as_str().unwrap();
+    assert!(detail.contains("scope_ceiling"), "{body}");
+    assert!(detail.contains("docs/deployment.md"), "{body}");
+}

@@ -108,6 +108,8 @@ unread or missing every A2b action becomes an A2a proposal and the health
 document's `cdr_declaration` indicator says why. Turning `unattended_clinical`
 on is refused against a CDR that answered without the declaration.
 
+### A person's call to the CDR
+
 A call made for a person reaches the CDR under a token exchanged for that
 person (RFC 8693) at the CDR's authorization server. Set
 `[credentials.onward]`, `ferrohealth-smart`'s onward table naming that
@@ -115,7 +117,10 @@ server and the CDR's audience; FerroTASK authenticates to it as the
 `[credentials.service_cdr]` client with `private_key_jwt`. The scope it asks
 for is the `cdr` runtime setting's `scope_ceiling`, so each person whose call
 reaches the CDR holds every scope it names: FerroSMART refuses the exchange of
-one who does not, and the call answers `502`.
+one who does not, and the call answers `502` and names the ceiling. Where the
+ceiling leaves out a scope a call needs, the CDR refuses that call alone, and
+the `502` names the scope. Nothing is written then. The start and all
+background work use the service identity and go on.
 
 The ceiling FerroTASK needs is `user/composition-*.cr`, `user/template-*.r` and
 `user/aql-*.crs`: it reads and commits compositions, reads the templates a plan
