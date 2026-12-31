@@ -9,7 +9,8 @@
 //! privacy-role request and candidate confirmation queues its subject's
 //! erasure again under its original entry, each decision decides its
 //! candidate when the restored store holds it undecided, and each feed
-//! `erase` request the replay queued stands. An entry whose subject key the
+//! `erase` request the replay queued stands. Each erasure the whole sink names,
+//! from any time, is queued too when the store holds its subject key. An entry whose subject key the
 //! restored store does not hold is recorded in `erasure_replay_missing`, so
 //! the restore report lists it and the privacy role can make the request
 //! again by EHR id. The queue is then drained as `erasure run --pending`

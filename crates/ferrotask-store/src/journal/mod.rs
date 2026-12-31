@@ -203,7 +203,8 @@ pub struct SinkView {
 /// One replica's view of the sink, refreshed by its publisher and its tick.
 ///
 /// The sink only grows, so a stale highest entry never shows a difference
-/// that is not there (section 8.5, "The check").
+/// that is not there (section 8.5, "The check"). A lift is the exception: the
+/// sink may be another one by then, so [`Watch::reset`] takes what it read.
 #[derive(Debug)]
 pub struct Watch {
     view: Mutex<SinkView>,
