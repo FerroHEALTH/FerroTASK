@@ -165,7 +165,6 @@ fn cdr(module: &LoadedModule, case: &TestCase) -> FixtureCdr {
     for requirement in module.requirements() {
         let query: Query = requirement
             .request(
-                &module.content_hash(),
                 &ehr,
                 &"2026-03-31T10:00:00+00:00[UTC]"
                     .parse::<jiff::ZonedDateTime>()

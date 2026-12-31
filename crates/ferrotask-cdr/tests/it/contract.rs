@@ -510,6 +510,10 @@ async fn a_commit_posts_a_contribution_and_reads_its_uid_from_the_etag() {
 
 // NOTE: ITS-REST 1.1.0 versioned_composition_version_get_by_id; RM Common IM: a deleted version has no data, and an imported one has the state of the version it wraps.
 #[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures are the wire's JSON"
+)]
 async fn a_version_is_read_with_its_state_and_its_predecessor() {
     use ferrotask_engine::cdr::LifecycleCode;
     let object = VERSION.split("::").next().unwrap();

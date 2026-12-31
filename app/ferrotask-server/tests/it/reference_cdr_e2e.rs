@@ -192,7 +192,6 @@ async fn a_deployed_requirement_compiles_against_the_seeded_cdr_and_reads_its_no
                     .query(
                         &compiled
                             .request(
-                                &ARTEFACT,
                                 &ehr.ehr_id,
                                 &"2026-03-31T10:00:00+00:00[UTC]"
                                     .parse::<jiff::ZonedDateTime>()

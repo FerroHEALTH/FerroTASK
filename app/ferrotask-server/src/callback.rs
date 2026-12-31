@@ -151,9 +151,8 @@ impl Refusal {
             Self::NoOpenDispatch => proc::CORRELATION,
             Self::Conflict | Self::NoTransition => proc::STATE,
             Self::Entries => proc::ENTRIES,
-            Self::Unfinished => proc::COMMIT,
             Self::Output(OutputRefusal::NoCall | OutputRefusal::Outputs(_)) => proc::PARAMETER,
-            Self::Output(_) => proc::COMMIT,
+            Self::Unfinished | Self::Output(_) => proc::COMMIT,
             Self::Unavailable(_) => proc::UNAVAILABLE,
             Self::Failed(_) => proc::FAILED,
         }

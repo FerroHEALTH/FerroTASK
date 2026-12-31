@@ -13,6 +13,7 @@
 
 #[cfg(test)]
 mod candidates;
+#[cfg(test)]
 mod conformance;
 #[cfg(test)]
 mod deployment;

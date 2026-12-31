@@ -194,7 +194,10 @@ async fn evaluate(
 
 /// The state of the diagnoses with its reason, the uids of the versions
 /// read, and the entries left out by reason.
-fn told(evaluation: &Evaluation) -> (ValueState, Option<String>, Vec<String>, Vec<(String, i32)>) {
+type Told = (ValueState, Option<String>, Vec<String>, Vec<(String, i32)>);
+
+/// What `evaluation` says of the diagnoses.
+fn told(evaluation: &Evaluation) -> Told {
     let result = &evaluation.result;
     let state = result
         .requirement_states
@@ -223,7 +226,7 @@ fn told(evaluation: &Evaluation) -> (ValueState, Option<String>, Vec<String>, Ve
 }
 
 /// What [`told`] gives for a value that is unknown because of `reason`.
-fn only(reason: &str, count: i32) -> (ValueState, Option<String>, Vec<String>, Vec<(String, i32)>) {
+fn only(reason: &str, count: i32) -> Told {
     (
         ValueState::Unknown,
         Some("only_unfinished".to_owned()),
