@@ -48,7 +48,7 @@ fn token(server: &MockServer) -> ServiceToken {
         "ferrotask-service".to_owned(),
         "test-secret".to_owned().into(),
     );
-    grant.scope = Some(asked());
+    grant.scope = Some(requested());
     ServiceToken::new(grant).unwrap()
 }
 

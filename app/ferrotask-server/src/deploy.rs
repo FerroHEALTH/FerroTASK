@@ -381,7 +381,7 @@ impl Deployer {
             .await?
             .map_err(DeployError::Unready)?;
         drop(conn);
-        for stored in &request.stored_queries {
+        for stored in request.stored_queries {
             cdr.register_query(stored)
                 .await
                 .map_err(|source| DeployError::Register {
