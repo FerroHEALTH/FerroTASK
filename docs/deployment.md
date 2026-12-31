@@ -49,46 +49,44 @@ the CDR must bind a system caller by every restriction in force, whoever it
 names, as the reference CDR does and declares with
 `ferroehr-restriction-binds-system` in its SMART discovery document. A CDR
 that exempts service clients from restrictions cannot run FerroTASK's
-background work within Art 8. The identity asks for the least it needs:
-`__ferroehr.outbox` for the change feed, or
-`system/aql-eu.ferrotask::changes_since.crs` and one
-`system/composition-<template>.r` per watched template for the AQL poll.
+background work within Art 8.
 
-The scheduler, the dispatch lane, the callbacks and what a person's act
-starts ask for one token per call, with the scope of that call alone, so
-register these for the client at the authorization server:
+The identity asks for the least it needs: each background call takes a token
+with the scopes of that call alone. Register these for the client at the
+authorization server:
 
 | The call | The scope it asks for |
 |---|---|
+| Read the change feed, where the deployment sets one | `__ferroehr.outbox` |
 | Register the query of a data requirement | `system/aql-<name>.cr` |
 | Run it | `system/aql-<name>.s`, with `system/composition-<template>.r` for each template below |
 | Read a composition that a callback or a task names | `system/composition-<template>.r` for each template below |
 | Fetch an operational template, as the replay of a restore does | `system/template-<template>.r` |
 | Find the EHR of a person a plan names as a task's focus | `system/composition-*.r` |
+| Commit an engine's entry | `system/aql-<name>.crs` for the commit key's query, `system/composition-*.c`, and `system/composition-<template>.r` for each template it writes |
+| Poll for changes with AQL, and read after a restore the commits the store lost | `system/aql-<name>.crs`, with `system/composition-<template>.r` for each watched template and each template committed |
 
 The templates are those of the current deployments, of the artefacts of
 executions that have not ended, and of held commit points. A requirement
 that names no template therefore reads, in the background, the
-compositions of these templates only. The names of the queries are
-`eu.ferrotask::` and a hash of the artefact and the requirement's place, so
-you cannot list them ahead. An authorization server that matches openEHR id
-patterns takes `system/aql-eu.ferrotask::*.crs` for every one. FerroSMART
-0.27.1 matches a resource by its whole name or by `*` alone, so there the
-client needs `system/*.crs`. That is wide: whoever holds the client's key can
+compositions of these templates only. Each `<name>` is one FerroTASK
+derives in the namespace `eu.ferrotask`, so you cannot list them ahead. An
+authorization server that matches openEHR id patterns takes
+`system/aql-eu.ferrotask::*.crs` for every one. FerroSMART 0.27.1 matches a
+resource by its whole name or by `*` alone, so there the client needs
+`system/*.crs`. That is wide: whoever holds the client's key can
 ask for a token that reads, creates and searches everything the CDR admits
 this client to. FerroTASK's own tokens carry the scope of their call alone.
 The narrower registration needs FerroSMART to match the patterns
 (FerroHEALTH/FerroSMART#1555).
 
-The last row is what the reference CDR asks of a client that finds an EHR by
-its subject, and only a plan with such a focus needs it.
+`system/composition-*.r` is what the reference CDR asks of a client that finds
+an EHR by its subject, and only a plan with such a focus needs it.
 
 Every engine commit runs under the service identity too. Its token asks for
-the commit key's query, `system/composition-<template>.r` for each template
-it writes and `system/composition-*.c`: the engine commits a contribution,
-which the reference CDR admits only under create on every template. On the
-reference CDR it needs two grants beside the change feed's, each admitted
-by `[authz.grants] allowed`:
+create on every template, `system/composition-*.c`, since the engine commits a
+contribution, which the reference CDR admits only so. On the reference CDR it
+needs two grants beside the change feed's, each admitted by `[authz.grants] allowed`:
 
 - `commit_composition`, with the origin `relay` and a `facility` for each
   facility its plans commit for, since the CDR admits a system client's

@@ -3329,7 +3329,10 @@
                 "outside_window",
                 "stale",
                 "selection_element_absent",
-                "not_selected"
+                "not_selected",
+                "other_subject",
+                "unfinished",
+                "inactive"
             ]
         },
         "EXCLUSION_RECORD": {
@@ -5177,7 +5180,8 @@
                 "ambiguous",
                 "uncertain_window",
                 "uncertain_selection",
-                "uncertain_currency"
+                "uncertain_currency",
+                "only_unfinished"
             ]
         },
         "VALIDATION_REPORT": {

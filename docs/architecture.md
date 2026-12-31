@@ -1578,7 +1578,7 @@ journal key of the role allowed to make it:
 
 | Role and key | Entry types |
 |---|---|
-| application | each artefact upload, with its canonical bytes, a decision module's `authentication` and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each definition's lifecycle move; each halt and its release, the global halt included; each operator's release or discard of a commit point a halt held (25.10); safe mode entered and its lift; each `deployment` change, with the version's settings whole; each `user_mapping` proposal, approval and retirement; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each contest and each reviewer's outcome on a contested score |
+| application | each artefact upload, with its canonical bytes, a decision module's `authentication` and the hashes of the OPTs it compiled against; each approval and retirement; each grant enabled or withdrawn; each definition's lifecycle move; each halt and its release, the global halt included; each operator's release or discard of a commit point a halt held (25.10); each operator's retry of a `commit pending` point (`commit_point_retry`: the commit id, the artefact hash, the operator and the time), whose replay changes no point; safe mode entered and its lift; each `deployment` change, with the version's settings whole; each `user_mapping` proposal, approval and retirement; each runtime setting's proposal, approval, refusal and withdrawal, and each settings migration (25.11); each erasure request from a CDR `erase` event; each contest and each reviewer's outcome on a contested score |
 | privacy | each privacy-role erasure request; each confirmation and dismissal of a candidate; the completion of `erasure replay` |
 | signer | each restore epoch, which enters safe mode when it is not yet set, and its lost-instance record (below); each fork record of `journal resolve-fork` (below); each segment anchor and the state checkpoint after it (below) |
 
@@ -2094,18 +2094,18 @@ that crate's canonical printer with no string joining, and it reads every
 candidate entry of the requirement's archetype in one EHR, parameterised by
 EHR id. Every path is checked at load against the deployment's operational
 templates. A window or a currency adds the draft's time predicate, whose
-literals each request fills at its instant. The query is ordered by the
-version uid and read in pages until a short page (draft "Paging"); the
-engine applies the window, the currency, the selection, the uncertain-row
-rule, the order, the reduction and the cardinality.
+literals each request fills at its instant. The query is ordered by the version uid and read in pages until a short page (draft "Paging"); the engine applies the subject, the version, the window, the currency, the selection, the uncertain-row rule, the order, the reduction and the cardinality.
+**Whose entry, and which version.** The retrieve decides both before the window, so every CDR gives the same answer; a predicate in the AQL only narrows. An entry counts when `ENTRY.subject` is a `PARTY_SELF` or a `PARTY_RELATED` coded `openehr::0` (self); every other one is counted as `other_subject`. A definition that reads below an entry's `subject` is refused at load.
+A composition is read in its latest version when that is 532, and otherwise in the nearest 532 version below it; 523 and 800 end the search. RM Release-1.1.0 knows 532, 553 and 523; 800 and 801 come from RM development and TERM Release-3.0.0. One query per evaluation finds the compositions whose latest version is not known to be 532, and the versions below are read by `preceding_version_uid` (ITS-REST 1.1.0, `versioned_composition`).
+When only unfinished or inactive entries remain the value is unknown (`only_unfinished`), for a list too, and the evaluation counts what was left out by reason. The rules are the CDS draft's (master06), our own design.
 A terminology function in a selection is never compiled into AQL either:
 the engine evaluates the selection on each row after the read (5.4).
 
 A Task Planning `QUERY_CALL` runs only the stored query its `query_name`
 and `query_version` name. The AQL a data requirement compiles to is
 registered as a stored query when its artefact is deployed, through `PUT /definition/query/{qualified_query_name}/{version}`, in the
-namespace `eu.ferrotask` under the hex SHA-256 of the artefact's content
-hash and the requirement's JSON pointer, at version `1.0.0`. A `409` is a
+namespace `eu.ferrotask` under the hex SHA-256 of its AQL text, at version `1.0.0`, as every stored query FerroTASK registers: a changed text is a new name, so an upgraded server never runs the old text and is never refused for it. A start registers the queries of the current deployments before it evaluates. A
+`409` is a
 registration only when the stored version reads back the same text, and a
 failed registration leaves no deployment. The retrieve runs only that
 stored version, and the CDR port has no ad hoc query. FerroTASK's own
@@ -2118,8 +2118,8 @@ reads the reference CDR's change feed where the deployment has one, and polls
 with AQL where it does not. The change feed is the reference CDR's own design:
 a `read_change_feed` grant names a reader whose cursor moves over the CDR's
 event outbox. FerroTASK's adapter is labelled as an extension. AQL polling
-over `commit_audit/time_committed` is the portable baseline every ITS-REST
-CDR supports. A change event names an EHR and a composition; the
+over `commit_audit/time_committed` is the portable baseline every ITS-REST CDR supports. It reads `VERSION v[ALL_VERSIONS]` with the lifecycle state, so a version finished between two polls is seen below a later draft. A 532, 800 or 523 version is a change; a 553 or 801 one marks no module, starts no evaluation and re-reads no watch.
+The change feed's event carries no state, so the lane reads the version before it acts on it. A change event names an EHR and a composition; the
 change lane matches it against the watch index below, and the engine
 reads again each watched variable it can affect. FerroTASK's
 own design, the same split FerroBRIDGE's ETL makes between its batch path
@@ -2343,7 +2343,7 @@ commits are stored as commit points (below). The mechanism is
   a system task and a termination record are the engine's commits, made
   with no person's action. Each is a stored commit point and commits under
   the service identity (9.5). A task's capture data set and a performed
-  task's entries are a performer's commits. Each is made only inside that
+  task's entries are a performer's commits; `finish` refuses a composition or an entry of a version that is not 532 with `P-COMMIT`, before it commits. Each is made only inside that
   performer's own request, under the performer's exchanged token, and is
   never stored for retry. The task's transition is recorded only after the
   CDR accepts the commit. If the commit fails, the performer gets the typed
@@ -2387,7 +2387,7 @@ logs and access control see the clinician:
   (`client::assertion`) signed with an ML-DSA-65 key (RFC 9964 §5, section
   26), with a certificate-bound token over mTLS (RFC 8705) where the
   deployment configures it, and never a shared client secret. The
-  CDR reads it as a system caller. Section 11.3 says what that identity may
+  CDR reads it as a system caller. Each call asks for its own scope (SMART on openEHR, Resource Scopes): a query `system/aql-<name>`, the rows it returns and a version read `system/composition-<template>.r`, a template `system/template-<template>.r`. A requirement that names no template asks for `system/composition-*.r`, since every composition of the EHR is its candidate. A lane whose granted scope lacks one it asked for fails with a typed error and evaluates nothing. The text gives a contribution and an EHR lookup no resource type; the reference CDR asks `system/composition-*.c` and `system/composition-*.r` for them. Section 11.3 says what that identity may
   see, how the CDR's assurance minimum treats it, and what its reads may
   lead to. The erasure reconciliation of section 8.5 runs under the privacy
   role's own CDR client identity, not this one.
@@ -2674,7 +2674,7 @@ controller. FerroTASK's own design under GDPR Art 22(3).
 - **Every input present.** An A2b output is committed or applied only when
   its value is present (`A-VALUE`) and every input and data requirement of
   the module was read present, and none unknown (6.3), in that evaluation
-  (`A-INPUTS`). The check runs on the evaluation's inputs, apart from the
+  (`A-INPUTS`). A list with no row, and a requirement that counts an `unfinished` or `inactive` entry, is not read present. The check runs on the evaluation's inputs, apart from the
   module's logic. If any is absent, for whatever reason (no data, a
   restriction, a `404`), nothing is committed and no priority is set, and
   the decision record names the absent input. A module's own logic can
@@ -4752,7 +4752,7 @@ carries a clinical value, an EHR id or a token.
   moves to a visible `commit pending` state, shown in the console's queues
   (section 12), and is never dropped. It is retried every
   `commit_retry_cap_seconds` by the commit lane of `serve`, or at once by
-  an operator action (`ferrotask_store::commit::retry_now`), with
+  an operator action (`ferrotask_store::commit::retry_now`), which moves no `intent` point, writes its journal entry in the same transaction (8.5) and is refused while the sink cannot be written, with
   reconciliation (section 9.4) before each new attempt.
 - A CDS Hooks call answers `503` with `Retry-After` and logs the reason,
   never an empty card list (section 11.2); a timer-driven evaluation is retried as a timer.

@@ -5,28 +5,32 @@
 //! with authentication on (`docs/architecture.md` section 9.5).
 //!
 //! The testkit's issuer signs each token with the scope its request asks
-//! for, so the CDR judges exactly what a call asks. The scheduler and the
-//! dispatch lane reach a person's EHR by its subject, a callback places its
-//! entries by reading them, a data requirement registers and runs its
-//! query, and the replay of a restore fetches templates: each is answered
-//! under its own scope, and refused under the scope of the change feed. The
-//! timer and the callback cases run their lane over the same client
-//! ([`judged`]). The case says it skipped and returns at once without
-//! `FERROTASK_E2E=1`.
+//! for, which the token endpoint grants when `docs/deployment.md` names it,
+//! so the CDR judges exactly what a call asks and the page says it. The
+//! scheduler and the dispatch lane reach a person's EHR by its subject, a
+//! callback places its entries by reading them, a data requirement
+//! registers and runs its query, and a restore fetches templates and reads
+//! what it lost: each is answered under its own scope, and refused under
+//! the scope of the change feed. The timer and the callback cases run their
+//! lane over the same client ([`judged`]). The case says it skipped and
+//! returns at once without `FERROTASK_E2E=1`.
 
 use ferrohealth_smart::scope::ScopeSet;
 use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_cdr::commit::lost;
 use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_cdr::error::{CdrError, Refusal};
-use ferrotask_engine::cdr::{CdrPort, TemplateId};
+use ferrotask_engine::cdr::{CdrPort, QueryRequest, StoredQuery, TemplateId};
 use ferrotask_engine::change;
 use ferrotask_server::cdr::{background_cdr, service_cdr};
+use ferrotask_server::recovery;
 use ferrotask_store::poll;
 use ferrotask_testkit::containers::{Cdr, CdrOptions, cdr_with};
 use ferrotask_testkit::issuer::{ISSUER, TestIssuer};
 use ferrotask_testkit::seed::{SeededEhr, TEMPLATE_ID};
 use wiremock::MockServer;
 
+use crate::documented_scopes::requirement;
 use crate::executing::approve_setting;
 use crate::poll_identity_e2e::{deploy, granting};
 use crate::settings_e2e::{Stores, admitted, offered, seeded};
@@ -52,8 +56,8 @@ pub(crate) async fn asked(authorization: &MockServer) -> Vec<String> {
 
 /// Restarts `cdr` with authentication on, and returns the background client
 /// of [`SERVICE`] over `stores` as `serve` builds it, with the token
-/// endpoint that grants each scope asked for; `None` when the CDR of the
-/// case `case` offers no such restart.
+/// endpoint that grants the scopes the deployment page names; `None` when
+/// the CDR of the case `case` offers no such restart.
 pub(crate) async fn judged(
     case: &str,
     stores: &Stores,
@@ -76,6 +80,7 @@ pub(crate) async fn judged(
 /// Makes each call a background lane makes through `port` on `person`, in
 /// one order, and returns what each found, or its refusal.
 async fn calls(
+    requirement: &StoredQuery,
     port: &ItsRestCdr,
     person: &SeededEhr,
     since: jiff::Timestamp,
@@ -101,15 +106,16 @@ async fn calls(
         ),
         (
             "a query registered",
-            port.register_query(&change::poll::stored())
-                .await
-                .map(|()| true),
+            port.register_query(requirement).await.map(|()| true),
         ),
         (
             "a query run",
-            port.query(&change::poll::request(since, 0, 10))
-                .await
-                .map(|rows| !rows.rows.is_empty()),
+            port.query(&QueryRequest {
+                query: requirement.query().clone(),
+                ..change::poll::request(since, 0, 10)
+            })
+            .await
+            .map(|rows| !rows.rows.is_empty()),
         ),
     ]
 }
@@ -142,8 +148,10 @@ async fn a_cdr_that_judges_scopes_answers_each_background_call_under_the_scope_i
     let (authorization, mut identity) = granting(issuer, SERVICE).await;
     identity.grant.scope = Some(ScopeSet::parse("__ferroehr.outbox").unwrap());
 
+    // The change query under the name of a data requirement.
+    let requirement = StoredQuery::new(requirement(), change::poll::stored().aql());
     let feed_alone = service_cdr(&identity, &settings, None).unwrap().into_cdr();
-    for (call, answered) in calls(&feed_alone, person, since).await {
+    for (call, answered) in calls(&requirement, &feed_alone, person, since).await {
         assert_eq!(
             Some(Refusal::Forbidden),
             answered.as_ref().err().and_then(CdrError::class),
@@ -155,11 +163,19 @@ async fn a_cdr_that_judges_scopes_answers_each_background_call_under_the_scope_i
     let background = background_cdr(&identity, &settings, &stores.application)
         .unwrap()
         .into_cdr();
-    for (call, answered) in calls(&background, person, since).await {
+    for (call, answered) in calls(&requirement, &background, person, since).await {
         assert!(matches!(answered, Ok(true)), "{call}: {answered:?}");
     }
-    let query = change::poll::stored();
-    let name = query.query().name();
+    let templates = [TEMPLATE_ID.to_owned()].into();
+    let restore = ScopeSet::parse(&recovery::scopes(&templates)).unwrap();
+    let restore = service_cdr(&identity, &settings, Some(restore))
+        .unwrap()
+        .into_cdr();
+    restore.register_query(&lost::query()).await.unwrap();
+    let lost = lost::executions(&restore, since).await.unwrap();
+    assert!(lost.is_empty(), "no seeded commit carries a key: {lost:?}");
+
+    let name = requirement.query().name();
     assert_eq!(
         vec![
             "system/composition-*.r".to_owned(),
@@ -167,6 +183,7 @@ async fn a_cdr_that_judges_scopes_answers_each_background_call_under_the_scope_i
             format!("system/template-{TEMPLATE_ID}.r"),
             format!("system/aql-{name}.cr"),
             format!("system/aql-{name}.s system/composition-{TEMPLATE_ID}.r"),
+            recovery::scopes(&templates),
         ],
         asked(&authorization).await[1..],
         "each call asks for what it needs and nothing broader"
