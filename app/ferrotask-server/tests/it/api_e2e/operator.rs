@@ -491,7 +491,11 @@ async fn waiting_points_stored(case: &Case) -> [String; 4] {
             "NULL, NULL, NULL"
         };
         statements.push(format!(
-            " INSERT INTO commit_point (commit_id, decision_uid, act_sealed, artefact_hash, commit_key, template_id, key_id, \
+            " INSERT INTO subject_key (key_id, ehr_index, wrapped_key, kek_id, lookup_key_id, ehr_id_sealed, \
+             ehr_index_algorithm, wrap_algorithm, seal_algorithm) \
+             VALUES ('{id}', sha256('{id}'::bytea), '\\x01', 'kek-1', 'lookup-1', decode(repeat('dd', 40), 'hex'), \
+             'hmac-sha-256', 'aes-256-kwp', 'aes-256-gcm'); \
+             INSERT INTO commit_point (commit_id, decision_uid, act_sealed, artefact_hash, commit_key, template_id, key_id, \
                ehr_id_sealed, composition_sealed, commit_state, attempts, cdr_status, refusal_class, request_id, seal_algorithm, \
                decided_by, decision_reason, decision_entry) \
              VALUES ('{id}', '{id}', decode(repeat('cc', 40), 'hex'), sha256('waiting'::bytea), '{id}::waiting', 'waiting.v1', \
@@ -531,6 +535,11 @@ async fn waiting_points() {
     assert_eq!(401, points[1]["cdr_status"], "{text}");
     assert_eq!("unauthorised", points[1]["refusal_class"], "{text}");
     assert_eq!("req-held-1", points[1]["request_id"], "{text}");
+    assert_eq!(
+        points[1]["commit_id"], points[1]["decision"],
+        "the point names the decision it came from: {text}"
+    );
+    assert!(points[1].get("execution").is_none(), "{text}");
     assert!(points[1].get("next_attempt").is_none(), "{text}");
     for point in points {
         let mut members: Vec<&str> = point
@@ -546,6 +555,7 @@ async fn waiting_points() {
                 "attempts",
                 "cdr_status",
                 "commit_id",
+                "decision",
                 "next_attempt",
                 "refusal_class",
                 "request_id",

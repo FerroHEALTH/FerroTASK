@@ -112,7 +112,7 @@ async fn a_discretionary_addition_is_stored_with_its_actor() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let plan = work_plan(&group("body", "parallel", &[task("a")]));
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -191,7 +191,7 @@ async fn a_sequential_group_reaches_an_added_item_after_its_open_members() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();

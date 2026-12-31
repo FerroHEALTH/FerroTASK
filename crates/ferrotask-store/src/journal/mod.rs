@@ -104,6 +104,9 @@ pub enum EntryType {
     CommitPointDecision,
     /// An operator's retry of a commit point in `commit pending`.
     CommitPointRetry,
+    /// A commit in flight when its subject was erased, which reached the CDR
+    /// or may have.
+    CommitAfterErasure,
     /// Safe mode entered.
     SafeModeEntered,
     /// Safe mode lifted.

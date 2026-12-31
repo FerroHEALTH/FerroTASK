@@ -104,6 +104,29 @@ BEGIN ATOMIC
   WHERE ehr_key_id = nullif(current_setting('ferrotask.erasing_key', true), '')::uuid;
 END;
 
+-- Locks the rows of the keys an erasure destroys until its transaction
+-- ends, and returns whether the subject's own is still there. It waits for
+-- every transaction that has written a row under one of them (section 8.5,
+-- "Writers and the erasure"). The group executions the subject is a member of
+-- are locked first, since a writer locks an execution before a key. The privacy role may delete a key and change
+-- none, so the lock is taken here.
+CREATE FUNCTION hold_erasing_keys() RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $hold$
+BEGIN
+  PERFORM FROM work_plan_execution
+  WHERE execution_id IN (SELECT execution_id FROM erasing_members())
+  ORDER BY execution_id FOR NO KEY UPDATE;
+  PERFORM FROM subject_key
+  WHERE key_id = nullif(current_setting('ferrotask.erasing_key', true), '')::uuid
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  PERFORM FROM subject_key WHERE key_id IN (SELECT erasing_keys()) ORDER BY key_id FOR UPDATE;
+  RETURN true;
+END
+$hold$;
+
 -- The members of group executions sealed under the key of the subject
 -- being erased: each patient's own items in a group with no key of its own
 -- (section 8.5). Only the columns a tombstone keeps, none personal.

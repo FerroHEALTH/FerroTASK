@@ -122,6 +122,8 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system()
   TO ferrotask_application, ferrotask_signer, ferrotask_privacy;
 REVOKE ALL ON FUNCTION erasing_keys() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION erasing_keys() TO ferrotask_privacy;
+REVOKE ALL ON FUNCTION hold_erasing_keys() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION hold_erasing_keys() TO ferrotask_privacy;
 REVOKE ALL ON FUNCTION erasing_members() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION erasing_members() TO ferrotask_privacy;
 REVOKE ALL ON FUNCTION tombstone_member(uuid, json, text, bigint) FROM PUBLIC;

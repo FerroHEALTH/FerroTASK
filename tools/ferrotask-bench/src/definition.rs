@@ -29,8 +29,9 @@ use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_engine::phase::Create;
 use ferrotask_store::deployment::{Deployed, DeploymentId};
 use ferrotask_store::executor::{self, ExecutorError};
-use ferrotask_store::seal::{Kek, SealError, SubjectKey, random_id};
+use ferrotask_store::seal::{Kek, LookupKey, LookupKeys, SealError, SubjectKey, random_id};
 use ferrotask_store::store::{Store, migrate};
+use ferrotask_store::subject::{self, SubjectError};
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::containers::postgres;
 use ferrotask_tp::library::{Library, LoadError};
@@ -99,6 +100,9 @@ pub(crate) enum DefinitionBenchError {
     /// source.
     #[error("no subject key could be drawn")]
     Seal(#[from] SealError),
+    /// The subject key of an execution could not be made.
+    #[error(transparent)]
+    Subject(#[from] SubjectError),
     /// A worker task failed.
     #[error("a worker task failed")]
     Join(#[from] tokio::task::JoinError),
@@ -324,10 +328,17 @@ async fn execute(
     plan: &WorkPlan,
     hash: &str,
 ) -> Result<(Duration, Duration, Uuid), DefinitionBenchError> {
-    let key = Kek::new("bench-kek", &[0x4b; 32])?.generate_key()?;
+    let ehr = random_id()?;
+    let key = subject::key_for(
+        store.pool(),
+        &ehr.to_string(),
+        &LookupKeys::new(vec![LookupKey::new("bench-lookup", &[0x6c; 32])?])?,
+        &Kek::new("bench-kek", &[0x4b; 32])?,
+    )
+    .await?;
     let id = random_id()?;
     let (created, activated) =
-        create_and_activate(store, (plan, hash), (id, random_id()?.into()), &key).await?;
+        create_and_activate(store, (plan, hash), (id, ehr.into()), &key).await?;
     Ok((created, activated, id))
 }
 

@@ -72,3 +72,33 @@ mod attention;
 mod daily;
 mod listings;
 mod sorting;
+
+/// The key of a subject the seed erases once its execution is stored.
+const ERASED: &str = "00000000-0000-4000-8000-00000000dead";
+
+/// The subject keys the seeded sealed rows name, which open nothing.
+async fn subject_keys(owner: &Store) {
+    for key in [ERASED, "00000000-0000-4000-8000-00000000beef"] {
+        run(
+            owner,
+            format!(
+                "INSERT INTO subject_key (key_id, ehr_index, wrapped_key, kek_id, lookup_key_id, ehr_id_sealed, \
+             ehr_index_algorithm, wrap_algorithm, seal_algorithm) \
+             VALUES ('{key}', sha256('{key}'::bytea), '\\x01', 'kek-1', 'lookup-1', decode(repeat('dd', 40), 'hex'), \
+             'hmac-sha-256', 'aes-256-kwp', 'aes-256-gcm')"
+            ),
+        )
+        .await
+        .unwrap();
+    }
+}
+
+/// Destroys the key [`ERASED`], as an erasure does; its execution stays.
+async fn erase(owner: &Store) {
+    run(
+        owner,
+        format!("DELETE FROM subject_key WHERE key_id = '{ERASED}'"),
+    )
+    .await
+    .unwrap();
+}

@@ -496,9 +496,10 @@ async fn apply(
     }
     match verified.kind {
         // NOTE: docs/architecture.md section 8.5: a retry made a point due, and a restored point is reconciled by its key, so its replay changes none.
-        EntryType::SafeModeEntered | EntryType::SafeModeLifted | EntryType::CommitPointRetry => {
-            Ok(Replayed::Recorded)
-        }
+        EntryType::SafeModeEntered
+        | EntryType::SafeModeLifted
+        | EntryType::CommitAfterErasure
+        | EntryType::CommitPointRetry => Ok(Replayed::Recorded),
         EntryType::Setting | EntryType::SettingsSeed | EntryType::SettingsMigration => {
             settings::replay(tx, verified.kind, &verified.entry, seq, &record.entry_hash)
                 .await

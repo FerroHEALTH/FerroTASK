@@ -160,7 +160,7 @@ async fn a_performer_s_transition_stores_the_move_with_its_entries_under_the_row
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let plan = work_plan(&group("body", "parallel", &[committing("a"), task("b")]));
     records::artefact(&owner, &plan).await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
 
@@ -261,7 +261,7 @@ async fn a_performer_ending_a_held_task_releases_its_hold() {
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     let plan = sequential();
     records::artefact(&owner, &plan).await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
     move_task(&store, &key, "a", "commence", "underway").await;
@@ -361,7 +361,7 @@ async fn a_replacement_takes_a_newer_version_of_the_complete_identifier_and_no_o
         "'\\x7b7e7d'",
     )
     .await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
     let (caller, at) = (nurse(), at());

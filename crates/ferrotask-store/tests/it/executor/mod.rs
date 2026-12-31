@@ -447,7 +447,7 @@ async fn a_reached_task_takes_the_priority_of_the_task_definition_it_refines() {
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     task_definition(&store, "urgent_check", "urgent").await;
     task_definition(&store, "stat_check", "stat").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let plan = work_plan(&group(
         "body",
         "parallel",
@@ -566,7 +566,7 @@ async fn a_retry_creates_a_new_execution_beside_the_terminal_one() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
