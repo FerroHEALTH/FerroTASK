@@ -310,38 +310,32 @@ async fn a_refused_attempt_keeps_the_status_class_and_request_id_and_stays_for_t
     if !admitted("a_refused_attempt_keeps_the_status_class_and_request_id_and_stays_for_the_next") {
         return;
     }
-    deviates_on_ehrbase(
-        &[655, 656],
-        "a_refused_attempt_keeps_the_status_class_and_request_id_and_stays_for_the_next",
-        async move {
-            let mut case = case().await;
-            // An EHR the CDR does not hold: the key query reads nothing and the
-            // commit is refused.
-            case.ehr = EhrId::new("00000000-0000-4000-8000-0000000000e7");
-            case.subject = subject::key_for(
-                case.stores.application.pool(),
-                case.ehr.as_str(),
-                &lookup(),
-                &kek(),
-            )
-            .await
-            .unwrap();
-            let id = case.intend(&key("refused")).await;
-            let pass = case.committer().pass().await.unwrap();
-            assert_eq!(1, pass.len());
-            assert!(pass[0].result.is_err(), "{:?}", pass[0].result);
-            let stored = commit::point(case.stores.application.pool(), id)
-                .await
-                .unwrap();
-            assert_eq!(State::Intent, stored.state, "the point is kept");
-            assert_eq!(1, stored.attempts);
-            assert!(stored.cdr_status.is_some(), "{stored:?}");
-            assert!(stored.refusal_class.is_some(), "{stored:?}");
-            assert!(stored.request_id.is_some(), "{stored:?}");
-            assert!(!stored.has_version);
-        },
+    // NOTE: on EHRbase the key query itself is the refused call (#1502).
+    let mut case = case().await;
+    // An EHR the CDR does not hold: the key query reads nothing and the
+    // commit is refused.
+    case.ehr = EhrId::new("00000000-0000-4000-8000-0000000000e7");
+    case.subject = subject::key_for(
+        case.stores.application.pool(),
+        case.ehr.as_str(),
+        &lookup(),
+        &kek(),
     )
-    .await;
+    .await
+    .unwrap();
+    let id = case.intend(&key("refused")).await;
+    let pass = case.committer().pass().await.unwrap();
+    assert_eq!(1, pass.len());
+    assert!(pass[0].result.is_err(), "{:?}", pass[0].result);
+    let stored = commit::point(case.stores.application.pool(), id)
+        .await
+        .unwrap();
+    assert_eq!(State::Intent, stored.state, "the point is kept");
+    assert_eq!(1, stored.attempts);
+    assert!(stored.cdr_status.is_some(), "{stored:?}");
+    assert!(stored.refusal_class.is_some(), "{stored:?}");
+    assert!(stored.request_id.is_some(), "{stored:?}");
+    assert!(!stored.has_version);
 }
 
 /// The adapter over a CDR stub that answers `503` to every call.
