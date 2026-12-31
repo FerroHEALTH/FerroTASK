@@ -56,6 +56,7 @@ use crate::evaluate::retrieve::{Ehr, value_state};
 use crate::evaluate::terminology::{Answers, TerminologyServer};
 use crate::evaluate::time::Clock;
 use crate::evaluate::value::State;
+use crate::left_out::{Gathered, LeftOut};
 use crate::set::LoadedModule;
 use ferrotask_engine::retrieve::rows;
 use ferrotask_tp::canonical::DigestAlgorithm;
@@ -104,6 +105,8 @@ pub struct Evaluation {
     /// none unknown, which an unattended act needs (master03, "Automation
     /// ceiling and action classes"; master13, `A-INPUTS`).
     pub inputs_present: bool,
+    /// What the retrieve left out of what the module asked for.
+    pub left_out: LeftOut,
 }
 
 /// An emitted action or card: its name, the rules that emitted it, and for
@@ -120,6 +123,7 @@ pub(crate) struct Collected {
     requirements: Vec<RequirementState>,
     exclusions: Vec<ExclusionRecord>,
     inputs: Vec<InputRecord>,
+    left_out: Gathered,
 }
 
 /// Evaluates `module` for the admitted request over the subject's `ehr`,
@@ -182,7 +186,8 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
         let mut outcome = run(module, admitted, ehr, &shared);
         let pending = shared.pending.take();
         if pending.is_empty() {
-            let collected = shared.collected.take();
+            let mut collected = shared.collected.take();
+            let gathered = std::mem::take(&mut collected.left_out);
             let messages = shared.messages.take();
             let used = shared.used.take();
             // NOTE: master06, "The composition being edited": a row of a draft is no basis of an unattended act.
@@ -203,6 +208,7 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
             );
             return (
                 Evaluation {
+                    left_out: gathered.of(&result),
                     result,
                     placeholders,
                     inputs_present: present,
@@ -237,6 +243,7 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
                             result,
                             placeholders: Placeholders::new(),
                             inputs_present: false,
+                            left_out: LeftOut::default(),
                         },
                         false,
                     );
@@ -346,6 +353,11 @@ pub(crate) fn start<'a>(
     {
         let mut collected = shared.collected.borrow_mut();
         for found in retrieved {
+            let mut left = found.left_out;
+            if !left.is_empty() && found.record.state != ValueState::Present {
+                left.unread.insert(found.record.requirement.clone());
+            }
+            collected.left_out.extend(left);
             collected.requirements.push(found.record);
             collected.exclusions.extend(found.exclusions);
             collected.inputs.extend(found.inputs);
@@ -365,6 +377,15 @@ pub(crate) fn start<'a>(
                 _ => State::Absent,
             },
         };
+        if !supplied.contains_key(&input.name)
+            && !matches!(state, State::Present(_))
+            && let Some(requirement) = &input.data_requirement
+        {
+            let mut collected = shared.collected.borrow_mut();
+            if collected.left_out.unread.contains(requirement) {
+                collected.left_out.unread.insert(input.name.clone());
+            }
+        }
         run.inputs.insert(input.name.clone(), state);
     }
     Ok(run)

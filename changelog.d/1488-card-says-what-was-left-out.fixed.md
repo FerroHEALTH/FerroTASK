@@ -1,0 +1,1 @@
+- A CDS Hooks answer says what the evaluation left out: one card of indicator `info` with the number of unfinished or inactive documents and of entries about somebody else, and no clinical value. When a rule could not decide for that reason, the card says that no advice could be given. A call that left nothing out carries no such card (#1488).

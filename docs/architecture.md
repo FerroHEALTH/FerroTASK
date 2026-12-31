@@ -2938,13 +2938,19 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   carries no `actions` unless the deployment renders its openEHR draft as a
   FHIR resource through a mapping outside the draft; FerroTASK acts on an accepted
   suggestion's actions as proposals a person completes (section 10.1).
+- **What was left out.** A call that passed over a document that is not
+  complete or an entry about somebody else carries one more card, of
+  `indicator` `info`, after the module's own: counts and kinds, no clinical
+  value, the module's title as `source.label`, no `uuid`, so no feedback. It
+  says that no advice could be given when a rule was silent for that reason.
+  One per call, and none when nothing was left out. FerroTASK's own design.
 - **No `systemActions`.** The draft's rendering never produces them, since
   CDS Hooks 2.0.1 defines them as "Actions that the CDS Service proposes to
   auto-apply", with no user in the path. FerroTASK returns no
   `systemActions` array at all, and every suggestion stays one a user
   accepts.
 - **`source.label`.** It is the source's term text in the rendering
-  language (master09, `CARD_DEFINITION.source_label`), which every card
+  language (master09, `CARD_DEFINITION.source_label`), which every card of a module
   carries, so the module's author names the source of the content and
   FerroTASK never names itself as the source.
 - **Language.** CDS Hooks 2.0.1 carries no locale in a request. The card

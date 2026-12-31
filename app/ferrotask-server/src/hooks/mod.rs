@@ -465,7 +465,7 @@ impl Call<'_> {
             &self.service.module,
             self.languages().iter().map(String::as_str),
         );
-        let cards = render::cards(
+        let mut cards = render::cards(
             &self.service.module,
             &evaluation.result,
             &evaluation.placeholders,
@@ -473,6 +473,9 @@ impl Call<'_> {
         )
         .map_err(|error| Failure::Engine(error.to_string()))?;
         self.keep(&evaluation.result, &cards).await?;
+        let title = catalog::describe(&self.service.module, [language.as_str()]).title;
+        let given = !cards.is_empty();
+        cards.extend(evaluation.left_out.card(title, &language, given));
         Ok(cards)
     }
 
@@ -554,10 +557,12 @@ impl Call<'_> {
         let issued: Vec<IssuedCard> = cards
             .iter()
             .zip(result.cards.iter().flatten())
-            .map(|(card, emitted)| IssuedCard {
-                uuid: card.uuid,
-                name: emitted.name.clone(),
-                suggestions: suggestions(&self.service.module, &emitted.name, card),
+            .filter_map(|(card, emitted)| {
+                Some(IssuedCard {
+                    uuid: card.uuid?,
+                    name: emitted.name.clone(),
+                    suggestions: suggestions(&self.service.module, &emitted.name, card),
+                })
             })
             .collect();
         let mut tx = pool.begin().await.map_err(|error| store(Box::new(error)))?;
