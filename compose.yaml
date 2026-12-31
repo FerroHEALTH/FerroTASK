@@ -1763,7 +1763,7 @@ configs:
       reference="{\"_type\":\"PARTY_REF\",\"namespace\":\"$$PATIENTS\",\"type\":\"PERSON\",\"id\":{\"_type\":\"GENERIC_ID\",\"value\":\"$$PATIENT\",\"scheme\":\"local\"}}"
       sign_in nurse "$$SERVER/" "user/execution-*.crus user/task-*.rus user/composition-*.r user/aql-*.s"
       json "{\"definition\":{\"_type\":\"DEFINITION_ID\",\"value\":\"$$FOLLOW_UP\"},\"time_zone\":\"Etc/UTC\",\"subject\":{\"_type\":\"PARTY_SELF\",\"external_ref\":$$reference},\"parameters\":[{\"name\":\"patient\",\"type\":\"PARTY_REF\",\"value\":$$reference}]}"
-      expect "the patient's plan" "$$(sent nurse POST "$$REST/work_plan_execution" -H 'Prefer: return=minimal')" 201
+      expect "the patient's plan" "$$(sent nurse POST "$$REST/work_plan_execution" -H "openehr-ehr-id: $$EHR" -H 'Prefer: return=minimal')" 201
       execution="$$(header location)"
       execution="$${execution##*/}"
       expect "the patient's plan" "$$(ask nurse GET "$$REST/work_plan_execution/$$execution")" 200
