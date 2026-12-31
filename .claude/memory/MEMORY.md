@@ -111,8 +111,8 @@ Every learning is a tracked file here with an index line below
   high, never stack PRs on unmerged branches, and check the whole open list
   every turn
 - [Quickstart from release download](quickstart-from-release-download.md):
-  Every product ships ONE self-contained compose.yaml as a release asset; the
-  quick start curls it, never clones and never unpacks a bundle
+  one file and one script, compose.yaml and secrets.sh, both release assets;
+  the quick start curls them, never clones and never unpacks a bundle
 - [Release closes milestone](release-closes-milestone.md): The release
   workflow refuses a tag whose milestone is missing or not empty, and closes
   the milestone after every leg succeeds; after a manual or recovery release,
