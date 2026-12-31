@@ -85,6 +85,7 @@ Actions Security Cheat Sheet, SLSA v1.0, OpenSSF Scorecard, and Sigstore.
   deviation filed as an upstream report carries an expected-failure marker
   naming the report, and fails as "now passes, remove the marker" once
   EHRbase fixes it.
+  Two runners share the cases, and both report every case.
 - `.github/workflows/fuzz.yml`: the three fuzz targets of `fuzz/` (the PROC 2.0.0
   definition reader, the CDS 3.0.0 module reader and the EL check), weekly
   and on dispatch, each for a bounded time over the drafts' examples. It is

@@ -207,6 +207,11 @@ async fn under_a_narrow_ceiling_a_plan_with_a_template_is_not_deployed_and_the_a
     if !admitted(CASE) {
         return;
     }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(refused_deployment())).await;
+}
+
+/// The body of the refused deployment's case.
+async fn refused_deployment() {
     let mut case = Box::pin(approved_plan()).await;
     let base = under_a_narrow_ceiling(&mut case).await;
     let post = (reqwest::Method::POST, "/deployment");
@@ -247,6 +252,11 @@ async fn under_a_narrow_ceiling_a_persons_commit_writes_nothing_and_the_answer_s
     if !admitted(CASE) {
         return;
     }
+    deviates_on_ehrbase(&[655], CASE, Box::pin(refused_commit())).await;
+}
+
+/// The body of the refused commit's case.
+async fn refused_commit() {
     let mut case = Box::pin(deployed_plan()).await;
     let base = under_a_narrow_ceiling(&mut case).await;
     let (execution, task) = underway(&case).await;

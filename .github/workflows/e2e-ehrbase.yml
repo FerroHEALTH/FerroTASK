@@ -8,6 +8,8 @@
 # pulled from the GHCR mirror. A case that meets an EHRbase deviation filed
 # as an upstream report runs under an expected-failure marker naming the
 # report, and fails as "now passes, remove the marker" once EHRbase fixes it.
+# Each case starts containers of its own, so two runners share the cases, and
+# both report every case.
 # Informational: this lane is outside ci.yml and its `conclusion` job, so it
 # gates no merge. No specification governs this: our own design.
 name: E2E (EHRbase)
@@ -33,14 +35,19 @@ permissions: {}
 
 jobs:
   e2e:
-    name: e2e (EHRbase)
+    name: e2e (EHRbase, ${{ matrix.part }} of 2)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     permissions:
       contents: read
     env:
       FERROTASK_E2E: "1"
       FERROTASK_E2E_CDR: ehrbase
+      PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,4 +60,4 @@ jobs:
           tool: cargo-nextest@0.9.152
           fallback: none
       - name: The CDR suites against EHRbase
-        run: cargo nextest run --profile e2e --locked -p ferrotask-testkit -p ferrotask-server
+        run: cargo nextest run --profile e2e --locked --no-fail-fast --partition "count:$PART/2" -p ferrotask-testkit -p ferrotask-server
