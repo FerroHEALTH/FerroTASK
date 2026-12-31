@@ -50,6 +50,15 @@ pub enum Restore {
         /// The sink's highest sequence.
         sink: i64,
     },
+    /// The sink is empty or an older copy: it lacks an entry the store
+    /// published. A snapshot of the store restored beside another sink looks
+    /// like this too, and nothing then says which erasures were made since.
+    JournalLost {
+        /// The highest entry the store published.
+        published: i64,
+        /// The sink's highest sequence, `None` for an empty sink.
+        sink: Option<i64>,
+    },
     /// The store holds no checkpoint or restore epoch with the root of the
     /// newest published head.
     CheckpointMissing,
@@ -199,6 +208,31 @@ pub enum Finding {
     SafeMode(SafeMode),
     /// A restore, which enters safe mode.
     Restore(Restore),
+}
+
+/// Returns the highest live entry the store published. A caller reads it
+/// before the sink, so an entry another process publishes between the two
+/// never looks lost.
+///
+/// # Errors
+///
+/// Returns [`JournalError::Store`] when the read fails.
+pub async fn published(pool: &PgPool) -> Result<Option<i64>, JournalError> {
+    Ok(sqlx::query_scalar(
+        "SELECT max(seq) FROM journal_outbox \
+         WHERE published_at IS NOT NULL AND superseded_by IS NULL",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
+/// Returns the restore it is when `sink`, the sink's highest entry, is below
+/// `published`, read before it with [`published`].
+#[must_use]
+pub fn lost(published: Option<i64>, sink: Option<SinkHead>) -> Option<Restore> {
+    let published = published?;
+    let sink = sink.map(|sink| sink.seq);
+    (sink < Some(published)).then_some(Restore::JournalLost { published, sink })
 }
 
 /// Compares the store with `sink`, the sink's highest entry, and `newest`,

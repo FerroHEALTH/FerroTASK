@@ -254,3 +254,81 @@ pub(crate) async fn verify(settings: Settings) -> Result<ExitCode, Failure> {
         ExitCode::FAILURE
     })
 }
+
+/// Runs `journal accept-gap` as the signer role: says what no journal can
+/// say of the store and, to `apply`, accepts it for the name and the reason
+/// `by` holds.
+#[expect(
+    clippy::print_stdout,
+    reason = "the job's report goes to standard output"
+)]
+pub(crate) async fn accept_gap(
+    settings: Settings,
+    apply: bool,
+    by: (&str, &str),
+) -> Result<ExitCode, Failure> {
+    use ferrotask_store::journal::SigningRole;
+    use ferrotask_store::journal::gap;
+    let certificates = required(
+        settings.keys.journal_certificates,
+        "keys.journal_certificates_file",
+    )?;
+    let (key, sink) = journal_parts(settings.keys.journal, settings.journal.sink)?;
+    let key = key.into_role(SigningRole::Signer);
+    let store = ferrotask_store::store::Store::connect(&settings.store.application, 1)
+        .await
+        .map_err(|error| Failure::from(error).with_context("the store does not answer"))?;
+    let ran = async {
+        let found = gap::find_gap(store.pool(), &sink, &certificates)
+            .await
+            .map_err(|error| Failure::from(error).with_context("no gap is accepted"))?;
+        for line in gap_lines(&found) {
+            println!("ferrotask: {line}");
+        }
+        if !apply {
+            println!("ferrotask: nothing is changed: run this again with --apply to accept that");
+            return Ok(());
+        }
+        let policy = store_policy(&store).await?;
+        let accepted = gap::accept_gap(store.pool(), &sink, &certificates, &key, policy, by)
+            .await
+            .map_err(|error| Failure::from(error).with_context("the gap is not accepted"))?;
+        println!(
+            "ferrotask: accepted at entry {} for the name as typed, which nothing verified; the \
+             journal begins again with {} entries; restart every server before the lift",
+            accepted.entry, accepted.begun_with
+        );
+        Ok(())
+    }
+    .await;
+    store.close().await;
+    ran.map(|()| ExitCode::SUCCESS)
+}
+
+/// What the person who accepts `gap` accepts, line by line.
+fn gap_lines(gap: &ferrotask_store::journal::gap::Gap) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(lost) = gap.lost {
+        lines.push(format!(
+            "nothing says what was erased from {} until now",
+            lost.silent_from.timestamp()
+        ));
+    }
+    for entry in &gap.refused {
+        lines.push(format!(
+            "entry {} does not verify ({}) and claims to be: {}",
+            entry.seq,
+            entry.refusal.name(),
+            entry
+                .claims
+                .map_or("nothing that reads", |kind| kind.name())
+        ));
+    }
+    lines.push(
+        "a patient erased in what is named here can be read again, and stays readable until you \
+         find the request in your own register and run it again with `ferrotask erasure run \
+         --ehr`; run `ferrotask erasure reconcile` for the EHRs the CDR deleted"
+            .to_owned(),
+    );
+    lines
+}

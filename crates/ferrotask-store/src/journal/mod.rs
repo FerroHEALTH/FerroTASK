@@ -26,6 +26,8 @@
 pub mod check;
 mod entry_type;
 pub mod fork;
+pub mod gap;
+pub mod lift;
 pub mod publish;
 pub mod replay;
 pub mod safe_mode;
@@ -141,6 +143,8 @@ pub enum EntryType {
     RestoreEpoch,
     /// A restore epoch's lost-instance record.
     LostInstances,
+    /// The acceptance of a gap by `journal accept-gap`.
+    GapAccepted,
     /// The fork record of `journal resolve-fork`.
     ForkRecord,
     /// A segment anchor, which opens a sink segment.
@@ -237,6 +241,18 @@ impl Watch {
         if highest.map(|head| head.seq) > view.highest.map(|head| head.seq) {
             view.highest = highest;
         }
+    }
+
+    /// Records `highest` as the sink's highest entry whatever was seen before,
+    /// as a lift read it: the sink may be another one than before.
+    pub fn reset(&self, highest: Option<SinkHead>) {
+        *self
+            .view
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = SinkView {
+            highest,
+            writable: true,
+        };
     }
 
     /// Records that the sink could not be read or written.

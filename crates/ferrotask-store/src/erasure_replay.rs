@@ -20,8 +20,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::erasure::{self, Erasure, ErasureError};
+use crate::journal::lift::Named;
 use crate::journal::safe_mode::{SafeMode, replayed, safe_mode};
-use crate::journal::{Frame, JournalError};
+use crate::journal::{EntryType, Frame, JournalError};
 use crate::privacy::{Journal, PrivacyError, replay_complete};
 
 /// An erasure replay that failed.
@@ -195,19 +196,22 @@ async fn reapply(tx: &mut PgConnection, mode: SafeMode) -> Result<Replayed, Eras
 }
 
 /// Runs `erasure replay` for the safe mode in effect under `journal`, the
-/// privacy journal key: re-applies the window's erasure entries, drains the
-/// queue, and journals the completion.
+/// privacy journal key: re-applies the window's erasure entries, queues
+/// each erasure of `named`, those the whole sink holds, whose key the store
+/// holds, drains the queue, and journals the completion.
 ///
 /// # Errors
 ///
 /// Returns [`ErasureReplayError::NotInSafeMode`] outside safe mode,
 /// [`ErasureReplayError::ReplayPending`] before the journal replay,
-/// [`ErasureReplayError::Complete`] when it ran for this safe mode, and
+/// [`ErasureReplayError::Complete`] when it ran for this safe mode
+/// and the store holds no key of `named`, and
 /// another [`ErasureReplayError`] when the store, an erasure or the journal
 /// refuses.
 pub async fn erasure_replay(
     pool: &PgPool,
     journal: Journal<'_>,
+    named: &[Named],
 ) -> Result<Replayed, ErasureReplayError> {
     let mut tx = pool.begin().await?;
     let mode = safe_mode(&mut tx)
@@ -224,10 +228,26 @@ pub async fn erasure_replay(
     .bind(mode.journal_seq)
     .fetch_one(&mut *tx)
     .await?;
-    if complete {
+    let mut held_keys = Vec::new();
+    for erasure in named {
+        if held(&mut tx, erasure.key_id).await? {
+            held_keys.push(erasure);
+        }
+    }
+    if complete && held_keys.is_empty() {
         return Err(ErasureReplayError::Complete);
     }
     let mut replayed = reapply(&mut tx, mode).await?;
+    for erasure in held_keys {
+        let origin = match erasure.kind {
+            EntryType::CandidateConfirmed => "confirmed_candidate",
+            EntryType::ErasureRequestFromEvent => "cdr_erase_event",
+            _ => "privacy_request",
+        };
+        if requeue(&mut tx, erasure.key_id, origin, &erasure.entry_hash).await? {
+            replayed.requeued = replayed.requeued.saturating_add(1);
+        }
+    }
     tx.commit().await?;
     replayed.erased = erasure::erase_pending(pool)
         .await?

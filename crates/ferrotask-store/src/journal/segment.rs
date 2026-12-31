@@ -19,7 +19,7 @@ use sqlx::{AssertSqlSafe, PgPool};
 
 use crate::clock;
 use crate::journal::publish::{PublishError, Published, SegmentPolicy, publish};
-use crate::journal::replay::{Below, Keyring, Refusal, verify};
+use crate::journal::replay::{self, Below, Keyring, Refusal, verify};
 use crate::journal::{
     Appended, EntryType, Frame, JournalError, JournalSigner, SigningRole, SinkView, append,
 };
@@ -255,8 +255,27 @@ pub struct Verified {
 ///
 /// Returns the [`ChainError`] of the first break.
 pub fn verify_chain(records: &[Record], keys: &Keyring) -> Result<Verified, ChainError> {
+    walk(records, keys, |_, _| false, |_, _| Ok(()))
+}
+
+/// Verifies the remaining journal chain of `records` under `keys`, as
+/// [`verify_chain`] does, and gives `each` verified entry with its record.
+///
+/// `accepts` says whether the walk goes on past an entry that does not
+/// verify. The entries around it still have to chain to it.
+///
+/// # Errors
+///
+/// Returns the [`ChainError`] of the first break, or the one `each` returns.
+pub(crate) fn walk(
+    records: &[Record],
+    keys: &Keyring,
+    mut accepts: impl FnMut(&JournalRecord, Refusal) -> bool,
+    mut each: impl FnMut(&JournalRecord, &replay::Verified) -> Result<(), ChainError>,
+) -> Result<Verified, ChainError> {
     let mut previous: Option<(i64, [u8; 32])> = None;
     let mut segment_first: Option<i64> = None;
+    let mut segment_known = true;
     let mut first_seq = None;
     let mut checkpoint = None;
     for record in records {
@@ -276,10 +295,23 @@ pub fn verify_chain(records: &[Record], keys: &Keyring) -> Result<Verified, Chai
                 found: journal.seq,
             });
         }
-        let verified = verify(journal, below, keys).map_err(|refusal| ChainError::Refused {
-            seq: journal.seq,
-            refusal,
-        })?;
+        let verified = match verify(journal, below, keys) {
+            Ok(verified) => verified,
+            Err(refusal) if accepts(journal, refusal) => {
+                // NOTE: no specification governs this: our own design; an entry that does not verify may be a segment anchor, so the next anchor has no segment to name.
+                segment_known = false;
+                first_seq.get_or_insert(journal.seq);
+                previous = Some((journal.seq, journal.entry_hash));
+                continue;
+            }
+            Err(refusal) => {
+                return Err(ChainError::Refused {
+                    seq: journal.seq,
+                    refusal,
+                });
+            }
+        };
+        each(journal, &verified)?;
         let is_anchor = verified.kind == EntryType::SegmentAnchor;
         if first_seq.is_none() && journal.seq != 1 && !is_anchor {
             return Err(ChainError::NoAnchor(journal.seq));
@@ -290,7 +322,8 @@ pub fn verify_chain(records: &[Record], keys: &Keyring) -> Result<Verified, Chai
                     seq: journal.seq,
                     refusal: Refusal::Frame,
                 })?;
-            if let Some(found) = segment_first
+            if segment_known
+                && let Some(found) = segment_first
                 && named.previous_first_seq != Some(found)
             {
                 return Err(ChainError::MissingSegment {
@@ -300,6 +333,7 @@ pub fn verify_chain(records: &[Record], keys: &Keyring) -> Result<Verified, Chai
                 });
             }
             segment_first = Some(journal.seq);
+            segment_known = true;
         }
         if verified.kind == EntryType::StateCheckpoint {
             checkpoint = Some((journal.seq, verified.entry));

@@ -100,7 +100,8 @@ CREATE TRIGGER journal_outbox_immutable BEFORE UPDATE ON journal_outbox
 -- Append only; the current state is the latest row, and only a lift entry
 -- ends safe mode (section 25.1). An entry records the replay window: the
 -- store's journal_head and the sink's highest sequence when it was entered,
--- and what entered it: a replica's check, a restore epoch or a fork record.
+-- and what entered it: a replica's check, a restore epoch, a fork record or
+-- an accepted gap of the journal.
 CREATE TABLE safe_mode (
   safe_mode_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   state text NOT NULL CHECK (state IN ('entered', 'lifted')),
@@ -114,7 +115,9 @@ CREATE TABLE safe_mode (
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   window_store_seq bigint CHECK (window_store_seq >= 0),
   window_sink_seq bigint CHECK (window_sink_seq >= 0),
-  entered_by text CHECK (entered_by IN ('replica', 'restore_epoch', 'fork_record')),
+  entered_by text CHECK (
+    entered_by IN ('replica', 'restore_epoch', 'fork_record', 'accepted_gap')
+  ),
   CONSTRAINT safe_mode_entry_window CHECK (
     (state = 'entered') = (window_store_seq IS NOT NULL)
     AND (state = 'entered') = (window_sink_seq IS NOT NULL)

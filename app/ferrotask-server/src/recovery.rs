@@ -520,6 +520,16 @@ pub fn lines(report: &Report) -> Vec<String> {
             superseded.seq, superseded.role, superseded.fork_record
         ));
     }
+    for gap in &report.accepted_gaps {
+        let since = gap.silent_from.as_deref().map_or_else(
+            || "which erasures its unverified entries ask for".to_owned(),
+            |from| format!("what was erased from {from} until then"),
+        );
+        lines.push(format!(
+            "ferrotask: entry {}: {} (as typed) accepted that nothing says {since}, because: {}; make each request of that time again from your own register",
+            gap.seq, gap.accepted_by, gap.reason
+        ));
+    }
     lines
 }
 
@@ -557,6 +567,7 @@ mod tests {
             changed_opt_artefacts: vec![[0xab; 32]],
             lost_executions: Vec::new(),
             superseded: Vec::new(),
+            accepted_gaps: Vec::new(),
         };
         let printed = lines(&report).join("\n");
         assert!(
@@ -590,6 +601,7 @@ mod tests {
             changed_opt_artefacts: Vec::new(),
             lost_executions: Vec::new(),
             superseded: Vec::new(),
+            accepted_gaps: Vec::new(),
         };
         assert!(
             lines(&report).contains(&"ferrotask: timers not yet recomputed from state".to_owned())

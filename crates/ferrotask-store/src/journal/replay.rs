@@ -32,34 +32,43 @@ use crate::sink::{Sink, SinkError};
 use crate::upload::{self, ServedTemplates};
 use crate::{halt, settings};
 
-/// The journal certificates of the three roles, each the public half of
-/// that role's ML-DSA-65+Ed25519 journal key.
+/// The journal certificates of the three roles, each the public half of an
+/// ML-DSA-65+Ed25519 journal key of its role: the one in use and the retired
+/// ones, whose entries stay in the journal.
 #[derive(Debug, Clone)]
 pub struct Keyring {
-    application: Certificate,
-    privacy: Certificate,
-    signer: Certificate,
+    certificates: Vec<(SigningRole, Certificate)>,
 }
 
 impl Keyring {
-    /// Creates the keyring from each role's certificate.
+    /// Creates the keyring from each role's certificate in use.
     #[must_use]
-    pub const fn new(application: Certificate, privacy: Certificate, signer: Certificate) -> Self {
+    pub fn new(application: Certificate, privacy: Certificate, signer: Certificate) -> Self {
         Self {
-            application,
-            privacy,
-            signer,
+            certificates: vec![
+                (SigningRole::Application, application),
+                (SigningRole::Privacy, privacy),
+                (SigningRole::Signer, signer),
+            ],
         }
     }
 
-    /// Returns the certificate of `role`.
+    /// Adds the certificate of a retired journal key of `role`.
     #[must_use]
-    pub const fn certificate(&self, role: SigningRole) -> &Certificate {
-        match role {
-            SigningRole::Application => &self.application,
-            SigningRole::Privacy => &self.privacy,
-            SigningRole::Signer => &self.signer,
-        }
+    pub fn with_retired(mut self, role: SigningRole, certificate: Certificate) -> Self {
+        self.certificates.push((role, certificate));
+        self
+    }
+
+    /// Returns the certificate of `role` with `fingerprint`.
+    #[must_use]
+    pub fn certificate(&self, role: SigningRole, fingerprint: &[u8]) -> Option<&Certificate> {
+        self.certificates
+            .iter()
+            .find(|(held, certificate)| {
+                *held == role && certificate.fingerprint().as_bytes() == fingerprint
+            })
+            .map(|(_, certificate)| certificate)
     }
 }
 
@@ -74,7 +83,7 @@ pub enum Refusal {
     Chain,
     /// The entry's type is not one its signing role may write.
     EntryType,
-    /// The entry is signed under a key that is not its role's journal key.
+    /// The entry is signed under a key that is no journal key of its role.
     WrongRoleKey,
     /// The signature is not an ML-DSA-65+Ed25519 signature that verifies.
     Signature,
@@ -166,10 +175,9 @@ pub fn verify(record: &JournalRecord, below: Below, keys: &Keyring) -> Result<Ve
     if kind.role() != role {
         return Err(Refusal::EntryType);
     }
-    let certificate = keys.certificate(role);
-    if certificate.fingerprint().as_bytes() != record.key_id.as_slice() {
-        return Err(Refusal::WrongRoleKey);
-    }
+    let certificate = keys
+        .certificate(role, record.key_id.as_slice())
+        .ok_or(Refusal::WrongRoleKey)?;
     let packets = read_all(&record.signature).map_err(|_bad| Refusal::Signature)?;
     let [packet] = packets.as_slice() else {
         return Err(Refusal::Signature);

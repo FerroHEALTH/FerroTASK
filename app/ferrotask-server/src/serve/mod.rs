@@ -442,6 +442,7 @@ struct RestApi<'a> {
     store: &'a Store,
     cache: &'a Arc<SettingsCache>,
     lane: &'a Arc<Lane>,
+    certificates: &'a Arc<Keyring>,
     acting: Acting<'a>,
     kek: Option<Arc<Kek>>,
     lookup: Arc<LookupKeys>,
@@ -591,7 +592,8 @@ pub async fn serve(
     let subjects = subject::Keyring::of(store.pool(), keys.kek.as_ref(), &lookup);
     let scheduler = scheduler(&store, &cache, &lane, subjects.clone(), acting, &stop);
     let callbacks = callbacks(&store, &cache, subjects.clone(), acting);
-    let journal = (Arc::clone(&lane), Arc::from(keyring));
+    let certificates: Arc<Keyring> = Arc::from(keyring);
+    let journal = (Arc::clone(&lane), Arc::clone(&certificates));
     let cdr_lanes = cdr_lanes(&store, &cache, acting, subjects, journal, &stop);
     let hooks = cds_service(
         &auth,
@@ -604,6 +606,7 @@ pub async fn serve(
         store: &store,
         cache: &cache,
         lane: &lane,
+        certificates: &certificates,
         acting,
         kek: keys.kek.clone(),
         lookup: Arc::clone(&lookup),

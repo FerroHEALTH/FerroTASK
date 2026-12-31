@@ -19,7 +19,8 @@ use std::sync::Arc;
 
 use ferrotask_store::halt::{Change, HaltError, Halts, Scope, in_force, set};
 use ferrotask_store::journal::JournalError;
-use ferrotask_store::journal::safe_mode::lift_safe_mode;
+use ferrotask_store::journal::lift::{LiftError, Lifted, lift_safe_mode};
+use ferrotask_store::journal::replay::Keyring;
 use ferrotask_store::store::Store;
 
 use ehds_logging::record::Outcome;
@@ -57,6 +58,11 @@ pub enum Refusal {
     /// written its restore epoch with `ferrotask restore-anchor` (`409`).
     #[error("the restore epoch is not written yet")]
     EpochPending,
+    /// Safe mode cannot be lifted while the sink is lost, forks or does not
+    /// verify, or while an erasure it names is not in force in the store
+    /// (`409`); the text says what to run.
+    #[error(transparent)]
+    Journal(LiftError),
     /// The sink cannot be written, which takes a halt only (`503`).
     #[error("the journal sink cannot be written; only a halt is taken")]
     SinkUnavailable,
@@ -77,7 +83,8 @@ impl Refusal {
             | Self::NoReason
             | Self::ReplayPending
             | Self::HeadsMissing
-            | Self::EpochPending => Outcome::MinorFailure,
+            | Self::EpochPending
+            | Self::Journal(_) => Outcome::MinorFailure,
             Self::SafeMode | Self::SinkUnavailable | Self::Unrecorded(_) | Self::Store(_) => {
                 Outcome::SeriousFailure
             }
@@ -90,6 +97,7 @@ impl Refusal {
 pub struct HaltService {
     store: Store,
     lane: Arc<Lane>,
+    certificates: Arc<Keyring>,
     access: AccessLog,
 }
 
@@ -114,13 +122,16 @@ fn may_halt(person: &Person) -> bool {
 }
 
 impl HaltService {
-    /// Creates the service over `store`, journalling through `lane` and
+    /// Creates the service over `store`, journalling through the lane of
+    /// `journal`, whose sink a lift verifies under its certificates, and
     /// recording each step in `access`.
     #[must_use]
-    pub const fn new(store: Store, lane: Arc<Lane>, access: AccessLog) -> Self {
+    pub fn new(store: Store, journal: (Arc<Lane>, Arc<Keyring>), access: AccessLog) -> Self {
+        let (lane, certificates) = journal;
         Self {
             store,
             lane,
+            certificates,
             access,
         }
     }
@@ -227,7 +238,8 @@ impl HaltService {
         Ok(appended.seq)
     }
 
-    /// Lifts safe mode for `person` once its journal replay is complete.
+    /// Lifts safe mode for `person` when the sink is read whole and every
+    /// erasure in it is in force in the store.
     ///
     /// # Errors
     ///
@@ -235,7 +247,8 @@ impl HaltService {
     /// [`Refusal::ReplayPending`] before the replay is complete,
     /// [`Refusal::HeadsMissing`] while the store lacks a chain head of the
     /// newest published checkpoint, [`Refusal::EpochPending`] before the
-    /// restore epoch, [`Refusal::SinkUnavailable`] when the
+    /// restore epoch, [`Refusal::Journal`] while the sink or an erasure stands
+    /// in the way, [`Refusal::SinkUnavailable`] when the
     /// sink cannot be read, [`Refusal::SafeMode`] outside safe mode,
     /// [`Refusal::Unrecorded`] when the step's access record has no place,
     /// and [`Refusal::Store`] when the commit fails.
@@ -259,24 +272,25 @@ impl HaltService {
         if !may_halt(person) {
             return Err(Refusal::Forbidden);
         }
-        let newest = match self.lane.newest_head().await {
-            Ok(newest) => newest,
-            Err(_unread) => return Err(Refusal::SinkUnavailable),
-        };
         let lifted = lift_safe_mode(
             self.store.pool(),
+            self.lane.sink(),
+            &self.certificates,
             self.lane.signer(),
-            self.lane.view(),
             person.subject(),
-            newest.as_ref(),
         )
         .await;
         match lifted {
-            Ok(seq) => {
-                self.lane.committed();
+            Ok(Lifted { seq, highest }) => {
+                self.lane.lifted(highest);
                 Ok(seq)
             }
-            Err(error) => Err(self.refused(HaltError::Journal(error)).await),
+            Err(LiftError::Journal(error)) => Err(self.refused(HaltError::Journal(error)).await),
+            Err(LiftError::Sink(_unread)) => {
+                self.lane.sink_unread();
+                Err(Refusal::SinkUnavailable)
+            }
+            Err(refused) => Err(Refusal::Journal(refused)),
         }
     }
 

@@ -17,7 +17,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferrotask_store::journal::check::{Finding, check};
+use ferrotask_store::journal::check::{Finding, check, lost, published};
 use ferrotask_store::journal::publish::{Outcome, PublishError, Published, SegmentPolicy, publish};
 use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::journal::{
@@ -133,6 +133,18 @@ impl Lane {
         self.wake.notify_one();
     }
 
+    /// Takes `highest`, the sink's highest entry as a lift read it, in place
+    /// of what the process saw before, and wakes the publisher.
+    pub fn lifted(&self, highest: Option<SinkHead>) {
+        self.watch.reset(highest);
+        self.wake.notify_one();
+    }
+
+    /// Records that the sink could not be read.
+    pub fn sink_unread(&self) {
+        self.watch.unavailable();
+    }
+
     /// Enters safe mode for a restore an append found, allocated above the
     /// sink's highest entry the process last read, and returns the entry's
     /// sequence, or `None` when the store is in safe mode already.
@@ -171,6 +183,7 @@ impl Lane {
     /// marks it unavailable, and [`LaneError::Journal`] when the store
     /// refuses.
     pub async fn check(&self) -> Result<Checked, LaneError> {
+        let published = published(self.store.pool()).await?;
         let highest = match self.sink.highest_journal().await {
             Ok(highest) => highest.map(|(seq, entry_hash)| SinkHead { seq, entry_hash }),
             Err(error) => {
@@ -180,7 +193,12 @@ impl Lane {
         };
         self.watch.saw(highest);
         let newest = self.newest_head().await?;
-        let finding = check(self.store.pool(), highest, newest.as_ref()).await?;
+        let mut finding = check(self.store.pool(), highest, newest.as_ref()).await?;
+        if finding == Finding::Consistent
+            && let Some(restore) = lost(published, highest)
+        {
+            finding = Finding::Restore(restore);
+        }
         let mut entered = None;
         if let Finding::Restore(restore) = finding {
             if self.signer.role() != SigningRole::Application {
@@ -188,7 +206,7 @@ impl Lane {
             }
             tracing::error!(
                 ?restore,
-                "the store lost a change the sink holds; entering safe mode"
+                "the store and the journal sink do not hold the same changes; entering safe mode"
             );
             entered = self.enter_safe_mode().await?;
         }
