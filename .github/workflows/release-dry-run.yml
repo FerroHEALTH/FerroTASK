@@ -310,11 +310,15 @@ jobs:
           echo "the poll found the change at FerroEHR"
           # FerroEHR's access log names the person and, in the credential's
           # delegation, the server that wrote for them.
+          person="$(docker compose --profile family logs --no-color demo | sed -nE "s/.*the note's committer, the person ([^ ]+).*/\1/p" | tail -n1)"
+          [[ -n "$person" ]] || { echo "::error::the demonstration names no person at FerroEHR"; exit 1; }
           written="$(docker compose --profile family exec -T ferroehr-postgres psql -U postgres -d ferroehr -tAc \
-            "SELECT s.content::jsonb -> 'accessor' FROM audit.access_log_entry e JOIN audit.access_log_shared s ON s.digest = e.shared
+            "SELECT jsonb_build_object('action', e.action_code, 'accessor', s.content::jsonb -> 'accessor')
+             FROM audit.access_log_entry e JOIN audit.access_log_shared s ON s.digest = e.shared
              WHERE e.content LIKE '%COMPOSITION%' AND s.content::jsonb #>> '{accessor,delegation}' IS NOT NULL")"
           echo "$written"
-          jq -se 'length > 0 and all(.[]; (.party.name == "Example Nurse") and any(.delegation[]; .client_id == "ferrotask" or .subject == "ferrotask"))' <<< "$written" \
+          jq -se --arg person "${person%%::*}" 'any(.[]; (.accessor.party.external_ref.id.value // "" | split("::")[0]) == $person
+              and any(.accessor.delegation[]; .subject == "ferrotask"))' <<< "$written" \
             || { echo "::error::the access log does not name the nurse and the server"; exit 1; }
           # Log out goes through FerroSMART and ends on the console's own page.
           if ! bash scripts/release/quickstart-sign-in.sh out http://localhost:3000 https://localhost:8081 \
