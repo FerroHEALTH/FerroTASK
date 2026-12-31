@@ -94,6 +94,13 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
           ]
         : [];
 
+    const next: DataTableColumn<Point> = {
+        id: 'next',
+        header: q.next,
+        enableSorting: false,
+        meta: { phone: 'hide' },
+        cell: ({ row }) => (row.original.next ? <span className="tabular-nums">{time(row.original.next)}</span> : null),
+    };
     const columns: DataTableColumn<Point>[] = [
         {
             id: 'point',
@@ -158,14 +165,7 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
             meta: { phone: 'hide' },
             cell: ({ row }) => <span className="font-mono text-sm text-muted-foreground">{row.original.request}</span>,
         },
-        {
-            id: 'next',
-            header: q.next,
-            enableSorting: false,
-            meta: { phone: 'hide' },
-            cell: ({ row }) =>
-                row.original.next ? <span className="tabular-nums">{time(row.original.next)}</span> : null,
-        },
+        ...(held ? [] : [next]),
     ];
 
     const actions = held ? (
