@@ -72,15 +72,9 @@ const CDR_API_PATH: &str = "/ferroehr/rest/openehr/v1";
 const CDR_EXTENSIONS_PATH: &str = "/ferroehr/rest/extensions/v1";
 
 /// The operations the reference CDR's party store may grant: the change
-/// feed of a reader, a system client's commits, its stored queries and the
-/// people it provisions (`[authz.grants] allowed`, a comma-separated list in the environment).
-const CDR_GRANTS_ALLOWED: &str =
-    "read_change_feed,commit_composition,query_system_wide,scim_provision";
-
-/// The issuer of the login identifier a provisioned `PERSON` carries, by which
-/// the reference CDR binds a login of the testkit's issuer to them (FerroEHR
-/// book, "Who is the committer").
-pub const LOGIN_ISSUER: &str = "urn:ferrotask:e2e:login";
+/// feed of a reader, a system client's commits and its stored queries
+/// (`[authz.grants] allowed`, a comma-separated list in the environment).
+const CDR_GRANTS_ALLOWED: &str = "read_change_feed,commit_composition,query_system_wide";
 
 /// The issuer a reader's grant names; the harness runs the CDR with
 /// authentication off, so no token of it is ever checked.
@@ -615,9 +609,6 @@ pub struct CdrOptions {
     /// Turns the ITS-REST admin group on, whose `DELETE /admin/ehr/{ehr_id}`
     /// deletes an EHR and writes its `erase` tombstone.
     pub admin: bool,
-    /// Binds the logins of the testkit's issuer to a `PERSON` by an identifier
-    /// of [`LOGIN_ISSUER`], so a client provisions people over SCIM.
-    pub people: bool,
 }
 
 /// Starts the selected CDR with its default configuration, as [`cdr_with`]

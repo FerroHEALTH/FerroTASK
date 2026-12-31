@@ -9,10 +9,9 @@ use super::tls_postgres::tls_postgres_request;
 use super::{
     CDR, CDR_API_PATH, CDR_DATABASE_CA, CDR_DATABASE_ROLE, CDR_EXTENSIONS_PATH, CDR_GRANTS_ALLOWED,
     CDR_PORT, CDR_POSTGRES, Cdr, CdrKind, CdrOptions, EHRBASE, EHRBASE_API_PATH, EHRBASE_DATABASE,
-    EHRBASE_DATABASE_CA, EHRBASE_DATABASE_ROLE, EHRBASE_POSTGRES, HarnessError, LOGIN_ISSUER,
-    POSTGRES_PORT, SEQUENCE, await_readiness, container_error,
+    EHRBASE_DATABASE_CA, EHRBASE_DATABASE_ROLE, EHRBASE_POSTGRES, HarnessError, POSTGRES_PORT,
+    SEQUENCE, await_readiness, container_error,
 };
-use crate::issuer::{AUDIENCE, ISSUER};
 use crate::tls::TlsMaterial;
 use std::sync::atomic::Ordering;
 use testcontainers::core::{IntoContainerPort, WaitFor};
@@ -218,8 +217,7 @@ pub(super) fn cdr_request(
     material: &TlsMaterial,
     options: CdrOptions,
 ) -> ContainerRequest<GenericImage> {
-    let request = CDR
-        .image()
+    CDR.image()
         .with_exposed_port(CDR_PORT.tcp())
         .with_network(network.to_owned())
         .with_copy_to(CDR_DATABASE_CA, material.ca().as_bytes().to_vec())
@@ -229,24 +227,7 @@ pub(super) fn cdr_request(
         .with_env_var("FERROEHR__RECORD__SUBJECT_INDEX", "local")
         .with_env_var("FERROEHR__USAGE_REPORT__ENABLED", "false")
         .with_env_var("FERROEHR__AUTHZ__GRANTS__ALLOWED", CDR_GRANTS_ALLOWED)
-        .with_env_var("FERROEHR__API__ADMIN", options.admin.to_string());
-    if !options.people {
-        return request;
-    }
-    // The CDR fills its party index under the login issuers it lists and
-    // refuses a start under others, so they stand from the first start on.
-    request
-        .with_env_var("FERROEHR__AUTH__ISSUER__E2E__ISSUER", ISSUER)
-        .with_env_var("FERROEHR__AUTH__ISSUER__E2E__AUDIENCE", AUDIENCE)
-        .with_env_var("FERROEHR__AUTH__ISSUER__E2E__ALGORITHMS", "ML-DSA-65")
-        .with_env_var(
-            "FERROEHR__AUTH__ISSUER__E2E__PARTY__IDENTIFIER_ISSUER",
-            LOGIN_ISSUER,
-        )
-        .with_env_var(
-            "FERROEHR__AUTH__ISSUER__E2E__PARTY__IDENTIFIER_TYPE",
-            "login",
-        )
+        .with_env_var("FERROEHR__API__ADMIN", options.admin.to_string())
 }
 
 #[cfg(test)]
@@ -296,15 +277,7 @@ mod tests {
             env(&request, "FERROEHR__API__ADMIN"),
             "the admin group is off unless a case asks for it"
         );
-        let admin = cdr_request(
-            "db",
-            "net",
-            &material,
-            CdrOptions {
-                admin: true,
-                ..CdrOptions::default()
-            },
-        );
+        let admin = cdr_request("db", "net", &material, CdrOptions { admin: true });
         assert_eq!(Some("true".to_owned()), env(&admin, "FERROEHR__API__ADMIN"));
     }
 

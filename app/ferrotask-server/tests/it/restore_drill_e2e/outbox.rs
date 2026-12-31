@@ -151,14 +151,7 @@ async fn an_erase_event_parked_in_a_sink_outage_is_read_again_and_erases_the_ehr
     if !admitted(CASE) {
         return;
     }
-    let Some(cdr) = offered(
-        CASE,
-        cdr_with(CdrOptions {
-            admin: true,
-            ..CdrOptions::default()
-        })
-        .await,
-    ) else {
+    let Some(cdr) = offered(CASE, cdr_with(CdrOptions { admin: true }).await) else {
         return;
     };
     if offered(CASE, cdr.grant_change_feed(READER).await).is_none() {

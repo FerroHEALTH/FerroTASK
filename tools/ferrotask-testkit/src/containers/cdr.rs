@@ -408,46 +408,6 @@ impl Cdr {
         .map(drop)
     }
 
-    /// Grants the OAuth 2.0 client `client_id` of `issuer` the CDR's
-    /// `scim_provision` for logins of `binding_issuer` under the scope
-    /// `ferroehr/scim`, handing out the one role `NURSE` of
-    /// `role_terminology` (FerroEHR book, "SCIM 2.0"). It is run while
-    /// authentication is off, before a restart with it on.
-    ///
-    /// # Errors
-    ///
-    /// As [`Cdr::grant_system_queries`].
-    pub async fn grant_provisioning(
-        &self,
-        issuer: &str,
-        client_id: &str,
-        binding_issuer: &str,
-        role_terminology: &str,
-    ) -> Result<(), HarnessError> {
-        self.reference("the provisioning of people")?;
-        self.grant(
-            client_id,
-            &[
-                "--issuer",
-                issuer,
-                "--client-id",
-                client_id,
-                "--operation",
-                "scim_provision",
-                "--element",
-                &format!("binding_issuer={binding_issuer}"),
-                "--element",
-                "token_scope=ferroehr/scim",
-                "--element",
-                &format!("role_terminology={role_terminology}"),
-                "--element",
-                "role=NURSE",
-            ],
-        )
-        .await
-        .map(drop)
-    }
-
     /// Commits a grant in the CDR's party store on the operator's authority,
     /// running `ferroehr party-binding grant` with `arguments` in its
     /// container, and returns what it printed: its JSON report.
