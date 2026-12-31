@@ -123,6 +123,8 @@ mod operator;
 #[cfg(test)]
 mod outage_e2e;
 #[cfg(test)]
+mod person_committer_e2e;
+#[cfg(test)]
 mod plan_e2e;
 #[cfg(test)]
 mod plan_grant_e2e;

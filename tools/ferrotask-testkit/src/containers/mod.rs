@@ -72,9 +72,10 @@ const CDR_API_PATH: &str = "/ferroehr/rest/openehr/v1";
 const CDR_EXTENSIONS_PATH: &str = "/ferroehr/rest/extensions/v1";
 
 /// The operations the reference CDR's party store may grant: the change
-/// feed of a reader, a system client's commits and its stored queries
-/// (`[authz.grants] allowed`, a comma-separated list in the environment).
-const CDR_GRANTS_ALLOWED: &str = "read_change_feed,commit_composition,query_system_wide";
+/// feed of a reader, a system client's commits, its stored queries and the
+/// people it provisions (`[authz.grants] allowed`, a comma-separated list in the environment).
+const CDR_GRANTS_ALLOWED: &str =
+    "read_change_feed,commit_composition,query_system_wide,scim_provision";
 
 /// The issuer a reader's grant names; the harness runs the CDR with
 /// authentication off, so no token of it is ever checked.
