@@ -168,6 +168,7 @@ fn no_document_names_an_attribute_section_12_leaves_out() {
             attention: Some(Attention {
                 condition: AttentionCondition::TimerOverdue,
                 since: Some("2026-03-01T08:30:00Z".to_owned()),
+                refusal: None,
                 task: Some(AttentionTask {
                     item_id: "t1".to_owned(),
                     name: "Check fluid balance".to_owned(),

@@ -62,6 +62,7 @@ pub async fn read(
             Attention {
                 condition: noted.condition,
                 since: noted.since,
+                refusal: noted.refusal,
                 task,
             },
         );

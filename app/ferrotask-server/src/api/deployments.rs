@@ -21,8 +21,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::governance::Deployment;
+use ferrotask_operator_api::artefact::NotStarted;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::deployment::{self, DeploymentError, DeploymentId};
+use ferrotask_store::library;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
 use serde::Serialize;
 
@@ -31,18 +33,21 @@ use openehr_rm::v1_2::common::generic::revision_history::RevisionHistory;
 
 use crate::api::approvals::{family, loaded};
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
+use crate::api::definitions::not_started;
 use crate::api::error::{ApiError, Terminology, cds, proc};
 use crate::api::{Principal, Shared};
 use crate::deploy::{Definition, DefinitionError, DeployError, Deployer};
 use crate::smart::table::Family;
 
-/// A deployment version, as a read and a representation answer it.
+/// A deployment version, as a read and a representation answer it, with
+/// the parts of its work plan the server does not start by itself.
 #[derive(Debug, Serialize)]
 struct Deployed {
     uid: String,
     version: i32,
     content_hash: String,
     deployment: Deployment,
+    not_started: Vec<NotStarted>,
     #[serde(skip)]
     withdrawn: bool,
 }
@@ -71,11 +76,18 @@ async fn latest(api: &Shared, id: &DeploymentId) -> Result<Deployed, ApiError> {
     deployment.deployed_time = Some(Iso8601DateTime {
         value: current.set_at,
     });
+    let artefact = <[u8; 32]>::try_from(current.artefact_hash.as_slice())
+        .map_err(|error| ApiError::store(&error))?;
+    let stored = library::read(&mut conn, &artefact)
+        .await
+        .map_err(|error| ApiError::store(&error))?
+        .ok_or_else(|| ApiError::new(proc::UNAVAILABLE, "the deployed definition is not stored"))?;
     Ok(Deployed {
         uid: id.as_str().to_owned(),
         version: current.version,
         content_hash: hex::encode(&current.artefact_hash),
         deployment,
+        not_started: not_started(&stored)?,
         withdrawn: current.withdrawn,
     })
 }

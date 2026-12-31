@@ -69,7 +69,6 @@ function definitions(url: URL): string {
 const answers = new Map<string, string>([
     [`GET ${OPERATOR}/execution_count`, 'execution-count.json'],
     [`GET ${OPERATOR}/work_plan_execution`, 'executions-attention.json'],
-    [`GET ${OPERATOR}/queue`, 'queue.json'],
     [`GET ${OPERATOR}/daily_count`, 'daily-count.json'],
 ]);
 
@@ -87,14 +86,38 @@ function matched(method: string, url: URL): string | undefined {
             : `definition-${described}.json`;
     }
     if (url.pathname === `${OPERATOR}/commit_point`) {
-        return url.searchParams.get('state') === 'held' ? 'commit-points-held.json' : 'commit-points.json';
+        return 'commit-points.json';
     }
     return undefined;
 }
 
+/** The held points of `commit-points-held-three.json`. */
+const HELD = (
+    JSON.parse(readFileSync(new URL('commit-points-held-three.json', fixtures), 'utf8')) as {
+        commit_points: { commit_id: string }[];
+    }
+).commit_points;
+
+/** The points no longer held: every one until a journey asks for them, then those it decided. */
+const decided = new Set(HELD.map((point) => point.commit_id));
+
+/** The held points no journey has decided yet. */
+function held(): { commit_id: string }[] {
+    return HELD.filter((point) => !decided.has(point.commit_id));
+}
+
+/** `GET /queue`: the fixture with the count of the points still held. */
+function queue(): string {
+    const report = JSON.parse(readFileSync(new URL('queue.json', fixtures), 'utf8')) as {
+        commit_points: { held: number };
+    };
+    report.commit_points.held = held().length;
+    return JSON.stringify(report);
+}
+
 const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', BASE);
-    if (url.pathname !== '/up' && !serves(request.method ?? 'GET', url.pathname)) {
+    if (url.pathname !== '/up' && url.pathname !== '/decided' && !serves(request.method ?? 'GET', url.pathname)) {
         console.error(`FerroTASK serves no ${request.method} ${url.pathname}`);
         response.writeHead(500, { 'content-type': 'application/problem+json' });
         response.end(JSON.stringify({ type: 'about:blank', status: 500, title: 'FerroTASK serves no such route' }));
@@ -106,6 +129,34 @@ const server = createServer((request, response) => {
     ) {
         response.writeHead(204);
         response.end();
+        return;
+    }
+    // Not a route of the server: a journey starts with every point held again.
+    if (request.method === 'DELETE' && url.pathname === '/decided') {
+        decided.clear();
+        response.writeHead(204);
+        response.end();
+        return;
+    }
+    const decision = /^\/ferrotask\/rest\/openehr\/v1\/held_commit\/([0-9a-f-]{36})\/decision$/.exec(url.pathname);
+    if (request.method === 'POST' && decision?.[1]) {
+        decided.add(decision[1]);
+        response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.end(JSON.stringify({ decided: 'released' }));
+        return;
+    }
+    if (
+        request.method === 'GET' &&
+        url.pathname === `${OPERATOR}/commit_point` &&
+        url.searchParams.get('state') === 'held'
+    ) {
+        response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.end(JSON.stringify({ commit_points: held() }));
+        return;
+    }
+    if (request.method === 'GET' && url.pathname === `${OPERATOR}/queue`) {
+        response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.end(queue());
         return;
     }
     if (request.method === 'GET' && url.pathname === '/ferrotask/rest/openehr/v1/definition') {

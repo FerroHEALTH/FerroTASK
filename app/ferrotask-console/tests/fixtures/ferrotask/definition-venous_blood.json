@@ -7,6 +7,7 @@
     "approval_state": "approved",
     "lifecycle_state": "published",
     "uploaded_at": "2026-11-14T10:05:00Z",
+    "not_started": [],
     "definition": {
         "_type": "PERFORMABLE_TASK_DEFINITION",
         "name": {

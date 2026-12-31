@@ -1,0 +1,1 @@
+- A callback that would have ended a task's wait and is refused is kept with its time and refusal code, and the execution then stands in the operator's list of what needs attention until the task ends (`callback_refused`) (#1490).

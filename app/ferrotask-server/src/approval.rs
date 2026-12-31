@@ -29,6 +29,8 @@ use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::output::action_class::ActionClass;
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
+use crate::document::each_object;
+
 /// A stored artefact whose canonical bytes do not read as its kind.
 #[derive(Debug, thiserror::Error)]
 #[error("the stored artefact does not read as its kind")]
@@ -122,68 +124,52 @@ fn definition_decl(definition: &ProcDefinition) -> Result<ArtefactDecl, Unreadab
     fn text<'a>(value: &'a serde_json::Value, pointer: &str) -> Option<&'a str> {
         value.pointer(pointer).and_then(serde_json::Value::as_str)
     }
-    fn walk(value: &serde_json::Value, path: &str, found: &mut Vec<DispatchDecl>) {
-        match value {
-            serde_json::Value::Object(fields) => {
-                let firing = if fields.get("performer").is_some_and(|p| !p.is_null()) {
-                    Firing::Human
-                } else {
-                    Firing::NonHuman
-                };
-                let dispatch = match text(value, "/_type") {
-                    Some("HAND_OFF_TASK") => Some(Dispatch::HandOff),
-                    Some("EXTERNAL_REQUEST_TASK") => Some(Dispatch::ExternalRequest {
-                        organisation: match (
-                            text(value, "/recipient/organisation/namespace"),
-                            text(value, "/recipient/organisation/id/value"),
-                        ) {
-                            (Some(namespace), Some(id)) => Some(Organisation {
-                                namespace: namespace.to_owned(),
-                                id: id.to_owned(),
-                            }),
-                            _ => None,
-                        },
-                    }),
-                    Some("SYSTEM_REQUEST_TASK")
-                        if text(value, "/call/_type") != Some("DECISION_CALL") =>
-                    {
-                        match (
-                            text(value, "/call/service/value"),
-                            text(value, "/call/operation"),
-                        ) {
-                            (Some(service), Some(operation)) => Some(Dispatch::SystemRequest {
-                                service: service.to_owned(),
-                                operation: operation.to_owned(),
-                                firing,
-                            }),
-                            _ => None,
-                        }
-                    }
-                    _ => None,
-                };
-                if let Some(dispatch) = dispatch {
-                    // NOTE: docs/architecture.md section 10.3: the approval reads no trigger, so a dispatch counts as one on patient data and the run-time check judges each call anew.
-                    found.push(DispatchDecl {
-                        path: path.to_owned(),
-                        dispatch,
-                        trigger: Trigger::PatientData,
-                    });
-                }
-                for (name, member) in fields {
-                    walk(member, &format!("{path}/{name}"), found);
-                }
-            }
-            serde_json::Value::Array(values) => {
-                for (index, member) in values.iter().enumerate() {
-                    walk(member, &format!("{path}/{index}"), found);
-                }
-            }
-            _ => {}
-        }
-    }
-    let value = serde_json::to_value(definition).map_err(Unreadable)?;
+    let definition = serde_json::to_value(definition).map_err(Unreadable)?;
     let mut dispatches = Vec::new();
-    walk(&value, "", &mut dispatches);
+    each_object(&definition, "", &mut |path, value| {
+        let firing = if value.get("performer").is_some_and(|p| !p.is_null()) {
+            Firing::Human
+        } else {
+            Firing::NonHuman
+        };
+        let dispatch = match text(value, "/_type") {
+            Some("HAND_OFF_TASK") => Some(Dispatch::HandOff),
+            Some("EXTERNAL_REQUEST_TASK") => Some(Dispatch::ExternalRequest {
+                organisation: match (
+                    text(value, "/recipient/organisation/namespace"),
+                    text(value, "/recipient/organisation/id/value"),
+                ) {
+                    (Some(namespace), Some(id)) => Some(Organisation {
+                        namespace: namespace.to_owned(),
+                        id: id.to_owned(),
+                    }),
+                    _ => None,
+                },
+            }),
+            Some("SYSTEM_REQUEST_TASK") if text(value, "/call/_type") != Some("DECISION_CALL") => {
+                match (
+                    text(value, "/call/service/value"),
+                    text(value, "/call/operation"),
+                ) {
+                    (Some(service), Some(operation)) => Some(Dispatch::SystemRequest {
+                        service: service.to_owned(),
+                        operation: operation.to_owned(),
+                        firing,
+                    }),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if let Some(dispatch) = dispatch {
+            // NOTE: docs/architecture.md section 10.3: the approval reads no trigger, so a dispatch counts as one on patient data and the run-time check judges each call anew.
+            dispatches.push(DispatchDecl {
+                path: path.to_owned(),
+                dispatch,
+                trigger: Trigger::PatientData,
+            });
+        }
+    });
     Ok(ArtefactDecl {
         outputs: Vec::new(),
         dispatches,

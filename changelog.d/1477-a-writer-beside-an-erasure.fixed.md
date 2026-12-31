@@ -8,5 +8,3 @@
   under the former key wait in `commit pending`, and the others are committed.
 - The operator's list of waiting commit points names the execution or the
   decision each came from.
-- The store's tables changed in place: a database made by an earlier version is
-  created again.

@@ -242,6 +242,7 @@ fn an_execution_document_keeps_the_section_12_attributes_and_nothing_else() {
         Some(Attention {
             condition: AttentionCondition::TaskFailed,
             since: None,
+            refusal: None,
             task: Some(AttentionTask {
                 item_id: String::from("t1"),
                 name: String::from("Check fluid balance"),

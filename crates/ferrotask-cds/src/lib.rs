@@ -24,6 +24,7 @@ mod card_text;
 pub mod cell;
 mod check;
 pub mod evaluate;
+pub mod left_out;
 pub mod load;
 mod read;
 pub mod refusal;

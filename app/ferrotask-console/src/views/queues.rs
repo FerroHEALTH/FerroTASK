@@ -19,6 +19,10 @@ use crate::views::part::Part;
 pub struct Point {
     /// Its id.
     pub id: String,
+    /// The execution it came from, `None` for a point of a module's score.
+    pub execution: Option<String>,
+    /// The decision record it came from, `None` for a point of a plan.
+    pub decision: Option<String>,
     /// The template of the composition it commits.
     pub template: String,
     /// The attempts that reached an outcome.
@@ -40,6 +44,8 @@ pub fn points(page: CommitPointPage) -> Vec<Point> {
         .into_iter()
         .map(|point| Point {
             id: point.commit_id,
+            execution: point.execution,
+            decision: point.decision,
             template: point.template_id,
             attempts: point.attempts,
             cdr_status: point.cdr_status,

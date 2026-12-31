@@ -82,8 +82,8 @@ pub struct Selection<'a> {
 ///
 /// By the database clock: a commit point of it `held` or in
 /// `commit pending`, or, while it has not ended, an overdue timer as the
-/// scheduler counts one, a `failed` item no retry answers, or a `pending`
-/// proposal.
+/// scheduler counts one, a `failed` item no retry answers, an open dispatch
+/// whose callback was refused, or a `pending` proposal.
 // NOTE: no specification governs which records need an operator's attention: our own design.
 pub const NEEDS_ATTENTION: &str = "(EXISTS (SELECT 1 FROM commit_point c \
      WHERE c.execution_id = w.execution_id AND c.commit_state IN ('held', 'commit pending')) \
@@ -94,6 +94,8 @@ pub const NEEDS_ATTENTION: &str = "(EXISTS (SELECT 1 FROM commit_point c \
        OR EXISTS (SELECT 1 FROM item_execution i WHERE i.execution_id = w.execution_id \
          AND i.state = 'failed' AND NOT EXISTS \
            (SELECT 1 FROM item_execution r WHERE r.retry_of = i.item_execution_id)) \
+       OR EXISTS (SELECT 1 FROM dispatch d WHERE d.execution_id = w.execution_id \
+         AND d.dispatch_state = 'open' AND d.callback_refused_at IS NOT NULL) \
        OR EXISTS (SELECT 1 FROM proposal p WHERE p.execution_id = w.execution_id \
          AND p.proposal_state = 'pending'))))";
 

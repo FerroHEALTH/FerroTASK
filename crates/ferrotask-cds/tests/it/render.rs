@@ -20,7 +20,7 @@ async fn the_example_card_renders_by_the_drafts_table() {
     assert_eq!(1, rendered.len());
     let card = &rendered[0];
     assert_eq!(
-        Uuid::new_v5(&engine().uid, b"anticoagulation_card"),
+        Some(Uuid::new_v5(&engine().uid, b"anticoagulation_card")),
         card.uuid
     );
     assert_eq!(

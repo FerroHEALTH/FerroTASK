@@ -198,7 +198,7 @@ fn render(
         }
     };
     Ok(Card {
-        uuid: Uuid::new_v5(&namespace, card.name.as_bytes()),
+        uuid: Some(Uuid::new_v5(&namespace, card.name.as_bytes())),
         summary: terms.text(&card.summary)?.to_owned(),
         detail,
         indicator: match card.indicator {
