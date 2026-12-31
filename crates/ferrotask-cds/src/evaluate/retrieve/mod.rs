@@ -229,26 +229,21 @@ impl<E: std::error::Error + 'static> ReadError<E> {
     /// other read error is the engine's own fault.
     #[must_use]
     pub fn is_cdr(&self) -> bool {
-        self.cdr().is_some() || matches!(self, Self::Versions(VersionsError::Missing))
+        matches!(
+            self,
+            Self::Cdr { .. }
+                | Self::Versions(
+                    VersionsError::Version(_)
+                        | VersionsError::Query(PagedError::Cdr(_))
+                        | VersionsError::Missing
+                )
+        )
     }
 
     /// Returns the CDR's failure, taken; `None` for a read error of the
     /// engine's own.
     #[must_use]
     pub fn into_cdr(self) -> Option<E> {
-        match self {
-            Self::Cdr { source, .. }
-            | Self::Versions(
-                VersionsError::Version(source) | VersionsError::Query(PagedError::Cdr(source)),
-            ) => Some(source),
-            _ => None,
-        }
-    }
-
-    /// Returns the CDR's failure, `None` for a read error of the engine's
-    /// own.
-    #[must_use]
-    pub fn cdr(&self) -> Option<&E> {
         match self {
             Self::Cdr { source, .. }
             | Self::Versions(
