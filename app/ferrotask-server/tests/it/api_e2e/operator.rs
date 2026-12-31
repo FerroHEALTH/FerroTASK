@@ -535,6 +535,11 @@ async fn waiting_points() {
     assert_eq!(401, points[1]["cdr_status"], "{text}");
     assert_eq!("unauthorised", points[1]["refusal_class"], "{text}");
     assert_eq!("req-held-1", points[1]["request_id"], "{text}");
+    assert_eq!(
+        points[1]["commit_id"], points[1]["decision"],
+        "the point names the decision it came from: {text}"
+    );
+    assert!(points[1].get("execution").is_none(), "{text}");
     assert!(points[1].get("next_attempt").is_none(), "{text}");
     for point in points {
         let mut members: Vec<&str> = point
@@ -550,6 +555,7 @@ async fn waiting_points() {
                 "attempts",
                 "cdr_status",
                 "commit_id",
+                "decision",
                 "next_attempt",
                 "refusal_class",
                 "request_id",

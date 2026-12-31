@@ -277,3 +277,42 @@ async fn a_halt_is_journalled_while_an_erasure_waits_for_a_re_evaluation() {
     let erased = erasing.await.unwrap().unwrap();
     assert!(matches!(erased, Erasure::Erased { .. }), "{erased:?}");
 }
+
+#[tokio::test]
+async fn a_halt_is_journalled_while_an_erasure_waits_for_a_discard() {
+    if !admitted("a_halt_is_journalled_while_an_erasure_waits_for_a_discard") {
+        return;
+    }
+    let case = case().await;
+    let mut keeping = case.application.pool().begin().await.unwrap();
+    let point = keep(&mut keeping, &case.key).await.unwrap();
+    keeping.commit().await.unwrap();
+    // A discard holds its point's row while it asks the CDR.
+    let mut discard = case.application.pool().begin().await.unwrap();
+    sqlx::query("SELECT FROM commit_point WHERE commit_id = $1 FOR UPDATE")
+        .bind(point)
+        .execute(&mut *discard)
+        .await
+        .unwrap();
+    let erasing = case.erasing();
+    case.waits_or_ended(&erasing).await;
+    assert!(!erasing.is_finished(), "the erasure waits for the discard");
+
+    let entry = serde_json::value::RawValue::from_string(r#"{"type":"halt"}"#.to_owned()).unwrap();
+    let mut halting = case.application.pool().begin().await.unwrap();
+    // A journal the erasure held would never come free here, so the halt gives up instead of hanging.
+    sqlx::query("SET LOCAL lock_timeout = '10s'")
+        .execute(&mut *halting)
+        .await
+        .unwrap();
+    let halted = ferrotask_store::journal::append(&mut halting, application(), &entry, UNREAD)
+        .await
+        .expect("the journal is free");
+    halting.commit().await.unwrap();
+    assert_eq!(1, halted.seq, "the halt comes before the erasure's request");
+
+    discard.commit().await.unwrap();
+    let erased = erasing.await.unwrap().unwrap();
+    assert!(matches!(erased, Erasure::Erased { .. }), "{erased:?}");
+    case.nothing_left().await;
+}

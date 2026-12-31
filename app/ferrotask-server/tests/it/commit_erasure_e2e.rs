@@ -28,7 +28,13 @@ const OTHER_EHR: &str = "0a7c1f52-6b3d-4e8f-9a10-2b4c6d8e0f13";
 
 /// Writes a point of a second patient and returns its id.
 async fn another(case: &Case) -> Uuid {
-    let ehr = EhrId::new(OTHER_EHR.to_owned());
+    point_of(case, OTHER_EHR, "other-patient").await.1
+}
+
+/// Writes the point `name` of the patient `ehr` and returns the id of the
+/// patient's key and of the point.
+async fn point_of(case: &Case, ehr: &str, name: &str) -> (Uuid, Uuid) {
+    let ehr = EhrId::new(ehr.to_owned());
     let subject = subject::key_for(
         case.stores.application.pool(),
         ehr.as_str(),
@@ -37,7 +43,8 @@ async fn another(case: &Case) -> Uuid {
     )
     .await
     .unwrap();
-    case.intend_for(&ehr, &subject, &key("other-patient")).await
+    let point = case.intend_for(&ehr, &subject, &key(name)).await;
+    (subject.key_id(), point)
 }
 
 fn committer(case: &Case, cdr: Gated) -> Committer<Gated> {
@@ -225,4 +232,50 @@ async fn a_wrong_key_encryption_key_stops_the_claims_and_sets_no_point_aside() {
     let pass = committer(&case, cdr.clone()).pass().await.unwrap();
     assert_eq!(2, pass.len(), "the right key commits both, with no release");
     assert_eq!(2, cdr.commits());
+}
+
+#[tokio::test]
+async fn a_key_encryption_key_under_a_new_id_stops_no_new_patient_s_commit() {
+    if !admitted("a_key_encryption_key_under_a_new_id_stops_no_new_patient_s_commit") {
+        return;
+    }
+    let case = case().await;
+    let mut points = Vec::new();
+    for (ehr, name) in [
+        ("0a7c1f52-6b3d-4e8f-9a10-2b4c6d8e0f13", "patient-1"),
+        ("1b8d2063-7c4e-4f90-8b21-3c5d7e9f1024", "patient-2"),
+        ("2c9e3174-8d5f-4a01-9c32-4d6e8fa02135", "patient-3"),
+        ("3daf4285-9e60-4b12-8d43-5e7f90b13246", "patient-4"),
+        ("4eb05396-af71-4c23-9e54-6f80a1c24357", "patient-5"),
+    ] {
+        points.push(point_of(&case, ehr, name).await);
+    }
+    // The last key alone names the configured id, as after a change of the key-encryption key.
+    points.sort_unstable();
+    let (new_key, new_point) = points.pop().unwrap();
+    run_sql(
+        &case.stores.owner,
+        format!("UPDATE subject_key SET kek_id = 'kek-before' WHERE key_id <> '{new_key}'"),
+    )
+    .await;
+    let cdr = Gated::new();
+    cdr.gate.add_permits(1);
+    let committer = committer(&case, cdr.clone()).with_in_flight(5);
+    committer
+        .pass()
+        .await
+        .expect("a point under another key-encryption key stops no other");
+    assert_eq!(
+        State::Committed,
+        case.state(new_point).await,
+        "the new patient's result is in the CDR"
+    );
+    assert_eq!(1, cdr.commits());
+    for (_, old) in points {
+        assert_eq!(
+            State::CommitPending,
+            case.state(old).await,
+            "an old patient's point waits, and nobody has to release it"
+        );
+    }
 }
