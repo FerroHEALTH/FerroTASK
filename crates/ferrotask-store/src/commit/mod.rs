@@ -30,6 +30,7 @@ pub mod decision;
 pub mod erased;
 pub mod lease;
 pub mod retry;
+pub mod score;
 pub mod waiting;
 
 use category::{known, owner_kind};
@@ -93,6 +94,9 @@ pub enum CommitPointError {
     /// The key is held by a point of another execution.
     #[error("the commit key is held by a point of another execution")]
     OtherExecution,
+    /// A score's cause was written more often than a key counts.
+    #[error("a score's cause has more iterations than a commit key counts")]
+    Iteration,
     /// No point has that id.
     #[error("no commit point has that id")]
     Unknown,
@@ -316,20 +320,6 @@ pub async fn record(
         return Err(CommitPointError::OtherExecution);
     }
     Ok(id)
-}
-
-/// Returns whether a point holds the commit key `key`, in any state.
-///
-/// # Errors
-///
-/// Returns [`CommitPointError::Store`] when the statement fails.
-pub async fn key_held(pool: &PgPool, key: &str) -> Result<bool, CommitPointError> {
-    Ok(
-        sqlx::query_scalar("SELECT EXISTS (SELECT FROM commit_point WHERE commit_key = $1)")
-            .bind(key)
-            .fetch_one(pool)
-            .await?,
-    )
 }
 
 /// A point claimed for an attempt, locked by the claiming transaction.

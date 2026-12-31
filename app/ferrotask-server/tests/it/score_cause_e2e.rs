@@ -100,6 +100,13 @@ impl Bed {
         adapter(&self.cdr)
     }
 
+    /// Sets the time zone every evaluation runs in.
+    async fn in_zone(&self, zone: &str) {
+        let locale =
+            format!(r#"{{"default_language":"en","time_zone":"{zone}","territory":"NL"}}"#);
+        set(&self.stores, Group::Locale, &locale).await;
+    }
+
     /// Marks the module for the EHR, as a change of its data does.
     async fn change_read(&self) {
         let mut tx = self.stores.application.pool().begin().await.unwrap();
@@ -274,24 +281,28 @@ async fn two_replicas_that_evaluate_at_once_write_one_score() {
 }
 
 #[tokio::test]
-async fn another_value_of_the_same_data_is_another_score() {
-    let case = "another_value_of_the_same_data_is_another_score";
+async fn another_value_of_the_same_data_is_another_score_and_so_is_the_first_one_again() {
+    let case = "another_value_of_the_same_data_is_another_score_and_so_is_the_first_one_again";
     let Some(bed) = Bed::new(case, zoned).await else {
         return;
     };
     bed.change_read().await;
     assert_eq!(1, bed.intended(NOW).await);
     assert_eq!(vec![true], bed.written().await);
-    set(
-        &bed.stores,
-        Group::Locale,
-        r#"{"default_language":"en","time_zone":"Europe/Lisbon","territory":"NL"}"#,
-    )
-    .await;
+    bed.in_zone("Europe/Lisbon").await;
     bed.change_read().await;
     assert_eq!(1, bed.intended(NOW).await);
     assert_eq!(vec![true], bed.written().await);
     assert_eq!(2, bed.scores().await.len());
+
+    bed.in_zone("Europe/Amsterdam").await;
+    bed.change_read().await;
+    assert_eq!(1, bed.intended(NOW).await, "the first value is due again");
+    assert_eq!(vec![true], bed.written().await);
+    assert_eq!(5, bed.notes_held().await, "two notes and three scores");
+    bed.delete(&bed.scores().await[2]).await;
+    bed.change_read().await;
+    assert_eq!(0, bed.intended(NOW).await, "it is the newest, and deleted");
 }
 
 #[tokio::test]

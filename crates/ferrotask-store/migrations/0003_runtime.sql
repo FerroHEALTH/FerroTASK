@@ -492,6 +492,9 @@ CREATE TABLE commit_point (
   CONSTRAINT commit_point_caused_decision CHECK (caused_at IS NULL OR decision_uid IS NOT NULL)
 );
 CREATE INDEX commit_point_by_execution ON commit_point (execution_id);
+-- The unattended scores of a subject, newest first (ferrotask_store::commit::score).
+CREATE INDEX commit_point_scores ON commit_point (key_id, created_at DESC)
+  WHERE decision_uid IS NOT NULL;
 CREATE INDEX commit_point_by_artefact ON commit_point (artefact_hash)
   WHERE commit_state IN ('intent', 'commit pending');
 CREATE INDEX commit_point_waiting ON commit_point (next_attempt_at, commit_id)

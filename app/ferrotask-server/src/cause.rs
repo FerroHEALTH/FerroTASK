@@ -5,10 +5,10 @@
 //! (`docs/architecture.md` section 9.4).
 //!
 //! A score comes from a module, the committed versions its evaluation
-//! rests on and the value they gave. [`Cause::key`] digests these, so the
+//! rests on and the value they gave. [`Cause::id`] digests these, so the
 //! same cause gives the same key on every replica, on every reading of the
-//! change feed and after a restore, and the key's one commit point is
-//! written once. The digest is keyed with the subject's own data key: a
+//! change feed and after a restore, and is written once until another
+//! score has taken its place (`ferrotask_store::commit::score`). The digest is keyed with the subject's own data key: a
 //! score has few values, so a plain digest would let a reader of the key
 //! find the value by trying each. The module's own scores are no part of
 //! the cause, or a module that reads the entries it writes would find a new
@@ -17,12 +17,13 @@
 use std::collections::BTreeSet;
 
 use ferrotask_cdr::commit::compose::artefact_reference;
-use ferrotask_cdr::commit::key::{CommitKey, KeyError};
+use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_cds::evaluate::retrieve::Basis;
 use ferrotask_engine::cdr::{CdrPort, EhrId, VersionAt};
 use ferrotask_engine::retrieve::versions::{self, Stamp};
 use ferrotask_store::seal::SubjectKey;
 use jiff::Timestamp;
+use uuid::Uuid;
 
 use crate::score::POINT;
 
@@ -38,17 +39,6 @@ pub enum CauseError<E: std::error::Error + 'static> {
     /// A composition does not serialise to its canonical JSON.
     #[error("a composition does not serialise to its canonical JSON")]
     Unread(#[source] serde_json::Error),
-}
-
-/// Why a cause gives no key.
-#[derive(Debug, thiserror::Error)]
-pub enum CauseKeyError {
-    /// The cause does not encode.
-    #[error("the cause of a score does not encode")]
-    Encode(#[from] serde_json::Error),
-    /// The output's name is no field of a key.
-    #[error(transparent)]
-    Key(#[from] KeyError),
 }
 
 /// The committed versions a module's scores rest on.
@@ -127,27 +117,24 @@ impl Cause {
         self.newest.filter(|_| !self.undated)
     }
 
-    /// Returns the commit key of the value `written` that this cause gave
+    /// Returns the id of the cause of the value `written` that this cause gave
     /// the output `output` of the module of the content hash `module`,
-    /// digested under the key of `subject`.
+    /// digested under the key of `subject`: a UUID of version 8.
     ///
     /// # Errors
     ///
-    /// Returns [`CauseKeyError`] when the cause does not encode or the
-    /// output's name is no field of a key.
-    pub fn key(
+    /// Returns the failure to encode the cause.
+    pub fn id(
         &self,
         subject: &SubjectKey,
         module: &[u8; 32],
         output: &str,
         written: &str,
-    ) -> Result<CommitKey, CauseKeyError> {
+    ) -> Result<Uuid, serde_json::Error> {
         let cause = serde_json::to_vec(&(module, output, &self.versions, written))?;
-        Ok(CommitKey::of_cause(
-            &subject.index(DIGEST, &cause),
-            output,
-            POINT,
-        )?)
+        let [first @ .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _] =
+            subject.index(DIGEST, &cause);
+        Ok(uuid::Builder::from_custom_bytes(first).into_uuid())
     }
 }
 
@@ -159,6 +146,8 @@ mod tests {
     use ferrotask_engine::cdr::{EhrId, VersionUid};
     use ferrotask_store::seal::{Kek, SubjectKey};
     use ferrotask_testkit::cdr::FixtureCdr;
+
+    use uuid::Uuid;
 
     use super::{Cause, CommitKey};
 
@@ -191,8 +180,8 @@ mod tests {
         Kek::new(id, &[byte; 32]).unwrap()
     }
 
-    fn key(cause: &Cause, subject: &SubjectKey, written: &str) -> CommitKey {
-        cause.key(subject, &MODULE, "risk", written).unwrap()
+    fn key(cause: &Cause, subject: &SubjectKey, written: &str) -> Uuid {
+        cause.id(subject, &MODULE, "risk", written).unwrap()
     }
 
     #[tokio::test]
@@ -202,10 +191,11 @@ mod tests {
         let one = cause(vec![a.clone(), b.clone()]).await;
         let made = key(&one, &subject, "3");
         assert_eq!(made, key(&cause(vec![b, a.clone()]).await, &subject, "3"));
-        assert_eq!(None, made.execution(), "it names no execution");
+        let point = CommitKey::new(made, "risk", "score", 1).unwrap();
+        assert_eq!(None, point.execution(), "it names no execution");
         assert_ne!(made, key(&one, &subject, "4"), "another value");
         assert_ne!(made, key(&cause(vec![a]).await, &subject, "3"));
-        let module = one.key(&subject, &[8; 32], "risk", "3").unwrap();
+        let module = one.id(&subject, &[8; 32], "risk", "3").unwrap();
         assert_ne!(made, module, "another module");
         let other = kek("a", 1).generate_key().unwrap();
         assert_ne!(made, key(&one, &other, "3"), "another subject");

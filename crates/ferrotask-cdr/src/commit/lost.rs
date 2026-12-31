@@ -279,7 +279,8 @@ mod tests {
             ],
         };
         assert_eq!(vec![one], read(&rows).unwrap());
-        let score = CommitKey::of_cause(&[7; 32], "risk", "score").unwrap();
+        let cause = uuid::Builder::from_custom_bytes([7; 16]).into_uuid();
+        let score = CommitKey::new(cause, "risk", "score", 1).unwrap();
         let scored = Rows {
             columns: rows.columns.clone(),
             rows: vec![vec![cell(&score.value())]],

@@ -267,7 +267,7 @@ export const nl: ConsoleMessages = {
         pending: 'Commit wacht',
         pendingLine: 'Volgende poging {when}',
         pendingNone: 'Geen punt wacht',
-        held: 'Vastgehouden door een stop',
+        held: 'Vastgehouden',
         heldLine: 'Vrijgegeven of verworpen door een operator',
         heldNone: 'Er wordt geen punt vastgehouden',
         dispatch: 'Te versturen',
@@ -299,7 +299,7 @@ export const nl: ConsoleMessages = {
         noPendingLine: 'Elke commit bereikte het CDR of wacht op de eerste pogingen.',
         noHeld: 'Geen commitpunt wordt vastgehouden',
         noHeldLine:
-            'Een punt wordt vastgehouden zolang een stop het artefact dekt. Hef de stop op en geef dan elk punt vrij of verwerp het.',
+            'Een stop houdt de punten van zijn artefact vast, en na een restore wachten de punten waar het CDR niets van toont. Geef elk punt vrij of verwerp het.',
         scheduler: 'Planner',
         state: 'Toestand',
         healthy: 'Gezond',
@@ -309,7 +309,8 @@ export const nl: ConsoleMessages = {
         owed: 'Verschuldigde annuleringen',
         discardTitle: (n: number, count: string) =>
             n === 1 ? '1 vastgehouden punt verwerpen?' : `${count} vastgehouden punten verwerpen?`,
-        discardLine: 'Een verworpen punt wordt nooit in het CDR vastgelegd. De reden wordt bij elk punt vastgelegd.',
+        discardLine:
+            'Een verworpen punt wordt nooit in het CDR vastgelegd, en de taak zegt niet meer dat er een document ontbreekt. De reden wordt bij elk punt bewaard.',
         confirmDiscard: 'Verwerpen',
         cancel: 'Annuleren',
     },

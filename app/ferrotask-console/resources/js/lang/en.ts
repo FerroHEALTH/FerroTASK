@@ -262,7 +262,7 @@ export const en = {
         pending: 'Commit pending',
         pendingLine: 'Next attempt {when}',
         pendingNone: 'No point waits',
-        held: 'Held by a halt',
+        held: 'Held',
         heldLine: 'Released or discarded by an operator',
         heldNone: 'No point is held',
         dispatch: 'Dispatch due',
@@ -294,7 +294,7 @@ export const en = {
         noPendingLine: 'Every commit reached the CDR or waits for its first attempts.',
         noHeld: 'No commit point is held',
         noHeldLine:
-            'A point is held while a halt covers its artefact. Lift the halt, then release or discard each point.',
+            'A halt holds the points of its artefact, and after a restore the points wait that the CDR shows nothing of. Release or discard each point.',
         scheduler: 'Scheduler',
         state: 'State',
         healthy: 'Healthy',
@@ -304,7 +304,8 @@ export const en = {
         owed: 'Cancellations owed',
         discardTitle: (n: number, count: string) =>
             n === 1 ? 'Discard 1 held point?' : `Discard ${count} held points?`,
-        discardLine: 'A discarded point is never committed to the CDR. The reason is recorded with each point.',
+        discardLine:
+            'A discarded point is never committed to the CDR, and its task no longer says that a document is missing. The reason is recorded with each point.',
         confirmDiscard: 'Discard',
         cancel: 'Cancel',
     },

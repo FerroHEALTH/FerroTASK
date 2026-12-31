@@ -22,19 +22,21 @@
 //! ([`crate::cause`]), whose act joins that record's chain
 //! as its `UNATTENDED_ACT_RECORD` once the CDR holds it (master03). An act
 //! is held whenever the evaluation read an input absent, unknown or from a
-//! draft composition (`A-INPUTS`). A score whose key a point holds is made
-//! already, and nothing is written for it. A mark whose evaluation fails stays for
+//! draft composition (`A-INPUTS`). A score whose cause made the newest one
+//! of its module and output is made already, and nothing is written for it. A mark whose evaluation fails stays for
 //! the next tick. No specification governs the triggers and the drain: our
 //! own design.
 
 use std::sync::Arc;
 
 use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_cdr::commit::key::CommitKey;
 use ferrotask_cds::evaluate::Evaluation;
 use ferrotask_cds::evaluate::retrieve::Basis;
 use ferrotask_cds::service::emits;
 use ferrotask_engine::cdr::EhrId;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
+use ferrotask_store::commit::score::{Due, iteration};
 use ferrotask_store::decision::{self, NewRecord};
 use ferrotask_store::reevaluation::{self, Mark};
 use ferrotask_store::seal::{Kek, SubjectKey};
@@ -54,7 +56,7 @@ use crate::commit::Composed;
 use crate::hooks::catalog::{Deployed, StoreCatalog};
 use crate::hooks::evaluate::{Ask, evaluate};
 use crate::hooks::terminology::Terminologies;
-use crate::score::{Prepared, Scores, Scoring};
+use crate::score::{POINT, Prepared, Scores, Scoring};
 use crate::settings::snapshot::SettingsCache;
 use ferrotask_operator_api::settings::schema::Locale;
 
@@ -280,7 +282,7 @@ impl Reevaluator {
         drained: &mut Drained,
     ) -> Result<Vec<Composed>, Failed> {
         let hash = module.module.content_hash();
-        let id = module.module.module().id.value.as_str();
+        let named = module.module.module().id.value.as_str();
         let mut points = Vec::new();
         let mut found = None;
         for output in module
@@ -303,21 +305,31 @@ impl Reevaluator {
             };
             let cause = match found.take() {
                 Some(cause) => cause,
-                None => Cause::of(basis, (id, &hash), on.ehr, &self.cdr)
+                None => Cause::of(basis, (named, &hash), on.ehr, &self.cdr)
                     .await
                     .map_err(|error| Failed::Cause(Box::new(error)))?,
             };
-            let key = cause
-                .key(on.key, &hash, &output.name, &written)
+            let id = cause
+                .id(on.key, &hash, &output.name, &written)
                 .map_err(|error| Failed::Cause(Box::new(error)))?;
             let caused_at = cause.newest();
             found = Some(cause);
-            if ferrotask_store::commit::key_held(self.store.pool(), &key.value())
-                .await
-                .map_err(|error| Failed::Store(Box::new(error)))?
-            {
+            let Some(iteration) = iteration(
+                self.store.pool(),
+                Due {
+                    key_id: on.key.key_id(),
+                    module: &hash,
+                    output: &output.name,
+                    cause: id,
+                },
+            )
+            .await
+            .map_err(|error| Failed::Store(Box::new(error)))?
+            else {
                 continue;
-            }
+            };
+            let key = CommitKey::new(id, output.name.as_str(), POINT, iteration)
+                .map_err(|error| Failed::Cause(Box::new(error)))?;
             let prepared = self
                 .scores
                 .prepare(&Scoring {

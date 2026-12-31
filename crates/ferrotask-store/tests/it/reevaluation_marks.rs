@@ -181,3 +181,33 @@ async fn a_run_naming_a_module_the_store_does_not_hold_writes_none_of_its_marks(
         .unwrap();
     assert_eq!(0, left, "a refused run writes none of its marks");
 }
+
+// NOTE: docs/architecture.md section 9.4: two evaluations of one subject never run at once.
+#[tokio::test]
+async fn a_second_replica_takes_no_mark_of_a_subject_the_first_evaluates() {
+    if !admitted("a_second_replica_takes_no_mark_of_a_subject_the_first_evaluates") {
+        return;
+    }
+    let (_postgres, owner, store) = application_store().await;
+    let (one, two) = modules(&owner).await;
+    let (a, b) = keys(&store).await;
+    let mut tx = store.pool().begin().await.unwrap();
+    reevaluation::mark(&mut tx, &[(a, &one), (a, &two), (b, &one)])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut first = store.pool().begin().await.unwrap();
+    let mut second = store.pool().begin().await.unwrap();
+    let of = |marks: Vec<reevaluation::Mark>| -> Vec<Uuid> {
+        marks.into_iter().map(|mark| mark.key_id).collect()
+    };
+    assert_eq!(
+        vec![a],
+        of(reevaluation::take(&mut first, 1).await.unwrap())
+    );
+    assert_eq!(
+        vec![b],
+        of(reevaluation::take(&mut second, 16).await.unwrap())
+    );
+}

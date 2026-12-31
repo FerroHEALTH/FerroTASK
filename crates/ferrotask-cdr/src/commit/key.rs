@@ -11,8 +11,9 @@
 //! `ENTRY.workflow_id` name the task execution that produced the entry; the
 //! key names that execution by its work plan execution, its task path and
 //! its iteration, and adds the commit point's name. An unattended score
-//! belongs to no execution: its key names the digest of its cause in that
-//! place ([`CommitKey::of_cause`]). Our own design.
+//! belongs to no execution: its key names its cause in that place, a UUID
+//! of version 8, and counts how often that cause was written. Our own
+//! design.
 
 use std::fmt;
 
@@ -97,24 +98,6 @@ impl CommitKey {
         })
     }
 
-    /// Takes the key of the commit point `point` of the output `output`,
-    /// made for the cause whose keyed digest is `cause`: the same cause
-    /// gives the same key.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`KeyError`] as [`CommitKey::new`] does.
-    pub fn of_cause(
-        cause: &[u8; 32],
-        output: impl Into<String>,
-        point: impl Into<String>,
-    ) -> Result<Self, KeyError> {
-        let [first @ .., _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _] = *cause;
-        // NOTE: RFC 9562 section 5.8: version 8 holds custom bits, so no execution has such an id.
-        let owner = uuid::Builder::from_custom_bytes(first).into_uuid();
-        Self::new(owner, output, point, 1)
-    }
-
     /// Reads a key from its value, as [`CommitKey::value`] renders it.
     ///
     /// # Errors
@@ -140,6 +123,7 @@ impl CommitKey {
     /// Returns the work plan execution, or `None` for the key of a cause.
     #[must_use]
     pub fn execution(&self) -> Option<Uuid> {
+        // NOTE: RFC 9562 section 5.8: version 8 holds custom bits, so no execution has such an id.
         (self.owner.get_version() != Some(uuid::Version::Custom)).then_some(self.owner)
     }
 

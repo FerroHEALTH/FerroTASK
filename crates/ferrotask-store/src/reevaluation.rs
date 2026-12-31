@@ -61,7 +61,9 @@ pub async fn mark(tx: &mut PgConnection, marks: &[(Uuid, &[u8])]) -> Result<(), 
 ///
 /// `tx` holds each mark's subject key too, so an erasure waits for the
 /// evaluation and then takes along what it kept (`docs/architecture.md`
-/// section 8.5, "Writers and the erasure").
+/// section 8.5, "Writers and the erasure"), and a mark whose subject
+/// another replica evaluates is skipped: two evaluations of one subject
+/// never run at once, so the later one reads the later record.
 ///
 /// # Errors
 ///
@@ -71,7 +73,7 @@ pub async fn take(tx: &mut PgConnection, limit: i64) -> Result<Vec<Mark>, sqlx::
         "SELECT r.mark_id, r.key_id, r.artefact_hash \
          FROM reevaluation r JOIN subject_key k ON k.key_id = r.key_id \
          ORDER BY r.mark_id LIMIT $1 \
-         FOR UPDATE OF r SKIP LOCKED FOR KEY SHARE OF k SKIP LOCKED",
+         FOR UPDATE OF r SKIP LOCKED FOR NO KEY UPDATE OF k SKIP LOCKED",
     )
     .bind(limit)
     .fetch_all(&mut *tx)

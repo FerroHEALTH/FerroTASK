@@ -125,9 +125,21 @@ way when the CDR shows nothing of them:
 While a point waits, the page of its execution and the record of its task say
 that the document is not in the record yet.
 
-An unattended score is written once for the same data. If somebody deleted
-one, FerroTASK does not write it again until its data or the module changes,
-also after a restore. If it was deleted by mistake, restore it in the CDR.
+A discarded point is never written, and the mark on its task ends with it: the
+task then reads as completed, and nothing there says that its document will
+never come. Tell the people who rely on that document.
+
+An unattended score is written once for the same data, value and module. If
+somebody deleted one, FerroTASK does not write it again until one of these
+changes, also after a restore. If it was deleted by mistake, restore it in the
+CDR. When another score has taken its place since and the first value is right
+again, FerroTASK writes it once more, so the newest score is the right one. One
+case escapes this: a score written and overtaken within the lost window alone.
+Its value can stay the newest until the patient's data changes.
+
+A held score names its decision record and no patient. `GET
+/decision_record/{uid}` answers the record, for a caller with the scope
+`user/evaluation-*.r` and access to that patient's EHR.
 
 The operator decides whether to start a new execution for each lost one.
 
