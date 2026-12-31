@@ -16,6 +16,9 @@
 //! the dispatch went to, so one configured system cannot report on
 //! another's dispatch. A callback whose id names no open dispatch, or that
 //! comes from another sender, gets the same answer and is recorded nowhere.
+//! One that would have ended the wait and is refused after the match writes no
+//! history either: its dispatch keeps the time and the refusal's code, which
+//! the operator's list of what needs attention shows while the task waits.
 //! With a `completed` outcome a `SYSTEM_REQUEST_TASK` that commits to an EHR
 //! may carry its output as a FLAT document of the task's template, which
 //! becomes the task's engine commit point in the transaction that finishes
@@ -216,7 +219,7 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
     ///
     /// # Errors
     ///
-    /// Returns a [`Refusal`]; a refused callback is recorded nowhere.
+    /// Returns a [`Refusal`], which writes no history.
     pub async fn accept(
         &self,
         client_id: Option<&str>,
@@ -247,6 +250,42 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
         if !sent_to(&open, systems, client_id) {
             return Err(Refusal::NoOpenDispatch);
         }
+        let applied = self.apply(&open, systems, client_id, body).await;
+        if let Err(refusal) = &applied
+            && matches!(
+                body.notification.outcome,
+                CallbackOutcome::Completed | CallbackOutcome::Failed | CallbackOutcome::Rejected
+            )
+        {
+            self.refused(correlation_id, refusal).await;
+        }
+        applied
+    }
+
+    /// Records the refusal of a callback that would have ended the wait of
+    /// the open dispatch `correlation_id`. The caller gets its refusal
+    /// whether or not the record is written.
+    async fn refused(&self, correlation_id: Uuid, refusal: &Refusal) {
+        let code = refusal.code();
+        if let Err(error) =
+            dispatch::callback_refused(self.store.pool(), correlation_id, code.code()).await
+        {
+            tracing::warn!(
+                error = %crate::chain(&error),
+                code = code.code(),
+                "a refused callback was not recorded"
+            );
+        }
+    }
+
+    /// Applies `body` to the dispatch `open` its sender was matched to.
+    async fn apply(
+        &self,
+        open: &OpenDispatch,
+        systems: &Systems,
+        client_id: &str,
+        body: &Body,
+    ) -> Result<CalledBack, Refusal> {
         let service = self.service.as_ref().ok_or(Refusal::Unavailable(None))?;
         let key = self.key(open.execution_id).await?;
         let prepared = dispatch::prepare(self.store.pool(), open.task_execution, key.as_ref())
@@ -287,7 +326,7 @@ impl<C: CdrPort<Error = CdrError> + Sync> Callbacks<C> {
             &service.cdr,
             &Calling {
                 notification: &body.notification,
-                correlation_id,
+                correlation_id: open.correlation_id,
                 expected: prepared.row_version,
                 placement: &placement,
                 sender: &sender,

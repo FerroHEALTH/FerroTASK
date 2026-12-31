@@ -58,7 +58,7 @@ async fn the_overview_asks_for_the_oldest_executions_that_need_attention() {
     let page = console.app.get("/").cookie(SESSION_COOKIE, &session).await;
     page.assert_ok();
     page.assert_inertia()
-        .has_count("overview.attention.value", 3)
+        .has_count("overview.attention.value", 4)
         .equals(
             "overview.attention.value.0.definition",
             "org.example::sepsis_screening.v4.1.0",
@@ -81,7 +81,8 @@ async fn the_overview_asks_for_the_oldest_executions_that_need_attention() {
         .equals(
             "overview.attention.value.2.attention.task",
             "Send referral to physiotherapy",
-        );
+        )
+        .equals("overview.attention.value.3.attention.refusal", "P-COMMIT");
 }
 
 #[tokio::test]

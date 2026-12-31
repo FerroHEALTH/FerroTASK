@@ -912,8 +912,10 @@ endpoint the dispatch was sent to, so one configured system cannot report
 on another's dispatch: FerroTASK's own design, since the draft leaves
 authentication to the binding. One whose id names no open dispatch, or that
 comes from another sender, is refused and recorded nowhere in an execution,
-and an accepted one's outcome moves the task as section 7.3 gives. Entries a callback
-reports join the task execution's `reported_entries`, held to one EHR.
+and an accepted one's outcome moves the task as section 7.3 gives. A matched
+one that would have ended the wait and is refused leaves its time and refusal
+code on the dispatch, for the operator (section 12). Entries a callback reports
+join the task execution's `reported_entries`, held to one EHR.
 
 The binding is FerroTASK's own design. A callback is a `POST` to
 `/callback_notification` (section 11.1) behind the guard of section 11.5, with the scope
@@ -1143,7 +1145,7 @@ secret, and it publishes its own rows before it exits (sections 8.5 and
 | `proposal` | each `PROPOSAL` of section 7.3: its uid, execution, target, the move it stands for (kind, verb, branch), state, the record as canonical JSON, row version | inserted `pending`, at most one per move of a target; decided or withdrawn once under its row version, never reopened |
 | `hold` | each `HOLD` of section 7.3: its uid, execution, task execution, state, `hold_until`, the record as canonical JSON, row version | inserted `open`, at most one per task execution; ended once under its row version, never reopened |
 | `suspension` | the task executions a `suspend_execution` suspended, which its `resume_execution` resumes while they stay suspended (PROC 2.0.0 draft, "Aggregate state") | rows live only while the execution is suspended |
-| `dispatch` | each dispatch FerroTASK made (7.6): its correlation id, execution, task execution, the system operation or organisation it went to, its state and times; no patient | inserted with the dispatch, `open` while its task waits for a callback, at most one open per task execution; closed when the task ends, never reopened; erased with its subject's executions |
+| `dispatch` | each dispatch FerroTASK made (7.6): its correlation id, execution, task execution, the system operation or organisation it went to, its state and times, and the time and code of the last refused callback; no patient | inserted with the dispatch, `open` while its task waits for a callback, at most one open per task execution; closed when the task ends, never reopened; erased with its subject's executions |
 | `dispatch_due` | each task execution that became `available` and waits for the dispatch lane (7.6): its id, when it was marked, and for a proposed or refused dispatch the settings version it is held under, cleared when a context value of its execution changes; no patient | inserted by a trigger on `item_execution`; deleted by the lane once dispatched or not the engine's to dispatch, and with its task execution |
 | `timer` | timer id, execution, the scope it is armed in, kind, due instant, the local rule of a clock time (section 25.3), idempotency key, claim, firing record, disarmed mark | section 8.3 |
 | `history` | every event: transitions, evaluations, commits, overrides, feedback; ids and references only in the clear, with every subject identifier pseudonymised and every evaluation result sealed (8.5) | insert only for the application role; whole segments deleted only by the retention role (8.5) |
@@ -3540,8 +3542,8 @@ API address.
 
 - **Executions**: the list opens on the tab of what needs attention
   (`attention=true`: a `held` or `commit pending` point, or in a running
-  execution an overdue timer, a `failed` item no retry answers or a `pending`
-  proposal), beside the tabs Active, Ended (every terminal status) and All
+  execution an overdue timer, a `failed` item no retry answers, a refused
+  callback of an open dispatch or a `pending` proposal), beside the tabs Active, Ended (every terminal status) and All
   (with a status filter), counted by `/execution_count` (ended since the start
   of the UTC day), which names no execution and so writes no access record. An
   execution's page opens with a banner for what is overdue (an open item past

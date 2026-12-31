@@ -827,6 +827,9 @@ CREATE TABLE dispatch (
   cancel_attempts integer NOT NULL DEFAULT 0 CHECK (cancel_attempts >= 0),
   cancel_next_at timestamptz,
   cancel_failure text,
+  callback_refused_at timestamptz,
+  callback_refusal text CHECK (callback_refusal <> ''),
+  CONSTRAINT dispatch_callback_refused CHECK ((callback_refused_at IS NULL) = (callback_refusal IS NULL)),
   CONSTRAINT dispatch_cancel_owed_when CHECK ((cancel_state = 'owed') = (cancel_next_at IS NOT NULL)),
   CONSTRAINT dispatch_one_target CHECK (
     (service IS NOT NULL AND operation IS NOT NULL

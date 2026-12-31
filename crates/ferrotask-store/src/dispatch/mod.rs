@@ -467,6 +467,30 @@ pub async fn open(
     row.map(OpenDispatch::try_from).transpose()
 }
 
+/// Records that a callback for the open dispatch `correlation_id` was
+/// refused with the code `refusal`: an operator sees it on the task that
+/// still waits, the last refusal in place of an earlier one. A dispatch that
+/// closed meanwhile records nothing.
+///
+/// # Errors
+///
+/// Returns [`DispatchError::Store`] when the write fails.
+pub async fn callback_refused(
+    pool: &PgPool,
+    correlation_id: Uuid,
+    refusal: &str,
+) -> Result<(), DispatchError> {
+    sqlx::query(
+        "UPDATE dispatch SET callback_refused_at = clock_timestamp(), callback_refusal = $2 \
+         WHERE correlation_id = $1 AND dispatch_state = 'open'",
+    )
+    .bind(correlation_id)
+    .bind(refusal)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// A `dispatch` row as [`open`] reads it.
 type Row = (
     Uuid,
@@ -545,7 +569,7 @@ pub struct CalledBack {
 /// its reported entries and its `business_status`, under the row version
 /// the caller read. A move that ends the task closes the dispatch,
 /// and the engine's moves after it run through `cdr`, the port acting for
-/// the service identity. A refused callback is recorded nowhere.
+/// the service identity. A refused callback writes no history.
 ///
 /// # Errors
 ///

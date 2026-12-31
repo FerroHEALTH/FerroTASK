@@ -125,6 +125,7 @@ export default function Executions({ listing }: Readonly<{ listing: Listing }>) 
                         <StatusBadge tone={STOPPING.has(attention.condition) ? 'bad' : 'warn'}>{word}</StatusBadge>
                         <span>
                             {what}
+                            {attention.refusal ? ` · ${fill(o.refusedWith, { code: attention.refusal })}` : ''}
                             {attention.due ? ` · ${shortTime(attention.due)}` : ''}
                         </span>
                     </span>

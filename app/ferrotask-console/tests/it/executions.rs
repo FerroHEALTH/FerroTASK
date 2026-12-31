@@ -57,7 +57,7 @@ async fn the_list_opens_on_the_executions_that_need_attention() {
         .component("Executions/Index")
         .equals("listing.tab", "attention")
         .equals("listing.counts.value.attention", 3)
-        .has_count("listing.page.value.executions", 3)
+        .has_count("listing.page.value.executions", 4)
         .equals("listing.page.value.executions.0.uid", UID)
         .equals("listing.order.key", "created");
 }

@@ -22,6 +22,8 @@ pub struct Attention {
     pub condition: &'static str,
     /// Since when it holds, RFC 3339.
     pub since: Option<String>,
+    /// The code a refused callback was answered with.
+    pub refusal: Option<String>,
     /// The name of the task it is about.
     pub task: Option<String>,
     /// When that task is due, RFC 3339.
@@ -66,6 +68,7 @@ fn rows(executions: Vec<ExecutionSummary>) -> Vec<Execution> {
                 Attention {
                     condition: attention.condition.as_str(),
                     since: attention.since,
+                    refusal: attention.refusal,
                     task,
                     due,
                 }

@@ -526,6 +526,77 @@ async fn ended() {
     );
 }
 
+// NOTE: PROC 2.0.0 draft, REST binding, UPDATE_TASK_TRANSITION.composition: a completed callback names no entry of a version that is not complete.
+#[tokio::test]
+async fn a_completed_callback_with_an_entry_of_a_draft_is_refused_and_an_operator_sees_it() {
+    if !admitted("a_completed_callback_with_an_entry_of_a_draft_is_refused_and_an_operator_sees_it")
+    {
+        return;
+    }
+    Box::pin(refused_with_a_draft()).await;
+}
+
+/// The body of the refused callback case.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn refused_with_a_draft() {
+    let case = Box::pin(case()).await;
+    let draft = Seeder::new(case.cdr.base_url())
+        .unwrap()
+        .draft(&case.ehr, None, &note(1))
+        .await
+        .unwrap();
+    configure(&case).await;
+    let correlation_id = dispatched(&case).await;
+    let (callbacks, _cache) = callbacks(&case).await;
+    let recorded = history(&case).await;
+    let noted = async || {
+        let mut conn = case.stores.application.pool().acquire().await.unwrap();
+        ferrotask_store::execution::attention::noted(&mut conn, &[EXECUTION])
+            .await
+            .unwrap()
+            .remove(&EXECUTION)
+    };
+    assert_eq!(None, noted().await);
+    let mut finished = notification(&correlation_id.to_string(), CallbackOutcome::Completed);
+    finished.entries = Some(vec![
+        serde_json::from_value(json!({
+            "_type": "LOCATABLE_REF", "namespace": "local", "type": "COMPOSITION",
+            "id": {"_type": "OBJECT_VERSION_ID", "value": draft.as_str()}
+        }))
+        .unwrap(),
+    ]);
+    assert!(matches!(
+        callbacks.accept(Some(LAB), &body(finished)).await,
+        Err(Refusal::Unfinished)
+    ));
+    assert_eq!(recorded, history(&case).await, "a refusal is no history");
+    assert_eq!("open", dispatch_state(&case, correlation_id).await);
+    let seen = noted().await.expect("an operator sees the refusal");
+    assert_eq!(
+        ("callback_refused", Some("P-COMMIT"), Some("order")),
+        (
+            seen.condition.as_str(),
+            seen.refusal.as_deref(),
+            seen.item_id.as_deref()
+        )
+    );
+    assert!(seen.since.is_some(), "since when");
+    callbacks
+        .accept(
+            Some(LAB),
+            &body(notification(
+                &correlation_id.to_string(),
+                CallbackOutcome::Completed,
+            )),
+        )
+        .await
+        .unwrap();
+    assert_eq!(None, noted().await, "the task waits no more");
+}
+
 #[tokio::test]
 async fn a_dispatch_reaches_its_endpoint_and_its_owed_cancellation_follows() {
     if !admitted("a_dispatch_reaches_its_endpoint_and_its_owed_cancellation_follows") {
