@@ -117,7 +117,11 @@ server and the CDR's audience; FerroTASK authenticates to it as the
 `[credentials.service_cdr]` client with `private_key_jwt`. The scope it asks
 for is the `cdr` runtime setting's `scope_ceiling`, so each person whose call
 reaches the CDR holds every scope it names: FerroSMART refuses the exchange of
-one who does not, and the call answers `502`. The exchange happens
+one who does not, and the call answers `502`. FerroSMART 0.27.1 also refuses a
+ceiling wider than `user/composition-*.r` and `user/aql-*.s`
+(FerroHEALTH/FerroSMART#1556). Under it a person cannot finish a task that
+writes an entry, load a plan or a module that names a template, or deploy one
+that reads data. The exchange happens
 when a request first reaches the CDR, at most once per request, so a route
 that never reaches the CDR (the settings, their change requests, the halts
 and the operator reads) answers without one. At first start the `cdr`

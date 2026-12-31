@@ -1,0 +1,1 @@
+- The quickstart runs a second work plan, for an invented patient whose EHR is at FerroEHR: `nurse` starts it and finishes its first task, a timeout moves it on, and its last task stays open. It writes nothing to the record (#1432).

@@ -170,7 +170,7 @@ cat > secrets/ferrotask-service-client << JSON
   "client_name": "FerroTASK",
   "token_endpoint_auth_method": "private_key_jwt",
   "jwks": $service_jwks,
-  "scope": "system/*.crs system/composition-*.c user/composition-*.cr user/aql-*.s user/template-*.r",
+  "scope": "system/*.crs system/composition-*.c user/composition-*.r user/aql-*.s",
   "grant_types": ["client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"],
   "resources": ["$server/", "https://localhost:8082/ferroehr/rest/openehr/v1"]
 }

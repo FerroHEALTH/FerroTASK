@@ -281,31 +281,13 @@ jobs:
           docker compose --profile family up --wait --wait-timeout 240
           [[ "$started" == 5 && "$(rounds)" == 5 ]] \
             || { echo "::error::the demonstration started $started plans, then $(rounds)"; exit 1; }
-          # The invented patient's plan: the task that writes is finished, its
-          # note is read back from FerroEHR, and a task is open.
-          for line in "finishes the task that writes the note" "the call is open" "read back from FerroEHR"; do
-            docker compose --profile family logs --no-color demo | grep -F "$line" \
-              || { docker compose --profile family logs demo ferrotask ferroehr; echo "::error::the patient's plan stopped before: $line"; exit 1; }
-          done
+          # The invented patient's plan: the nurse started it and finished its
+          # first task, the timeout ended the second, and the last one is open.
           open="$(docker compose exec -T postgres psql -U postgres -d ferrotask -tAc \
             "SELECT i.item_id, i.state FROM item_execution i JOIN work_plan_execution e USING (execution_id) WHERE e.subject_kind = 'individual' AND NOT i.is_group ORDER BY i.item_id")"
-          [[ "$open" == $'call|available\nnote|completed\nrest|abandoned' ]] \
+          [[ "$open" == $'call|available\nrest|abandoned\nvisit|completed' ]] \
             || { echo "::error::the patient's plan stands at: $open"; exit 1; }
-          # The poll of FerroEHR answered under the server's own identity: its
-          # position is the instant FerroEHR committed the note at.
-          committed="$(docker compose --profile family logs --no-color demo | sed -nE 's/.*read back from FerroEHR, committed at ([0-9T:.Z+-]+).*/\1/p' | tail -n1)"
-          [[ -n "$committed" ]] || { echo "::error::the demonstration names no commit instant"; exit 1; }
-          polled() {
-            docker compose exec -T postgres psql -U postgres -d ferrotask -tAc \
-              "SELECT count(*) FROM poll_position WHERE since = '$committed'::timestamptz"
-          }
-          for _ in {1..30}; do [[ "$(polled)" == 1 ]] && break; sleep 10; done
-          if [[ "$(polled)" != 1 ]]; then
-            docker compose --profile family logs ferrotask ferroehr
-            echo "::error::no poll of FerroEHR found the patient's note"
-            exit 1
-          fi
-          echo "the poll found the change at FerroEHR"
+          echo "a timeout moved the patient's plan on to its open task"
           # Log out goes through FerroSMART and ends on the console's own page.
           if ! bash scripts/release/quickstart-sign-in.sh out http://localhost:3000 https://localhost:8081 \
             http://localhost:8085 http://localhost:8180/realms/ferrotask "$ca" "$jar"; then
