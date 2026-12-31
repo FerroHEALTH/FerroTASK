@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! `ferrotask journal accept-gap` (`docs/architecture.md` sections 8.5 and
-//! 25.1), run by the signer role when the sink is lost or an older copy, or
-//! holds an entry that does not verify: the one way past the rule of
-//! [`crate::journal::lift`].
+//! 25.1), the one way past the rule of [`crate::journal::lift`].
+//!
+//! The signer role runs it when the sink is lost or an older copy, or holds an
+//! entry that does not verify.
 //!
 //! Nothing then says which erasures were made. The command says from when,
 //! and which entries do not verify; with a name and a reason a person accepts

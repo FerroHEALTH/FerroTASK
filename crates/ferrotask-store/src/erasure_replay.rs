@@ -197,9 +197,11 @@ async fn reapply(tx: &mut PgConnection, mode: SafeMode) -> Result<Replayed, Eras
 }
 
 /// Runs `erasure replay` for the safe mode in effect under `journal`, the
-/// privacy journal key: re-applies the window's erasure entries, queues
-/// each erasure of `named`, those the whole sink holds, whose key the store
-/// holds, drains the queue, and journals the completion.
+/// privacy journal key.
+///
+/// It re-applies the window's erasure entries, queues each erasure of `named`,
+/// those the whole sink holds, whose key the store holds, drains the queue,
+/// and journals the completion.
 ///
 /// # Errors
 ///

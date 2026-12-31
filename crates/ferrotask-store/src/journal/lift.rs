@@ -191,6 +191,10 @@ pub(crate) enum Stands {
     Fork(i64),
 }
 
+/// A live entry of the store: its sequence, the hash below it, its own and
+/// whether it is published.
+type Live = (i64, Option<Vec<u8>>, Vec<u8>, bool);
+
 /// Compares the store's live entries with the journal in `records`.
 pub(crate) async fn stands(
     tx: &mut PgConnection,
@@ -206,7 +210,7 @@ pub(crate) async fn stands(
     let (last, last_hash) = sink
         .last_key_value()
         .map_or((0, None), |(seq, hash)| (*seq, Some(*hash)));
-    let rows: Vec<(i64, Option<Vec<u8>>, Vec<u8>, bool)> = sqlx::query_as(
+    let rows: Vec<Live> = sqlx::query_as(
         "SELECT seq, prev_hash, entry_hash, published_at IS NOT NULL FROM journal_outbox \
          WHERE superseded_by IS NULL ORDER BY seq",
     )
