@@ -75,7 +75,10 @@ a ceiling of `system/aql-eu.ferrotask::*.crs` covers every one. The last
 row is what the reference CDR asks of a client that finds an EHR by its
 subject, and only a plan with such a focus needs it.
 
-Every engine commit runs under the service identity too, and on the
+Every engine commit runs under the service identity too. Its token asks for
+the commit key's query, `system/composition-<template>.r` for each template
+it writes and `system/composition-*.c`: the engine commits a contribution,
+which the reference CDR admits only under create on every template. On the
 reference CDR it needs two grants beside the change feed's, each admitted
 by `[authz.grants] allowed`:
 

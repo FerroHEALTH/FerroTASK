@@ -81,8 +81,8 @@ pub(crate) async fn deploy(stores: &Stores) {
              VALUES (sha256('\\x7b7d'::bytea), 'tp', 'plan', '1.0.0', '\\x7b7d', ARRAY['author'], 'uploader', decode(repeat('ee', 32), 'hex')); \
              INSERT INTO template (content_hash, template_id, content) \
              VALUES (decode(repeat('b1', 32), 'hex'), '{TEMPLATE_ID}', '\\x{content}'); \
-             INSERT INTO compiled_program (artefact_hash, template_hashes, engine_version, program) \
-             VALUES (sha256('\\x7b7d'::bytea), ARRAY[decode(repeat('b1', 32), 'hex')], 'e', '\\x00'); \
+             INSERT INTO artefact_template (artefact_hash, template_hash) \
+             VALUES (sha256('\\x7b7d'::bytea), decode(repeat('b1', 32), 'hex')); \
              INSERT INTO deployment (deployment_id, version, artefact_hash, settings, set_by, journal_entry) \
              VALUES (gen_random_uuid(), 1, sha256('\\x7b7d'::bytea), '{{}}', 'admin', decode(repeat('ee', 32), 'hex'))"
         ),

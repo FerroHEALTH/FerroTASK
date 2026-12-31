@@ -201,8 +201,8 @@ pub async fn watched_templates(pool: &PgPool) -> Result<BTreeSet<String>, FeedEr
         "SELECT DISTINCT t.template_id FROM \
          (SELECT DISTINCT ON (deployment_id) artefact_hash, withdrawn FROM deployment \
           ORDER BY deployment_id, version DESC) d \
-         JOIN compiled_program p ON p.artefact_hash = d.artefact_hash \
-         JOIN template t ON t.content_hash = ANY (p.template_hashes) \
+         JOIN artefact_template a ON a.artefact_hash = d.artefact_hash \
+         JOIN template t ON t.content_hash = a.template_hash \
          WHERE NOT d.withdrawn",
     )
     .fetch_all(pool)
@@ -224,8 +224,8 @@ pub async fn read_templates(pool: &PgPool) -> Result<BTreeSet<String>, FeedError
     let running: Vec<String> = sqlx::query_scalar(
         "SELECT t.template_id FROM \
          (SELECT DISTINCT artefact_hash FROM work_plan_execution WHERE ended_at IS NULL) e \
-         JOIN compiled_program p ON p.artefact_hash = e.artefact_hash \
-         JOIN template t ON t.content_hash = ANY (p.template_hashes) \
+         JOIN artefact_template a ON a.artefact_hash = e.artefact_hash \
+         JOIN template t ON t.content_hash = a.template_hash \
          UNION SELECT template_id FROM commit_point WHERE commit_state = 'held'",
     )
     .fetch_all(pool)
