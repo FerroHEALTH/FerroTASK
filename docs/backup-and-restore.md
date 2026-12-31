@@ -138,8 +138,8 @@ The sink is empty, is an older copy, or holds an entry that does not verify.
 Nothing then says which patients were erased. Look for the sink first: put a
 whole copy back and the lift goes on as usual. Only when there is none:
 
-1. Point `[journal.sink]` at the empty or older sink, and run as the signer
-   role:
+1. Point `[journal.sink]` at the empty or older sink; leave it as it is when the
+   sink only holds an entry that does not verify. Run as the signer role:
 
    ```sh
    ferrotask journal accept-gap --by "<name>" --reason "<why>"
