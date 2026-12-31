@@ -11,10 +11,10 @@
 # the https addresses, starts compose.yaml with compose.caddy.yaml on localhost, and
 # checks what docs/https.md promises: the console and the API answer over
 # HTTPS, an EHR launch reaches FerroSMART, the plain ports are closed, http
-# goes on to https, an operator signs in and out, the console's cookies are
-# Secure, a refused form goes back to its own page over https, and no log
-# names an address. It needs docker with compose, curl and jq, and ports 80
-# and 443 free.
+# goes on to https, an operator signs in and out, a nurse writes a note to the
+# record and reads it back, the console's cookies are Secure, a refused form
+# goes back to its own page over https, and no log names an address. It needs
+# docker with compose, curl and jq, and ports 80 and 443 free.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -80,6 +80,12 @@ echo "OK: the operator signs in over HTTPS, and the consoles' cookies are Secure
 curl -sS -b "$jar" -o "$work/page" 'https://localhost/executions?tab=active'
 grep -qF morning_round "$work/page" || fail "the console shows no running round of the demonstration"
 echo "OK: the console shows the demonstration's running rounds"
+
+"${compose[@]}" logs --no-color --no-log-prefix demo > "$work/demo" 2>&1
+for line in "without the scope for the record the note is refused" "the record names the nurse" "read back from FerroEHR"; do
+  grep -F "$line" "$work/demo" || fail "the demonstration did not say: $line"
+done
+echo "OK: the nurse writes a note to FerroEHR and reads it back, and it is refused without the scope"
 
 back="$(curl -sS -b "$jar" -o /dev/null -w '%{redirect_url}' -X PUT \
   -H 'Sec-Fetch-Site: same-origin' -H 'X-Inertia: true' -H 'Content-Type: application/json' \
