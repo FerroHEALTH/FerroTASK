@@ -8,7 +8,7 @@ use super::{EntryType, JournalError, SigningRole};
 
 impl EntryType {
     /// Every entry type.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::ArtefactUpload,
         Self::Approval,
         Self::Retirement,
@@ -18,6 +18,7 @@ impl EntryType {
         Self::Halt,
         Self::HaltRelease,
         Self::CommitPointDecision,
+        Self::CommitAfterErasure,
         Self::SafeModeEntered,
         Self::SafeModeLifted,
         Self::Deployment,
@@ -54,6 +55,7 @@ impl EntryType {
             Self::Halt => "halt",
             Self::HaltRelease => "halt_release",
             Self::CommitPointDecision => "commit_point_decision",
+            Self::CommitAfterErasure => "commit_after_erasure",
             Self::SafeModeEntered => "safe_mode_entered",
             Self::SafeModeLifted => "safe_mode_lifted",
             Self::Deployment => "deployment",
@@ -103,12 +105,14 @@ impl EntryType {
     }
 
     /// Returns whether the type is taken in safe mode before the journal
-    /// replay: a halt and the recovery steps (section 25.1).
+    /// replay: a halt, the recovery steps (section 25.1) and the statement of a
+    /// commit that ended after its subject's erasure, which changes nothing.
     #[must_use]
     pub const fn before_replay(self) -> bool {
         matches!(
             self,
             Self::Halt
+                | Self::CommitAfterErasure
                 | Self::SafeModeEntered
                 | Self::RestoreEpoch
                 | Self::LostInstances
@@ -133,10 +137,14 @@ impl EntryType {
     }
 
     /// Returns whether the type is taken while the sink cannot be written:
-    /// a halt and a safe mode entry (section 8.5).
+    /// a halt, a safe mode entry (section 8.5) and the statement of a commit
+    /// that ended after its subject's erasure.
     #[must_use]
     pub const fn during_outage(self) -> bool {
-        matches!(self, Self::Halt | Self::SafeModeEntered)
+        matches!(
+            self,
+            Self::Halt | Self::SafeModeEntered | Self::CommitAfterErasure
+        )
     }
 
     /// Reads the type of the entry object `entry`.

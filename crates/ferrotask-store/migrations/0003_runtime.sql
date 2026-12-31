@@ -63,7 +63,8 @@ INSERT INTO lookup_key (lookup_key_id) VALUES (NULL);
 -- clear. Beside it sit the columns the store reads, which a write keeps
 -- equal to the record. key_id carries no foreign key: an erasure destroys
 -- the key row, and the record stays sealed under a key that resolves to
--- nothing. WORK_PLAN_EXECUTION.history_head is read from history_segment.
+-- nothing. The trigger hold_subject_key refuses a new record under such a
+-- key. WORK_PLAN_EXECUTION.history_head is read from history_segment.
 CREATE TABLE work_plan_execution (
   execution_id uuid PRIMARY KEY,
   artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
@@ -448,7 +449,7 @@ CREATE TABLE commit_point (
   artefact_hash bytea NOT NULL REFERENCES artefact (content_hash),
   commit_key text NOT NULL UNIQUE CHECK (commit_key <> ''),
   template_id text NOT NULL CHECK (template_id <> ''),
-  key_id uuid NOT NULL,
+  key_id uuid NOT NULL REFERENCES subject_key (key_id),
   ehr_id_sealed bytea NOT NULL CHECK (octet_length(ehr_id_sealed) > 28),
   composition_sealed bytea NOT NULL CHECK (octet_length(composition_sealed) > 28),
   description text CHECK (description <> ''),
@@ -967,6 +968,32 @@ CREATE TABLE change_set_member (
   )
 );
 CREATE INDEX change_set_member_by_execution ON change_set_member (execution_id);
+
+-- A row sealed under a subject's key is written only while the key is
+-- there, and holds the key's row until its transaction ends (section 8.5):
+-- an erasure locks that row first, so it waits for the row and takes it
+-- along, and a row written after it is refused. A foreign key does the same
+-- where the row goes with the key; these rows outlive it.
+CREATE FUNCTION hold_subject_key() RETURNS trigger
+LANGUAGE plpgsql AS $hold$
+BEGIN
+  PERFORM FROM subject_key WHERE key_id = NEW.key_id FOR KEY SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'subject key % is not held', NEW.key_id
+      USING ERRCODE = 'foreign_key_violation', TABLE = TG_TABLE_NAME;
+  END IF;
+  RETURN NEW;
+END
+$hold$;
+
+CREATE TRIGGER work_plan_execution_holds_its_key BEFORE INSERT ON work_plan_execution
+  FOR EACH ROW WHEN (NEW.key_id IS NOT NULL) EXECUTE FUNCTION hold_subject_key();
+CREATE TRIGGER item_execution_holds_its_key BEFORE INSERT ON item_execution
+  FOR EACH ROW WHEN (NEW.key_id IS NOT NULL) EXECUTE FUNCTION hold_subject_key();
+CREATE TRIGGER context_value_holds_its_key BEFORE INSERT ON context_value
+  FOR EACH ROW WHEN (NEW.key_id IS NOT NULL) EXECUTE FUNCTION hold_subject_key();
+CREATE TRIGGER change_set_member_holds_its_key BEFORE INSERT ON change_set_member
+  FOR EACH ROW WHEN (NEW.key_id IS NOT NULL) EXECUTE FUNCTION hold_subject_key();
 
 -- The subject being erased: the erasure sets ferrotask.erasing_key to the
 -- key id of the subject_key row it destroys, for its own transaction

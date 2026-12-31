@@ -74,7 +74,9 @@ pub async fn claim(
          RETURNING commit_id, execution_id, decision_uid, artefact_hash, commit_key, template_id, \
          commit_state, attempts, description, key_id, seal_algorithm, ehr_id_sealed, \
          composition_sealed, act_sealed, ",
-        category_column!("7")
+        category_column!("7"),
+        ", ",
+        restored_column!()
     ))
     .bind(claimant)
     .bind(until)
@@ -93,9 +95,21 @@ pub async fn claim(
     Ok((claimed, until))
 }
 
+/// How a point stands when its attempt has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// The lease holds: the caller records the outcome.
+    Leased,
+    /// The lease ended and the point was claimed again, or its state moved:
+    /// the next claim reconciles it.
+    Passed,
+    /// The point is gone: its subject was erased while the attempt ran.
+    Erased,
+}
+
 /// Locks the point `commit_id` inside `tx` while `lease` holds it, and
-/// returns whether it does; a point whose lease ended and was claimed
-/// again, or whose state moved, is not the caller's to record.
+/// returns how it stands; only a [`Standing::Leased`] point is the caller's
+/// to record. Only an erasure deletes a point.
 ///
 /// # Errors
 ///
@@ -104,7 +118,7 @@ pub async fn leased(
     tx: &mut PgConnection,
     commit_id: Uuid,
     lease: Lease<'_>,
-) -> Result<bool, CommitPointError> {
+) -> Result<Standing, CommitPointError> {
     let held: Option<i32> = sqlx::query_scalar(
         "SELECT 1 FROM commit_point WHERE commit_id = $1 AND claimed_by = $2 \
          AND claimed_until = timestamptz 'epoch' + $3 * interval '1 microsecond' \
@@ -115,28 +129,17 @@ pub async fn leased(
     .bind(lease.until)
     .fetch_optional(&mut *tx)
     .await?;
-    Ok(held.is_some())
-}
-
-/// Returns whether the CDR's silence on the key of the point `commit_id`
-/// proves nothing: its execution is older than a restore, and no operator
-/// has released the point.
-///
-/// Such an execution can derive a key again that it committed under in the
-/// lost window (`docs/architecture.md` section 9.4). A decision record's
-/// key names a record made anew, so it is never one of those.
-///
-/// # Errors
-///
-/// Returns [`CommitPointError::Store`] when the statement fails.
-pub async fn restored(tx: &mut PgConnection, commit_id: Uuid) -> Result<bool, CommitPointError> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM commit_point p \
-           JOIN work_plan_execution e ON e.execution_id = p.execution_id \
-           JOIN restore_epoch r ON r.record_kind = 'epoch' AND e.created_at <= r.restored_at \
-         WHERE p.commit_id = $1 AND p.decided_by IS NULL)",
-    )
-    .bind(commit_id)
-    .fetch_one(&mut *tx)
-    .await?)
+    if held.is_some() {
+        return Ok(Standing::Leased);
+    }
+    let stands: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM commit_point WHERE commit_id = $1)")
+            .bind(commit_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    Ok(if stands {
+        Standing::Passed
+    } else {
+        Standing::Erased
+    })
 }

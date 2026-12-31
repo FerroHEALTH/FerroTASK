@@ -10,7 +10,7 @@ use ferrotask_engine::retrieve::compile::{CompiledRequirement, Fault, Reader};
 use ferrotask_engine::temporal::DurationFault;
 use openehr_cds::draft::cds_3_0::module::decision_module::DecisionModule;
 use openehr_cds::draft::cds_3_0::module::module_id::ModuleId;
-use openehr_query::ast::{ClassExprOperand, ContainsExpr};
+use openehr_query::ast::{ClassExprOperand, ContainsExpr, VersionPredicate};
 use openehr_rm::Generation;
 
 use super::{compiled, requirement};
@@ -162,9 +162,8 @@ fn the_request_fills_the_time_predicate_at_the_instant() {
 }
 
 #[test]
-fn the_query_reads_the_latest_version_of_each_composition() {
-    // NOTE: CDS draft master06 "The compiled query" and SPECQUERY-38: a COMPOSITION class
-    // expression, with no VERSION operand, reads the latest version of each composition.
+fn the_query_names_every_version_of_each_composition() {
+    // NOTE: CDS draft master06 "The compiled query": ALL_VERSIONS names every version that holds an entry.
     fn operands(expr: &ContainsExpr, out: &mut Vec<ClassExprOperand>) {
         match expr {
             ContainsExpr::Contained { operand, contains } => {
@@ -186,10 +185,17 @@ fn the_query_reads_the_latest_version_of_each_composition() {
         .iter()
         .map(|operand| match operand {
             ClassExprOperand::Class { rm_type, .. } => rm_type.as_str(),
+            ClassExprOperand::Version {
+                predicate: Some(VersionPredicate::All),
+                ..
+            } => "ALL_VERSIONS",
             ClassExprOperand::Version { .. } => "VERSION",
         })
         .collect();
-    assert_eq!(vec!["EHR", "COMPOSITION", "OBSERVATION"], classes);
+    assert_eq!(
+        vec!["EHR", "ALL_VERSIONS", "COMPOSITION", "OBSERVATION"],
+        classes
+    );
 }
 
 #[test]

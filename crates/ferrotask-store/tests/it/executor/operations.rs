@@ -33,7 +33,7 @@ async fn cancel_execution_ends_its_tasks_and_leaves_every_open_scope() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -80,7 +80,7 @@ async fn abandon_execution_holds_a_persons_started_task() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -158,7 +158,7 @@ async fn replace_execution_abandons_the_old_execution_for_one_on_the_newer_versi
     )
     .await
     .unwrap();
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
@@ -243,7 +243,7 @@ async fn update_execution_changes_a_planned_execution_and_is_refused_once_active
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let plan = sequential();
     create(&store, &plan, &key).await.unwrap();
     let (caller, at) = (nurse(), at());
@@ -325,7 +325,7 @@ async fn activation_evaluates_the_definitions_timeline_origin() {
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let mut plan = serde_json::to_value(sequential()).unwrap();
     plan["context"].as_array_mut().unwrap().push(json!({
         "_type": "PARAMETER_VARIABLE",

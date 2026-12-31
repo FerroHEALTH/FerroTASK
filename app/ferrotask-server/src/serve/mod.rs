@@ -187,7 +187,7 @@ fn cdr_lanes(
         cache,
         credentials,
         kek.clone(),
-        journal,
+        (Arc::clone(&journal.0), journal.1),
         access.cloned(),
         stop.subscribe(),
     );
@@ -211,7 +211,7 @@ fn cdr_lanes(
         cache,
         (credentials, declaration),
         kek,
-        access.cloned(),
+        (access.cloned(), journal.0),
         stop.subscribe(),
     );
     let deliveries = crate::subscription::start(

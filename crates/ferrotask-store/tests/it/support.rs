@@ -280,10 +280,23 @@ pub(crate) const FLUID_BALANCE: [u8; 32] = [
     0x74, 0xe2, 0xe3, 0x62, 0x5c, 0x67, 0xd4, 0xb4, 0x24, 0xe3, 0xb3, 0xa9, 0x61, 0x6d, 0x7b, 0xf6,
 ];
 
-/// A fresh subject key under the suite's key-encryption key.
-pub(crate) fn subject_key() -> ferrotask_store::seal::SubjectKey {
-    ferrotask_store::seal::Kek::new("kek-suite", &[0x4b; 32])
-        .unwrap()
-        .generate_key()
-        .unwrap()
+/// The key of an EHR invented for the call, held in `store`.
+pub(crate) async fn subject_key(store: &Store) -> ferrotask_store::seal::SubjectKey {
+    key_of(store, &uuid::Uuid::now_v7().to_string()).await
+}
+
+/// The key of the EHR `ehr`, made in `store` on first use as the application
+/// makes it, under the suite's key-encryption key.
+pub(crate) async fn key_of(store: &Store, ehr: &str) -> ferrotask_store::seal::SubjectKey {
+    use ferrotask_store::seal::{Kek, LookupKey, LookupKeys};
+    let lookup =
+        LookupKeys::new(vec![LookupKey::new("lookup-suite", &[0x6c; 32]).unwrap()]).unwrap();
+    ferrotask_store::subject::key_for(
+        store.pool(),
+        ehr,
+        &lookup,
+        &Kek::new("kek-suite", &[0x4b; 32]).unwrap(),
+    )
+    .await
+    .unwrap()
 }

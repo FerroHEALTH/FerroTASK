@@ -472,7 +472,7 @@ pub(crate) fn kinds(report: &Report) -> Vec<Replayed> {
 }
 
 /// The privacy role's connection, with its login role made first.
-async fn privacy_store(stores: &Stores) -> Store {
+pub(crate) async fn privacy_store(stores: &Stores) -> Store {
     run_sql(
         &stores.owner,
         "CREATE ROLE task_privacy LOGIN PASSWORD 'task_privacy' IN ROLE ferrotask_privacy"
@@ -483,7 +483,7 @@ async fn privacy_store(stores: &Stores) -> Store {
 }
 
 /// The journal lane of a privacy-role job on `store`.
-fn privacy_lane(stores: &Stores, store: &Store, key: &Key) -> Arc<Lane> {
+pub(crate) fn privacy_lane(stores: &Stores, store: &Store, key: &Key) -> Arc<Lane> {
     Lane::new(
         store.clone(),
         file_sink(stores),

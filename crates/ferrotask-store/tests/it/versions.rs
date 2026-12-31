@@ -10,7 +10,6 @@
 use ferrotask_store::artefact::{
     ApprovalState, ArtefactError, Retirement, Use, admit, grant, retire, state,
 };
-use std::sync::LazyLock;
 
 use ferrotask_store::execution::replace::Replacement;
 use ferrotask_store::execution::{self, Change, ExecutionError};
@@ -57,8 +56,11 @@ fn canonical(hash: &[u8; 32]) -> String {
 }
 const OPT: [u8; 32] = [0xcc; 32];
 
-/// The one subject every instance of the suite belongs to.
-static SUBJECT: LazyLock<SubjectKey> = LazyLock::new(crate::support::subject_key);
+/// The key in `store` of the one subject every instance of the suite belongs
+/// to.
+async fn subject(store: &Store) -> SubjectKey {
+    crate::support::key_of(store, EHR).await
+}
 
 /// Uploads a Task Planning artefact under `declared_id`.
 async fn upload(store: &Store, hash: &[u8; 32], declared_id: &str) {
@@ -95,6 +97,7 @@ async fn approve(store: &Store, hash: &[u8; 32]) {
 /// A deployment of `artefact` when the store holds it, else one that names
 /// no deployment, which an artefact the store does not hold never reaches.
 async fn new_instance(store: &Store, id: Uuid, artefact: &[u8; 32]) -> Result<(), ExecutionError> {
+    let subject = subject(store).await;
     let deployment = records::held_deployment(store, artefact).await;
     let mut tx = store.pool().begin().await.unwrap();
     execution::create(
@@ -103,7 +106,7 @@ async fn new_instance(store: &Store, id: Uuid, artefact: &[u8; 32]) -> Result<()
         &records::work_plan(id, PLANNED, true),
         pending([records::created(id, true)]),
         &deployment,
-        recording(Some(&SUBJECT)),
+        recording(Some(&subject)),
     )
     .await?;
     tx.commit().await.unwrap();
@@ -139,7 +142,8 @@ async fn last_event(store: &Store, id: Uuid, count: usize) -> ExecutionEvent {
     assert_eq!(count, rows.len(), "the events in the history of {id}");
     let row = &rows[count - 1];
     let body = match row.seal_algorithm.as_deref() {
-        Some(algorithm) => SUBJECT
+        Some(algorithm) => subject(store)
+            .await
             .open(history::BODY_COLUMN, algorithm, &row.body)
             .unwrap()
             .to_vec(),
@@ -175,9 +179,10 @@ async fn restart_with(
     artefact: &[u8; 32],
     ended: ExecutionEvent,
 ) -> Result<(), ExecutionError> {
+    let subject = subject(store).await;
     let deployment = records::held_deployment(store, artefact).await;
     let mut tx = store.pool().begin().await.unwrap();
-    let running = match execution::work_plan(&mut tx, old, Some(&SUBJECT)).await {
+    let running = match execution::work_plan(&mut tx, old, Some(&subject)).await {
         Ok(running) => running,
         Err(error) => return Err(error),
     };
@@ -200,7 +205,7 @@ async fn restart_with(
             new_values: &[],
             deployed: &deployment,
         },
-        recording(Some(&SUBJECT)),
+        recording(Some(&subject)),
     )
     .await?;
     tx.commit().await.unwrap();
@@ -364,7 +369,11 @@ async fn terminate_and_restart_abandons_the_old_instance_for_the_new_version() {
         "the old instance ends abandoned on its own version"
     );
     assert_eq!(
-        (V2.to_vec(), PLANNED.to_owned(), Some(SUBJECT.key_id())),
+        (
+            V2.to_vec(),
+            PLANNED.to_owned(),
+            Some(subject(&application).await.key_id())
+        ),
         instance_row(&application, new).await,
         "the new instance runs the new version for the same subject"
     );

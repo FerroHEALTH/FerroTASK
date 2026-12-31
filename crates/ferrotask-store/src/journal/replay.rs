@@ -495,7 +495,9 @@ async fn apply(
         return Ok(Replayed::Recorded);
     }
     match verified.kind {
-        EntryType::SafeModeEntered | EntryType::SafeModeLifted => Ok(Replayed::Recorded),
+        EntryType::SafeModeEntered | EntryType::SafeModeLifted | EntryType::CommitAfterErasure => {
+            Ok(Replayed::Recorded)
+        }
         EntryType::Setting | EntryType::SettingsSeed | EntryType::SettingsMigration => {
             settings::replay(tx, verified.kind, &verified.entry, seq, &record.entry_hash)
                 .await

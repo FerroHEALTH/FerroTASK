@@ -26,7 +26,8 @@ use tokio::sync::watch;
 impl CommitLane {
     /// The lane over `store` under the service identity `identity`, the
     /// points' keys unwrapped under `kek`, each commit and key query
-    /// recorded in `access` (`docs/architecture.md` section 11.5), an
+    /// recorded in `access` (`docs/architecture.md` section 11.5), a commit
+    /// in flight at its subject's erasure stated in `journal` (section 8.5), an
     /// unattended score's authorisation re-checked with the CDR's
     /// `declaration` before its write (section 10.3).
     #[must_use]
@@ -35,7 +36,7 @@ impl CommitLane {
         settings: Arc<SettingsCache>,
         (identity, declaration): (PrivacyCdr, CdrDeclaration),
         kek: Arc<Kek>,
-        access: AccessLog,
+        (access, journal): (AccessLog, Arc<crate::journal::Lane>),
     ) -> Self {
         let recorder = Recorder::new(
             access,
@@ -50,6 +51,7 @@ impl CommitLane {
             kek,
             recorder,
             authority,
+            journal,
             cached: tokio::sync::Mutex::new(None),
         }
     }
@@ -141,6 +143,7 @@ impl CommitLane {
                             backoff,
                         )
                         .with_authority(self.authority.clone())
+                        .with_journal(Arc::clone(&self.journal))
                         .with_in_flight(in_flight),
                     );
                     *cached = Some((scopes, Arc::clone(&committer)));
@@ -217,7 +220,10 @@ mod tests {
             Arc::clone(cache),
             (PrivacyCdr::invented(), CdrDeclaration::default()),
             Arc::new(Kek::new("kek-a", &[0x4b; 32]).unwrap()),
-            AccessLog::refusing(),
+            (
+                AccessLog::refusing(),
+                crate::journal::Lane::invented(cache.store()),
+            ),
         )
     }
 
