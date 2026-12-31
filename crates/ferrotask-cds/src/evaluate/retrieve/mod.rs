@@ -147,6 +147,10 @@ impl Ehr {
         Ok(())
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "an entry is read from its canonical ITS-JSON, the seam to openehr-rm"
+    )]
     fn push(&mut self, source: &Source, standing: Standing, composition: Value) {
         let template_id = versions::template_id(&composition).map(str::to_owned);
         let context_start = composition
