@@ -115,7 +115,9 @@ person (RFC 8693) at the CDR's authorization server. Set
 `[credentials.onward]`, `ferrohealth-smart`'s onward table naming that
 server and the CDR's audience; FerroTASK authenticates to it as the
 `[credentials.service_cdr]` client with `private_key_jwt`. The scope it asks
-for is the `cdr` runtime setting's `scope_ceiling`. The exchange happens
+for is the `cdr` runtime setting's `scope_ceiling`, so each person whose call
+reaches the CDR holds every scope it names: FerroSMART refuses the exchange of
+one who does not, and the call answers `502`. The exchange happens
 when a request first reaches the CDR, at most once per request, so a route
 that never reaches the CDR (the settings, their change requests, the halts
 and the operator reads) answers without one. At first start the `cdr`

@@ -976,10 +976,12 @@ services:
       FERROSMART__FERROSMART__ROLE__1__SCOPES__3: __ferroehr.platform
       FERROSMART__FERROSMART__ROLE__1__SCOPES__4: user/composition-*.cr
       FERROSMART__FERROSMART__ROLE__1__SCOPES__5: user/template-*.cr
-      # The realm role `author` loads, deploys and starts work plans.
+      # The realm role `author` loads, deploys and starts work plans, and searches
+      # the records: a call that reaches the CDR takes every scope of the ceiling.
       FERROSMART__FERROSMART__ROLE__2__NAME: author
       FERROSMART__FERROSMART__ROLE__2__SCOPES__0: user/plan-*.crus
       FERROSMART__FERROSMART__ROLE__2__SCOPES__1: user/execution-*.crus
+      FERROSMART__FERROSMART__ROLE__2__SCOPES__2: user/aql-*.s
       # The realm role `clinical_approver` reads and approves them.
       FERROSMART__FERROSMART__ROLE__3__NAME: clinical_approver
       FERROSMART__FERROSMART__ROLE__3__SCOPES__0: user/plan-*.rus
