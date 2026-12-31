@@ -591,7 +591,7 @@ async fn an_entry_about_somebody_else_beside_the_patient_s_own_gives_no_card() {
 }
 
 /// The example with a required input of one value, the latest diagnosis.
-fn of_one_value() -> LoadedModule {
+fn of_one_value() -> std::sync::Arc<LoadedModule> {
     loaded(&crate::fixture::variant(|module| {
         let mut latest = module["data_requirements"][0].clone();
         latest["name"] = "latest_problem".into();
