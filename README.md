@@ -74,10 +74,9 @@ FerroTASK runs that half, in pure Rust. It executes work plans written to
 FerroHEALTH's Task Planning 2.0.0 draft: which tasks are due, who performs
 them, what happens when one is done, skipped or overdue. It evaluates
 decision modules written to FerroHEALTH's CDS 3.0.0 draft and returns their
-outputs, actions and cards, to a plan or to an EPD over CDS Hooks. Both
-drafts (`docs/drafts/`) read the patient's data by archetype and template
-path, so FerroTASK reads from and commits to any openEHR CDR it reaches over
-ITS-REST and keeps no clinical record of its own.
+outputs, actions and cards to its caller, such as an EPD over CDS Hooks. Both
+drafts (`docs/drafts/`) read data by archetype and template path, so FerroTASK
+reads from and commits to any openEHR CDR and keeps no clinical record.
 
 Every plan and module is a definition file a clinical team writes, a clinical approver approves
 and an administrator deploys; FerroTASK checks each one against the draft's conformance rules
@@ -94,7 +93,8 @@ and decision support to run over them, and for vendors of openEHR worklists and 
 | Lane | Specifications | What it does | Status |
 |---|---|---|---|
 | Work plans | Task Planning 2.0.0 draft | Loads, approves and deploys work plans, runs their executions with tasks, groups, repeats, timers, holds and proposals, and keeps a hash-chained history of every event | built |
-| Rules in plans | Task Planning 2.0.0 draft, openEHR Expression Language | Evaluates a plan's conditions against the patient's data and calls decision modules for its decisions | built |
+| Rules in plans | Task Planning 2.0.0 draft, openEHR Expression Language | Evaluates a plan's conditions against the patient's data | built |
+| Decision, sub-plan and hand-off tasks | Task Planning 2.0.0 draft | Starts the decision call, the sub-plan or the hand-off of a running plan by itself. Until then such a task stays available until a person acts on it, and `ferrotask artefact check` and the server's log at a deployment name each one | planned |
 | Decision modules | CDS 3.0.0 draft | Loads, approves, deploys and evaluates decision modules through the decision service (evaluation, trigger, discovery and feedback, with the composition being edited as a draft input), keeping a result and its decision record when it is asked for, emits a card or an action, or is acted on, with a value-free explanation view | built |
 | Decision-time cards | HL7 CDS Hooks 2.0.1 | A CDS Hooks adapter onto the decision service, one service per hook binding of a deployment, with cards rendered from a module's outputs and feedback recorded | built |
 | The record | openEHR ITS-REST 1.1.0 | Reads by stored AQL, learns of changes from the CDR's change feed or an AQL poll, and commits each result as a contribution | built |

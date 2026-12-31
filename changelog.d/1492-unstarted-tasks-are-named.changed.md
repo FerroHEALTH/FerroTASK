@@ -1,0 +1,1 @@
+- `ferrotask artefact check` and the server's log at a deployment name every task of a work plan that this version does not start by itself: a decision task, a sub-plan task and a hand-off task, which stay available until a person acts on them, and a variable that a decision call would fill (#1492).

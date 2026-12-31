@@ -55,6 +55,7 @@ pub mod smart;
 pub mod subscription;
 pub mod task;
 pub mod terminology;
+pub mod unstarted;
 pub mod usage_report;
 pub mod user_mapping;
 pub mod wake;

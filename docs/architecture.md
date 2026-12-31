@@ -892,7 +892,9 @@ completion off a task that commits to an EHR (section 7.3).
 
 The subtypes are the draft's: `HAND_OFF_TASK`, `EXTERNAL_REQUEST_TASK`,
 `SYSTEM_REQUEST_TASK`, `SUB_PLAN_TASK` and `DECISION_TASK`. The engine
-commences a sub-plan task and a decision task at once.
+commences a sub-plan task and a decision task at once. No lane of the server
+starts these two or a hand-off yet, nor makes a `DECISION_CALL` (#1492): the
+task stays `available`, and `artefact check` and a deployment name it.
 
 A sub-plan or hand-off task ends in the state of the plan it started, by
 the draft's plan status table (section 7.3). `ferrotask_engine::dispatch`
@@ -2940,12 +2942,10 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   carries no `actions` unless the deployment renders its openEHR draft as a
   FHIR resource through a mapping outside the draft; FerroTASK acts on an accepted
   suggestion's actions as proposals a person completes (section 10.1).
-- **What was left out.** A call that passed over a document that is not
-  complete or an entry about somebody else carries one more card, of
-  `indicator` `info`, after the module's own: counts and kinds, no clinical
+- **What was left out.** A call that passed over an unfinished document or an
+  entry about somebody else adds one `info` card: counts and kinds, no clinical
   value, the module's title as `source.label`, no `uuid`, so no feedback. It
-  says that no advice could be given when a rule was silent for that reason.
-  One per call, and none when nothing was left out. FerroTASK's own design.
+  says when no advice could be given for that reason. Our own design.
 - **No `systemActions`.** The draft's rendering never produces them, since
   CDS Hooks 2.0.1 defines them as "Actions that the CDS Service proposes to
   auto-apply", with no user in the path. FerroTASK returns no

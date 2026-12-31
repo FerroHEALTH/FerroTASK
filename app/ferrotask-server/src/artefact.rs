@@ -32,6 +32,8 @@ use ferrotask_engine::expression::proc::ProcExpressions;
 use ferrotask_tp::library::{Library, LoadError, Loaded};
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
+use crate::unstarted::{Unstarted, unstarted};
+
 /// The OPTs a check reads, by the `template_id` each states, with the text
 /// of each file.
 #[derive(Debug, Default)]
@@ -113,6 +115,8 @@ pub enum Finding {
         id: String,
         /// The SHA-256 of its canonical JSON, in lower-case hex.
         sha256: String,
+        /// The parts of it this server does not carry out.
+        unstarted: Vec<Unstarted>,
     },
     /// The file loaded as the CDS 3.0.0 decision module `id`.
     Module {
@@ -140,8 +144,15 @@ impl Finding {
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Definition { id, sha256 } => {
-                writeln!(f, "loaded the definition {id} (sha256 {sha256})")
+            Self::Definition {
+                id,
+                sha256,
+                unstarted,
+            } => {
+                writeln!(f, "loaded the definition {id} (sha256 {sha256})")?;
+                unstarted
+                    .iter()
+                    .try_for_each(|part| writeln!(f, "warning: {part}"))
             }
             Self::Module { id } => writeln!(f, "loaded the decision module {id}"),
             Self::NoClass(_) => writeln!(f, "refused: no JSON object with a `_type`"),
@@ -229,11 +240,16 @@ impl Sets {
             Ok(Head { class: None }) => return Finding::NoClass(None),
             Err(error) => return Finding::NoClass(Some(error)),
         };
+        let unstarted = match unstarted(text.as_bytes()) {
+            Ok(unstarted) => unstarted,
+            Err(error) => return Finding::NoClass(Some(error)),
+        };
         match class.as_str() {
             "WORK_PLAN" | "TASK_DEFINITION" => match self.load_definition(text) {
                 Ok(loaded) => Finding::Definition {
                     id: definition_id(loaded),
                     sha256: hex::encode(loaded.hash().as_bytes()),
+                    unstarted,
                 },
                 Err(error) => Finding::Refused(error),
             },
