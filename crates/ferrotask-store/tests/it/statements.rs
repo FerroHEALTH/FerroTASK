@@ -182,7 +182,7 @@ async fn a_transition_runs_as_many_statements_at_every_size() {
         .await
         .unwrap();
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let mut ids = (0x0f10_u128..).map(Uuid::from_u128);
     for (verb, from) in [
         (TaskTransition::Commence, "available"),
@@ -230,7 +230,7 @@ async fn a_warm_read_finds_its_definitions_parsed_and_reads_no_canonical_bytes()
         .unwrap();
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     task_definition(&store, "cached_check", "urgent").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let plan = work_plan(&group(
         "body",
         "parallel",

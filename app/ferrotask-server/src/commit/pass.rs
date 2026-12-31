@@ -11,12 +11,14 @@ use std::pin::Pin;
 use std::task::Poll;
 
 use ferrotask_cdr::commit::key::CommitKey;
-use ferrotask_cdr::commit::point::Outcome;
+use ferrotask_cdr::commit::point::{AttemptError, Outcome};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::cdr::{CdrPort, EhrId};
-use ferrotask_store::commit::lease::{self, Lease};
-use ferrotask_store::commit::{self, Claimed, Next, Opened, State};
+use ferrotask_store::commit::erased::{Reached, journal};
+use ferrotask_store::commit::lease::{self, Lease, Standing};
+use ferrotask_store::commit::{self, Claimed, CommitPointError, Failure, Next, Opened, State};
 use ferrotask_store::halt::in_force;
+use http::StatusCode;
 use serde_json::value::RawValue;
 use uuid::Uuid;
 
@@ -67,10 +69,17 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
                 break;
             };
             match step {
-                Step::Claimed(room, Ok((ready, until))) => {
+                Step::Claimed(
+                    room,
+                    Ok(Batch {
+                        ready,
+                        taken,
+                        until,
+                    }),
+                ) => {
                     claiming = false;
-                    exhausted |= ready.len() < room;
-                    ids.extend(ready.iter().map(|point| point.claimed.commit_id));
+                    exhausted |= taken.len() < room;
+                    ids.extend(taken);
                     for point in ready {
                         attempting += 1;
                         running.push(Box::pin(async move {
@@ -104,13 +113,10 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
 
     /// Claims up to `limit` points not in `attempted` by lease in one short
     /// transaction, opens each and reads whether a halt holds it and
-    /// whether its write is authorised, and commits; returns the points and
-    /// the instant their lease ends.
-    async fn claim(
-        &self,
-        attempted: &[Uuid],
-        limit: usize,
-    ) -> Result<(Vec<Ready>, i64), CommitError> {
+    /// whether its write is authorised, and commits. A point that does not
+    /// open is set aside in that transaction with its reason and never
+    /// holds back the others.
+    async fn claim(&self, attempted: &[Uuid], limit: usize) -> Result<Batch, CommitError> {
         let mut tx = self.store.pool().begin().await?;
         let halts = in_force(&mut tx).await?;
         let (points, until) = lease::claim(
@@ -121,13 +127,22 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             &halts,
         )
         .await?;
+        let taken = points.iter().map(|point| point.commit_id).collect();
         let mut ready = Vec::with_capacity(points.len());
         for claimed in points {
-            let opened = claimed.open(&mut tx, &self.kek).await?;
-            let ehr = EhrId::new(
-                std::str::from_utf8(&opened.ehr_id).map_err(|_not_text| CommitError::EhrId)?,
-            );
-            let key = CommitKey::parse(&claimed.key).map_err(CommitError::Key)?;
+            let read = match self.read(&mut tx, &claimed).await {
+                Ok(read) => read,
+                Err(error) => {
+                    self.set_aside(&mut tx, &claimed, error).await?;
+                    continue;
+                }
+            };
+            let Read {
+                opened,
+                ehr,
+                key,
+                composition,
+            } = read;
             let authorised = match claimed.decision {
                 Some(_) => {
                     self.authorised(&mut tx, &claimed.artefact_hash, key.path())
@@ -142,10 +157,123 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
                 opened,
                 ehr,
                 key,
+                composition,
             });
         }
         tx.commit().await?;
-        Ok((ready, until))
+        Ok(Batch {
+            ready,
+            taken,
+            until,
+        })
+    }
+
+    /// Opens the claimed point and reads what its attempt needs.
+    async fn read(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        claimed: &Claimed,
+    ) -> Result<Read, CommitError> {
+        let opened = claimed.open(tx, &self.kek).await?;
+        let ehr = EhrId::new(
+            std::str::from_utf8(&opened.ehr_id).map_err(|_not_text| CommitError::EhrId)?,
+        );
+        let key = CommitKey::parse(&claimed.key).map_err(CommitError::Key)?;
+        // NOTE: no specification governs this: our own design (#891); the stored canonical JSON is the body.
+        let composition = serde_json::from_slice(&opened.composition)?;
+        Ok(Read {
+            opened,
+            ehr,
+            key,
+            composition,
+        })
+    }
+
+    /// Sets the claimed point `commit_id` aside inside `tx` when `error` says
+    /// that this point alone does not open, and returns any other error.
+    ///
+    /// A point whose key is destroyed, or whose values do not open under a
+    /// key that is there, is held and stays held until an operator decides:
+    /// the second belongs to a living patient. One whose key does not open
+    /// waits in `commit pending` and is tried again, when the key-encryption
+    /// key opens another subject's; when it opens none, that key is wrong,
+    /// and the claim fails with nothing set aside. The operator's list of
+    /// waiting points names each with its class (`docs/architecture.md` sections 8.5 and 25.8).
+    async fn set_aside(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        claimed: &Claimed,
+        error: CommitError,
+    ) -> Result<(), CommitError> {
+        let (class, held) = match error {
+            CommitError::Store(unopened) if unopened.is_unopened_key() => {
+                if !claimed.kek_opens_another(tx, &self.kek).await? {
+                    return Err(CommitError::WrongKek(unopened));
+                }
+                (KEY_UNOPENED, false)
+            }
+            CommitError::Store(CommitPointError::KeyUnavailable(_)) => (KEY_DESTROYED, true),
+            CommitError::Store(CommitPointError::Seal(_))
+            | CommitError::EhrId
+            | CommitError::Key(_)
+            | CommitError::Json(_) => (UNREADABLE, true),
+            other => return Err(other),
+        };
+        let commit_id = claimed.commit_id;
+        tracing::error!(%commit_id, execution = ?claimed.execution, decision = ?claimed.decision, class, "a commit point does not open and is set aside; the other points go on");
+        let failure = Failure {
+            class: Some(class),
+            ..Failure::default()
+        };
+        if held {
+            commit::hold(tx, commit_id, &failure).await?;
+        } else {
+            commit::failed(tx, commit_id, &failure, Next::Pending(self.backoff.cap())).await?;
+        }
+        Ok(())
+    }
+
+    /// Says that the commit of the point `commit_id`, whose subject was erased
+    /// while it was in flight, ended in `result`: in the log, and in the
+    /// journal when the composition reached the CDR or may have. Nothing but
+    /// the point's id is named.
+    async fn erased_in_flight(&self, commit_id: Uuid, result: &Result<Ended, AttemptError>) {
+        let reached = match result {
+            Ok(Ended::Commit(_)) => Some(Reached::Yes),
+            Ok(Ended::Held) => None,
+            Err(AttemptError::Cdr(refused))
+                if refused.status().is_some_and(|status| {
+                    status.is_client_error()
+                        && status != StatusCode::REQUEST_TIMEOUT
+                        && status != StatusCode::CONFLICT
+                }) =>
+            {
+                None
+            }
+            Err(_) => Some(Reached::Unknown),
+        };
+        tracing::warn!(
+            %commit_id,
+            reached_cdr = reached.map_or("no", Reached::as_str),
+            "a commit point was erased while its commit was in flight; nothing of it is recorded or written again"
+        );
+        let (Some(reached), Some(lane)) = (reached, &self.journal) else {
+            return;
+        };
+        match journal(
+            self.store.pool(),
+            lane.signer(),
+            lane.view(),
+            commit_id,
+            reached,
+        )
+        .await
+        {
+            Ok(_) => lane.committed(),
+            Err(error) => {
+                tracing::error!(%commit_id, error = %error, "the journal does not hold the commit that ended after the erasure; this log line is its only record");
+            }
+        }
     }
 
     /// Attempts the claimed point `ready` against the CDR with no
@@ -155,13 +283,15 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     /// composition the CDR holds is recorded as committed, and otherwise the
     /// point moves to `held`. Nothing is written while the halt holds. A
     /// point whose lease ended before the record is left to the replica
-    /// that claimed it again, which reconciles it by key.
+    /// that claimed it again, which reconciles it by key; one whose subject was
+    /// erased meanwhile is recorded nowhere and never written again.
     async fn attempt(&self, ready: Ready, lease: Lease<'_>) -> Result<Attempted, CommitError> {
         let Ready {
             claimed,
             opened,
             ehr,
             key,
+            composition,
             halted,
             authorised,
         } = ready;
@@ -177,8 +307,6 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             }
             (result, kept)
         } else {
-            // NOTE: no specification governs this: our own design (#891); the stored canonical JSON is the body.
-            let composition: Box<RawValue> = serde_json::from_slice(&opened.composition)?;
             let result = self
                 .write(&ehr, &key, composition, claimed.description.as_deref())
                 .await;
@@ -186,9 +314,14 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             (result.map(Ended::Commit), kept)
         };
         let mut tx = self.store.pool().begin().await?;
-        if !lease::leased(&mut tx, claimed.commit_id, lease).await? {
-            tracing::warn!(commit_id = %claimed.commit_id, "a commit point's lease ended before its outcome was recorded; the next claim reconciles it");
+        let standing = lease::leased(&mut tx, claimed.commit_id, lease).await?;
+        if standing != Standing::Leased {
             tx.rollback().await?;
+            if standing == Standing::Erased {
+                self.erased_in_flight(claimed.commit_id, &result).await;
+            } else {
+                tracing::warn!(commit_id = %claimed.commit_id, "a commit point's lease ended before its outcome was recorded; the next claim reconciles it");
+            }
             return Ok(Attempted {
                 commit_id: claimed.commit_id,
                 result,
@@ -253,19 +386,46 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     }
 }
 
+/// The refusal class of a point whose subject key an erasure destroyed.
+const KEY_DESTROYED: &str = "key_destroyed";
+
+/// The refusal class of a point whose values do not open under a key that is
+/// there: a living patient's.
+const UNREADABLE: &str = "unreadable";
+
+/// The refusal class of a point whose subject key does not open.
+const KEY_UNOPENED: &str = "subject_key_unopened";
+
+/// What one claim took: the points to attempt, the id of every point it
+/// took, those set aside included, and the instant the lease ends.
+struct Batch {
+    ready: Vec<Ready>,
+    taken: Vec<Uuid>,
+    until: i64,
+}
+
+/// A claimed point's values, opened and read.
+struct Read {
+    opened: Opened,
+    ehr: EhrId,
+    key: CommitKey,
+    composition: Box<RawValue>,
+}
+
 /// A point claimed by lease, opened, with what its attempt needs.
 struct Ready {
     claimed: Claimed,
     opened: Opened,
     ehr: EhrId,
     key: CommitKey,
+    composition: Box<RawValue>,
     halted: bool,
     authorised: bool,
 }
 
 /// One step of a pass: a claim of up to its room, or an attempt.
 enum Step {
-    Claimed(usize, Result<(Vec<Ready>, i64), CommitError>),
+    Claimed(usize, Result<Batch, CommitError>),
     Attempted(Result<Attempted, CommitError>),
 }
 

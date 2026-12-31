@@ -102,3 +102,12 @@ FerroTASK's own design.
 After the lift, a clinical approver or an administrator releases or
 discards each held commit point, and the operator decides whether to start
 a new execution for each lost one.
+
+## A commit that ended after an erasure
+
+The log and the journal name it as `commit_after_erasure`, with
+`reached_cdr`. `yes`: the CDR holds one entry written after the erasure.
+`unknown`: it may. The id does not find the entry in the CDR. Look up in your
+own register which request was carried out just before the entry's time, and
+check that patient's EHR in the CDR. Whether the entry stays there is decided
+under the CDR's own rules; FerroTASK never deletes it.

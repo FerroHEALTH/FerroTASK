@@ -10,7 +10,7 @@ use ferrotask_store::store::Store;
 
 use crate::support::{admitted, login_as, migrated, run};
 
-use super::{PLAN, upload};
+use super::{PLAN, erase, subject_keys, upload};
 
 /// One execution's attention as a case reads it: the execution, the
 /// condition, since when, the item and its due instant.
@@ -46,6 +46,7 @@ const ATTENDED: [(&str, &str, &str); 8] = [
 /// and a failed item under a subject key an erasure destroyed (8).
 async fn attended(owner: &Store) {
     upload(owner, &PLAN, "tp", "org.example::plan").await;
+    subject_keys(owner).await;
     for (minute, (execution, status, kind)) in ATTENDED.iter().enumerate() {
         let (record, sealed) = if *kind == "individual" {
             (
@@ -108,6 +109,7 @@ async fn attended(owner: &Store) {
     )
     .await
     .unwrap();
+    erase(owner).await;
 }
 
 #[tokio::test]

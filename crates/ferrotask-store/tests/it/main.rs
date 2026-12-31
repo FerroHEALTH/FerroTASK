@@ -50,6 +50,8 @@ mod erased_members;
 #[cfg(test)]
 mod erasure;
 #[cfg(test)]
+mod erasure_beside;
+#[cfg(test)]
 mod event_choice;
 #[cfg(test)]
 mod events;

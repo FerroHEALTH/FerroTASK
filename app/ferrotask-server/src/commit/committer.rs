@@ -33,6 +33,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             draw: rand::random::<f64>,
             registered: AtomicBool::new(false),
             authority: None,
+            journal: None,
             claimant: crate::scheduler::claimant(),
             lease: LEASE,
             in_flight: IN_FLIGHT,
@@ -62,6 +63,16 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     #[must_use]
     pub fn with_authority(mut self, authority: crate::authority::Authority) -> Self {
         self.authority = Some(authority);
+        self
+    }
+
+    /// Returns this committer stating through `journal` each commit that was
+    /// in flight when its subject was erased and reached the CDR, or may
+    /// have (`docs/architecture.md` section 8.5). Without it, the log alone
+    /// says so.
+    #[must_use]
+    pub fn with_journal(mut self, journal: Arc<crate::journal::Lane>) -> Self {
+        self.journal = Some(journal);
         self
     }
 

@@ -26,6 +26,7 @@
 mod category;
 mod claim;
 pub mod decision;
+pub mod erased;
 pub mod lease;
 pub mod waiting;
 
@@ -70,11 +71,23 @@ pub enum CommitPointError {
     /// A value could not be sealed or opened.
     #[error("a commit point value could not be sealed or opened")]
     Seal(#[from] SealError),
-    /// The point is sealed under a key this replica cannot unwrap: its row
-    /// is gone, after an erasure, or wrapped under another key-encryption
-    /// key.
+    /// The point's subject key is gone, after an erasure.
     #[error("the commit point's subject key {0} is not available")]
     KeyUnavailable(Uuid),
+    /// The point's subject key is wrapped under another key-encryption key
+    /// than this replica holds.
+    #[error("the commit point's subject key {0} is wrapped under another key-encryption key")]
+    OtherKek(Uuid),
+    /// The point's subject key does not unwrap: its row is damaged, or the
+    /// key-encryption key has the right id and other bytes.
+    #[error("the commit point's subject key {key_id} does not unwrap")]
+    KeyUnopened {
+        /// The subject key.
+        key_id: Uuid,
+        /// Why.
+        #[source]
+        source: SealError,
+    },
     /// The key is held by a point of another execution.
     #[error("the commit key is held by a point of another execution")]
     OtherExecution,
@@ -116,6 +129,16 @@ pub enum CommitPointError {
     /// category is not known.
     #[error("the decision record of the commit point is not held")]
     NoDecision,
+}
+
+impl CommitPointError {
+    /// Returns whether the point's subject key did not open under this
+    /// replica's key-encryption key, which may be the key at fault and not
+    /// the point.
+    #[must_use]
+    pub const fn is_unopened_key(&self) -> bool {
+        matches!(self, Self::OtherKek(_) | Self::KeyUnopened { .. })
+    }
 }
 
 /// The state of a commit point.
@@ -221,6 +244,9 @@ impl std::fmt::Debug for NewPoint<'_> {
     }
 }
 
+/// The foreign key that refuses a point under a destroyed subject key.
+const KEY_HELD: &str = "commit_point_key_id_fkey";
+
 /// Writes the intent `point` inside `tx`, sealed under `subject`, and
 /// returns its id. An intent already written under the key keeps its row,
 /// and its id is returned.
@@ -228,8 +254,9 @@ impl std::fmt::Debug for NewPoint<'_> {
 /// # Errors
 ///
 /// Returns [`CommitPointError::OtherExecution`] when the key is held by a
-/// point of another execution, [`CommitPointError::Seal`] when sealing
-/// fails or no id can be drawn and [`CommitPointError::Store`] when a
+/// point of another execution, [`CommitPointError::KeyUnavailable`] once an
+/// erasure destroyed the key, [`CommitPointError::Seal`] when sealing fails
+/// or no id can be drawn and [`CommitPointError::Store`] when a
 /// statement fails.
 pub async fn record(
     tx: &mut PgConnection,
@@ -260,7 +287,13 @@ pub async fn record(
     .bind(SEAL_ALGORITHM)
     .bind(point.artefact_hash.as_slice())
     .fetch_optional(&mut *tx)
-    .await?;
+    .await
+    .map_err(|error| match &error {
+        sqlx::Error::Database(refused) if refused.constraint() == Some(KEY_HELD) => {
+            CommitPointError::KeyUnavailable(subject.key_id())
+        }
+        _ => error.into(),
+    })?;
     if let Some(id) = inserted {
         return Ok(id);
     }

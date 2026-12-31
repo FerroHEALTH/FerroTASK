@@ -90,6 +90,12 @@ pub enum CommitError {
     /// The halts in force could not be read.
     #[error(transparent)]
     Halt(#[from] HaltError),
+    /// The key-encryption key opens no subject key: it is the wrong one, so
+    /// no point is claimed and none is set aside.
+    #[error(
+        "the key-encryption key opens no subject key, so no commit is made: put the right key back"
+    )]
+    WrongKek(#[source] CommitPointError),
     /// A sealed EHR id is no text.
     #[error("a commit point's EHR id is no text")]
     EhrId,
@@ -295,6 +301,7 @@ pub struct Committer<P> {
     draw: fn() -> f64,
     registered: AtomicBool,
     authority: Option<crate::authority::Authority>,
+    journal: Option<Arc<Lane>>,
     claimant: String,
     lease: Duration,
     in_flight: usize,
@@ -402,6 +409,7 @@ pub struct CommitLane {
     kek: Arc<Kek>,
     recorder: Recorder,
     authority: crate::authority::Authority,
+    journal: Arc<Lane>,
     cached: tokio::sync::Mutex<Option<(ScopeSet, Arc<RecordedCommitter>)>>,
 }
 
@@ -443,7 +451,7 @@ pub fn start(
     settings: &Arc<SettingsCache>,
     (credentials, declaration): (&CredentialsSettings, &CdrDeclaration),
     kek: Option<Arc<Kek>>,
-    access: Option<AccessLog>,
+    (access, journal): (Option<AccessLog>, Arc<Lane>),
     stop: watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let (identity, kek, access) = (credentials.service_cdr.clone()?, kek?, access?);
@@ -452,7 +460,7 @@ pub fn start(
         Arc::clone(settings),
         (identity, declaration.clone()),
         kek,
-        access,
+        (access, journal),
     );
     Some(tokio::spawn(lane.run(stop)))
 }
@@ -636,21 +644,16 @@ impl<P: CdrPort<Error = CdrError> + Sync> HeldPoints<P> {
         {
             return Err(DecisionRefusal::Halted);
         }
-        let opened = point.open(&mut tx, &self.kek).await?;
-        let ehr = EhrId::new(
-            std::str::from_utf8(&opened.ehr_id)
-                .map_err(|_not_text| DecisionRefusal::Store(CommitError::EhrId))?,
-        );
-        let key = CommitKey::parse(&point.key)
-            .map_err(|error| DecisionRefusal::Store(CommitError::Key(error)))?;
-        self.cdr
-            .register_query(&point::key_query())
-            .await
-            .map_err(|error| DecisionRefusal::Cdr(AttemptError::Cdr(error)))?;
-        let found = point::lookup(&self.cdr, &ehr, &key)
-            .await
-            .map_err(DecisionRefusal::Cdr)?;
-        if let Some(version) = found {
+        // NOTE: docs/architecture.md section 8.5; a point whose key or values are gone names no EHR to ask the CDR for, so the operator's discard is taken unasked.
+        let found = match point.open(&mut tx, &self.kek).await {
+            Ok(opened) => self
+                .held_by_the_cdr(&opened, &point.key)
+                .await?
+                .map(|version| (opened, version)),
+            Err(CommitPointError::KeyUnavailable(_) | CommitPointError::Seal(_)) => None,
+            Err(error) => return Err(error.into()),
+        };
+        if let Some((opened, version)) = found {
             commit::committed(&mut tx, &opened.subject, commit_id, version.as_str()).await?;
             tx.commit().await?;
             return Ok(Discarded::Committed(version));
@@ -670,6 +673,28 @@ impl<P: CdrPort<Error = CdrError> + Sync> HeldPoints<P> {
         tx.commit().await?;
         self.lane.committed();
         Ok(Discarded::Discarded(appended.seq))
+    }
+
+    /// Asks the CDR for the composition it holds under the key `stored` of
+    /// the point `opened`.
+    async fn held_by_the_cdr(
+        &self,
+        opened: &commit::Opened,
+        stored: &str,
+    ) -> Result<Option<VersionUid>, DecisionRefusal> {
+        let ehr = EhrId::new(
+            std::str::from_utf8(&opened.ehr_id)
+                .map_err(|_not_text| DecisionRefusal::Store(CommitError::EhrId))?,
+        );
+        let key = CommitKey::parse(stored)
+            .map_err(|error| DecisionRefusal::Store(CommitError::Key(error)))?;
+        self.cdr
+            .register_query(&point::key_query())
+            .await
+            .map_err(|error| DecisionRefusal::Cdr(AttemptError::Cdr(error)))?;
+        point::lookup(&self.cdr, &ehr, &key)
+            .await
+            .map_err(DecisionRefusal::Cdr)
     }
 
     /// Refuses another role and an empty reason.

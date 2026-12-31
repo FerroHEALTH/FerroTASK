@@ -16,7 +16,9 @@
 //! and writes the erasure record, which names only the destroyed key's
 //! random id. The history keeps its rows, so every chain still verifies; the
 //! erasure record opens a chain of its own under the destroyed key's id,
-//! which resolves to nothing. In a group execution the subject's own items
+//! which resolves to nothing. It holds the key's row first, so it takes along
+//! what a writer beside it had open under the key, and no row is written
+//! under the key after it. In a group execution the subject's own items
 //! end as tombstones and the rest of the group runs on. A run that finds no
 //! row reports [`Erasure::NoSubjectKey`], never a success. No specification
 //! governs this: our own design.
@@ -173,19 +175,9 @@ async fn record(
     Ok(())
 }
 
-/// Erases the subject whose key is `key_id` inside `connection`'s
-/// transaction.
-async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasure, ErasureError> {
-    sqlx::query("SELECT set_config('ferrotask.erasing_key', $1, true)")
-        .bind(key_id.to_string())
-        .execute(&mut *connection)
-        .await?;
-    let executions: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT execution_id FROM work_plan_execution WHERE key_id = $1 ORDER BY execution_id",
-    )
-    .bind(key_id)
-    .fetch_all(&mut *connection)
-    .await?;
+/// Abandons every execution under `key_id` that has not ended, with its
+/// history record, and returns them in id order.
+async fn abandon(connection: &mut PgConnection, key_id: Uuid) -> Result<Vec<Uuid>, ErasureError> {
     let mut ended: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE work_plan_execution SET status = 'abandoned', row_version = row_version + 1 \
          WHERE key_id = $1 AND status <> ALL($2) RETURNING execution_id",
@@ -198,7 +190,47 @@ async fn erase_key(connection: &mut PgConnection, key_id: Uuid) -> Result<Erasur
     for instance in &ended {
         abandoned(connection, *instance).await?;
     }
-    let abandoned = ended;
+    Ok(ended)
+}
+
+/// Takes the subject whose key is `key_id` for `connection`'s transaction:
+/// abandons its running executions and locks its key, and returns the
+/// executions it abandoned, or `None` when another erasure destroyed the key
+/// while this one waited for it.
+async fn take(
+    connection: &mut PgConnection,
+    key_id: Uuid,
+) -> Result<Option<Vec<Uuid>>, ErasureError> {
+    sqlx::query("SELECT set_config('ferrotask.erasing_key', $1, true)")
+        .bind(key_id.to_string())
+        .execute(&mut *connection)
+        .await?;
+    // NOTE: docs/architecture.md section 8.5, "Writers and the erasure"; a writer locks an execution before its key, so the erasure does too, and abandons again what was created while it waited for the key.
+    let mut abandoned = abandon(connection, key_id).await?;
+    let held: bool = sqlx::query_scalar("SELECT hold_erasing_keys()")
+        .fetch_one(&mut *connection)
+        .await?;
+    if !held {
+        return Ok(None);
+    }
+    abandoned.extend(abandon(connection, key_id).await?);
+    abandoned.sort();
+    Ok(Some(abandoned))
+}
+
+/// Erases the subject [`take`] took, whose running executions it
+/// `abandoned`.
+async fn shred(
+    connection: &mut PgConnection,
+    key_id: Uuid,
+    abandoned: Vec<Uuid>,
+) -> Result<Erasure, ErasureError> {
+    let executions: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT execution_id FROM work_plan_execution WHERE key_id = $1 ORDER BY execution_id",
+    )
+    .bind(key_id)
+    .fetch_all(&mut *connection)
+    .await?;
     members::end(connection).await?;
     // NOTE: docs/architecture.md section 8.5; the privacy role reads none of these tables, so its row-level policies alone scope each delete to the erased subject.
     for table in [
@@ -278,8 +310,12 @@ pub async fn erase_ehr(
     let Some(key_id) = found else {
         return Ok(Erasure::NoSubjectKey);
     };
+    let Some(abandoned) = take(&mut tx, key_id).await? else {
+        return Ok(Erasure::NoSubjectKey);
+    };
+    // NOTE: docs/architecture.md section 8.5; the journal's sequence lock is taken once nothing is waited for, so no other entry, a halt included, waits behind an erasure.
     privacy::request(&mut tx, journal, key_id, Origin::PrivacyRequest).await?;
-    let erasure = erase_key(&mut tx, key_id).await?;
+    let erasure = shred(&mut tx, key_id, abandoned).await?;
     tx.commit().await?;
     Ok(erasure)
 }
@@ -305,8 +341,13 @@ pub async fn erase_pending(pool: &PgPool) -> Result<Vec<(Uuid, Erasure)>, Erasur
                 .bind(key_id)
                 .fetch_one(&mut *tx)
                 .await?;
-        let outcome = if held {
-            erase_key(&mut tx, key_id).await?
+        let taken = if held {
+            take(&mut tx, key_id).await?
+        } else {
+            None
+        };
+        let outcome = if let Some(abandoned) = taken {
+            shred(&mut tx, key_id, abandoned).await?
         } else {
             sqlx::query("DELETE FROM erasure_request WHERE key_id = $1")
                 .bind(key_id)

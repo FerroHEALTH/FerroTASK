@@ -348,6 +348,17 @@ async fn an_index_or_a_sealed_value_under_an_unknown_algorithm_is_refused() {
     let (_postgres, owner) = migrated().await;
     upload(&owner).await;
     let key = KEY;
+    run(
+        &owner,
+        format!(
+            "INSERT INTO subject_key (key_id, ehr_index, wrapped_key, kek_id, lookup_key_id, ehr_id_sealed, \
+             ehr_index_algorithm, wrap_algorithm, seal_algorithm) \
+             VALUES ({key}, decode(repeat('11', 32), 'hex'), '\\x01', 'kek-1', 'lookup-1', \
+             decode(repeat('dd', 40), 'hex'), 'hmac-sha-256', 'aes-256-kwp', 'aes-256-gcm')"
+        ),
+    )
+    .await
+    .unwrap();
 
     let instance = |seal: &str| {
         format!(
