@@ -15,7 +15,8 @@
 //! refused, so it stops `config check` and the start.
 //! `journal_certificates_file` names one file holding the journal
 //! certificates of the three roles, each naming its role in a user ID
-//! (`FerroTASK <role> journal key`), which the replay of a restore's window
+//! (`FerroTASK <role> journal key`), the retired ones beside the one in
+//! use, which the replay of a restore's window
 //! verifies every entry against (section 25.1, step 2); they are public
 //! halves, so the file is no secret. `[[keys.lookup]]`
 //! lists the retained lookup keys and `[keys.kek]` names the
@@ -279,8 +280,8 @@ pub enum CertificatesError {
     /// No certificate names the role.
     #[error("no certificate names the {} role", .0.name())]
     Missing(SigningRole),
-    /// Two certificates name the role.
-    #[error("two certificates name the {} role", .0.name())]
+    /// One certificate of the role stands in the file twice.
+    #[error("the file holds one certificate of the {} role twice", .0.name())]
     Duplicate(SigningRole),
 }
 
@@ -343,7 +344,8 @@ pub fn armored_blocks(input: &[u8]) -> Vec<&[u8]> {
 ///
 /// Returns a [`CertificatesError`] for a file that does not read, holds no
 /// certificates of the algorithm, holds one that names no one role, or
-/// lacks a role or names one twice.
+/// lacks a role, or holds one certificate twice. A role may have more than
+/// one: the key in use and its retired ones.
 pub fn journal_certificates(path: &Path) -> Result<Keyring, CertificatesError> {
     let text = std::fs::read(path).map_err(CertificatesError::Unreadable)?;
     let mut certificates = Vec::new();
@@ -353,22 +355,31 @@ pub fn journal_certificates(path: &Path) -> Result<Keyring, CertificatesError> {
                 .map_err(|source| CertificatesError::Certificates(Box::new(source)))?,
         );
     }
-    let (mut application, mut privacy, mut signer) = (None, None, None);
+    let mut held: Vec<(SigningRole, Certificate)> = Vec::with_capacity(certificates.len());
     for (index, certificate) in certificates.into_iter().enumerate() {
         let role = role_of(&certificate).ok_or(CertificatesError::NoRole { index })?;
-        let slot = match role {
-            SigningRole::Application => &mut application,
-            SigningRole::Privacy => &mut privacy,
-            SigningRole::Signer => &mut signer,
-        };
-        if slot.replace(certificate).is_some() {
+        if held
+            .iter()
+            .any(|(_, other)| other.fingerprint() == certificate.fingerprint())
+        {
             return Err(CertificatesError::Duplicate(role));
         }
+        held.push((role, certificate));
     }
-    Ok(Keyring::new(
-        application.ok_or(CertificatesError::Missing(SigningRole::Application))?,
-        privacy.ok_or(CertificatesError::Missing(SigningRole::Privacy))?,
-        signer.ok_or(CertificatesError::Missing(SigningRole::Signer))?,
+    let mut take = |role| {
+        held.iter()
+            .position(|(of, _)| *of == role)
+            .map(|index| held.remove(index).1)
+            .ok_or(CertificatesError::Missing(role))
+    };
+    let (application, privacy, signer) = (
+        take(SigningRole::Application)?,
+        take(SigningRole::Privacy)?,
+        take(SigningRole::Signer)?,
+    );
+    Ok(held.into_iter().fold(
+        Keyring::new(application, privacy, signer),
+        |keyring, (role, certificate)| keyring.with_retired(role, certificate),
     ))
 }
 

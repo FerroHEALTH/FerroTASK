@@ -27,7 +27,7 @@ fn bundle(keys: &[&Key]) -> tempfile::NamedTempFile {
 }
 
 #[test]
-fn the_journal_certificates_name_each_role_once() {
+fn the_journal_certificates_name_each_role_and_its_retired_keys() {
     let (application, privacy, signer) = (
         role_key(SigningRole::Application),
         role_key(SigningRole::Privacy),
@@ -40,9 +40,9 @@ fn the_journal_certificates_name_each_role_once() {
         (SigningRole::Privacy, &privacy),
         (SigningRole::Signer, &signer),
     ] {
-        assert_eq!(
-            key.certificate().fingerprint(),
-            keyring.certificate(role).fingerprint(),
+        let fingerprint = key.certificate().fingerprint();
+        assert!(
+            keyring.certificate(role, fingerprint.as_bytes()).is_some(),
             "{}",
             role.name()
         );
@@ -52,9 +52,26 @@ fn the_journal_certificates_name_each_role_once() {
         matches!(missing, CertificatesError::Missing(SigningRole::Privacy)),
         "{missing:?}"
     );
-    let twice = role_key(SigningRole::Signer);
-    let duplicate = journal_certificates(bundle(&[&application, &privacy, &signer, &twice]).path())
-        .unwrap_err();
+    let retired = role_key(SigningRole::Privacy);
+    let keyring = journal_certificates(bundle(&[&application, &privacy, &signer, &retired]).path())
+        .expect("a retired key's certificate stays beside the one in use");
+    for key in [&privacy, &retired] {
+        let fingerprint = key.certificate().fingerprint();
+        assert!(
+            keyring
+                .certificate(SigningRole::Privacy, fingerprint.as_bytes())
+                .is_some()
+        );
+        assert!(
+            keyring
+                .certificate(SigningRole::Application, fingerprint.as_bytes())
+                .is_none(),
+            "a certificate counts for its own role alone"
+        );
+    }
+    let duplicate =
+        journal_certificates(bundle(&[&application, &privacy, &signer, &signer]).path())
+            .unwrap_err();
     assert!(
         matches!(duplicate, CertificatesError::Duplicate(SigningRole::Signer)),
         "{duplicate:?}"

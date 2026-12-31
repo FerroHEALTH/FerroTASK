@@ -8,6 +8,8 @@
 //! lift. Each case says it skipped and returns at once without
 //! `FERROTASK_E2E=1`.
 
+use std::sync::Arc;
+
 use ferrohealth_openpgp_pq::key::Key;
 use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_server::config::keys::journal_user_id;
@@ -47,7 +49,7 @@ async fn a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the
     // The lost window: a global halt, published to the sink.
     let halts = HaltService::new(
         stores.application.clone(),
-        std::sync::Arc::clone(&lane),
+        Arc::clone(&lane),
         crate::access::memory().0,
     );
     halts
@@ -63,6 +65,12 @@ async fn a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the
     restore(&maintenance).await;
     let signer =
         SignerKey(Key::generate(&[journal_user_id(SigningRole::Signer).as_str()]).unwrap());
+    let privacy = Key::generate(&[journal_user_id(SigningRole::Privacy).as_str()]).unwrap();
+    let keyring = Keyring::new(
+        key().certificate().clone(),
+        privacy.certificate().clone(),
+        signer.0.certificate().clone(),
+    );
     let sink = Sink::File(FileSink::new(stores.sink.path()));
     ferrotask_store::restore::restore_anchor(stores.owner.pool(), &sink, &signer, &signer, POLICY)
         .await
@@ -71,18 +79,12 @@ async fn a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the
     lane.check().await.unwrap();
     let halts = HaltService::new(
         stores.application.clone(),
-        std::sync::Arc::clone(&lane),
+        Arc::clone(&lane),
         crate::access::memory().0,
     );
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
     assert!(matches!(refused, Refusal::ReplayPending), "{refused:?}");
 
-    let privacy = Key::generate(&[journal_user_id(SigningRole::Privacy).as_str()]).unwrap();
-    let keyring = Keyring::new(
-        key().certificate().clone(),
-        privacy.certificate().clone(),
-        signer.0.certificate().clone(),
-    );
     let server = MockServer::start().await;
     let cdr = stub_adapter(&server);
     let mut done = None;
@@ -113,6 +115,7 @@ async fn a_halt_of_the_lost_window_is_replayed_from_the_sink_and_holds_after_the
         "once per safe mode"
     );
 
+    lane.read_sink(&keyring).await.unwrap();
     halts.lift_safe_mode(&admin("admin-1")).await.unwrap();
     let in_force = halts.in_force().await.unwrap();
     assert!(!in_force.safe_mode);

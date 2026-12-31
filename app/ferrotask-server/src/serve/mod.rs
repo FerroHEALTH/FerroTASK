@@ -530,6 +530,14 @@ async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, w
     true
 }
 
+/// Waits for `SIGTERM` or `SIGINT`, then withdraws readiness and tells every
+/// lane to stop.
+async fn stop_at_signal(lifecycle: Lifecycle, stop: tokio::sync::watch::Sender<bool>) {
+    shutdown_signal().await;
+    lifecycle.drain();
+    let _sent = stop.send(true);
+}
+
 /// Serves `settings` until `SIGTERM` or `SIGINT`, then withdraws readiness
 /// and finishes the requests in flight within `server.shutdown_timeout`.
 ///
@@ -555,7 +563,7 @@ async fn finish(task: tokio::task::JoinHandle<()>, bound: std::time::Duration, w
 pub async fn serve(
     settings: Settings,
     journal: Arc<dyn JournalSigner>,
-    keyring: Box<Keyring>,
+    keyring: Arc<Keyring>,
     sink: Sink,
     telemetry: Arc<Telemetry>,
 ) -> Result<(), ServeError> {
@@ -579,7 +587,11 @@ pub async fn serve(
     let follower = tokio::spawn(Arc::clone(&cache).follow(TICK));
     let lane = Lane::new(store.clone(), sink, journal);
     let stop = tokio::sync::watch::Sender::new(false);
-    let publisher = tokio::spawn(Arc::clone(&lane).follow(Arc::clone(&cache), stop.subscribe()));
+    let publisher = tokio::spawn(Arc::clone(&lane).follow(
+        Arc::clone(&cache),
+        Arc::clone(&keyring),
+        stop.subscribe(),
+    ));
     let acting = Acting {
         credentials: &credentials,
         access: access.as_ref(),
@@ -591,7 +603,7 @@ pub async fn serve(
     let subjects = subject::Keyring::of(store.pool(), keys.kek.as_ref(), &lookup);
     let scheduler = scheduler(&store, &cache, &lane, subjects.clone(), acting, &stop);
     let callbacks = callbacks(&store, &cache, subjects.clone(), acting);
-    let journal = (Arc::clone(&lane), Arc::from(keyring));
+    let journal = (Arc::clone(&lane), Arc::clone(&keyring));
     let cdr_lanes = cdr_lanes(&store, &cache, acting, subjects, journal, &stop);
     let hooks = cds_service(
         &auth,
@@ -638,13 +650,8 @@ pub async fn serve(
     let listener = bind(&server).await?;
     let ci = ci_run();
     let report = crate::usage_report::start(&usage_report, reported, started, ci).await;
-    let draining = lifecycle.clone();
     let shutdown_timeout = server.shutdown_timeout.get();
-    let signal = async move {
-        shutdown_signal().await;
-        draining.drain();
-        let _sent = stop.send(true);
-    };
+    let signal = stop_at_signal(lifecycle.clone(), stop);
     let served = run(listener, app, &server, lifecycle, signal)
         .await
         .map(|_drained| ())
@@ -676,7 +683,11 @@ mod tests {
         cache.serve(Groups::default());
         let lane = Lane::invented(cache.store());
         let stop = tokio::sync::watch::Sender::new(false);
-        let publisher = tokio::spawn(lane.follow(Arc::clone(&cache), stop.subscribe()));
+        let publisher = tokio::spawn(lane.follow(
+            Arc::clone(&cache),
+            crate::journal::invented_keyring(),
+            stop.subscribe(),
+        ));
         tokio::task::yield_now().await;
         stop.send_replace(true);
         let ended = publisher.await;

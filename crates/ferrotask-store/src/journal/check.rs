@@ -50,6 +50,15 @@ pub enum Restore {
         /// The sink's highest sequence.
         sink: i64,
     },
+    /// The sink is empty or an older copy: it lacks an entry the store
+    /// published. A snapshot of the store restored beside another sink looks
+    /// like this too, and nothing then says which erasures were made since.
+    JournalLost {
+        /// The highest entry the store published.
+        published: i64,
+        /// The sink's highest sequence, `None` for an empty sink.
+        sink: Option<i64>,
+    },
     /// The store holds no checkpoint or restore epoch with the root of the
     /// newest published head.
     CheckpointMissing,
@@ -204,6 +213,10 @@ pub enum Finding {
 /// Compares the store with `sink`, the sink's highest entry, and `newest`,
 /// the newest head checkpoint the sink holds, both read just before.
 ///
+/// Another process may publish between the two reads. A caller that gets
+/// [`Restore::JournalLost`] reads the sink once more: an entry published
+/// meanwhile is there by then.
+///
 /// # Errors
 ///
 /// Returns [`JournalError::Store`] when a read fails.
@@ -257,6 +270,10 @@ async fn read(
         && let Some(restore) = published_heads(connection, newest).await?.restore()
     {
         return Ok(Finding::Restore(restore));
+    }
+    let sink = sink.map(|sink| sink.seq);
+    if let Some(published) = head.published.filter(|published| sink < Some(*published)) {
+        return Ok(Finding::Restore(Restore::JournalLost { published, sink }));
     }
     Ok(Finding::Consistent)
 }
