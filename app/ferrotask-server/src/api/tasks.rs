@@ -138,7 +138,9 @@ fn refused(error: TaskError) -> ApiError {
         | TaskError::Template
         | TaskError::Patient(_)
         | TaskError::Compose(_)) => ApiError::new(proc::COMMIT, refusal.to_string()),
-        TaskError::Attempt(error) => ApiError::new(proc::CDR, error.to_string()),
+        TaskError::Attempt(error) => {
+            ApiError::cdr_in(&error).unwrap_or_else(|| ApiError::new(proc::CDR, error.to_string()))
+        }
         error => ApiError::store(&error),
     }
 }

@@ -568,10 +568,8 @@ async fn refused_with_a_draft() {
         }))
         .unwrap(),
     ]);
-    assert!(matches!(
-        callbacks.accept(Some(LAB), &body(finished)).await,
-        Err(Refusal::Unfinished)
-    ));
+    let refused = callbacks.accept(Some(LAB), &body(finished)).await;
+    assert!(matches!(refused, Err(Refusal::Unfinished)), "{refused:?}");
     assert_eq!(recorded, history(&case).await, "a refusal is no history");
     assert_eq!("open", dispatch_state(&case, correlation_id).await);
     let seen = noted().await.expect("an operator sees the refusal");

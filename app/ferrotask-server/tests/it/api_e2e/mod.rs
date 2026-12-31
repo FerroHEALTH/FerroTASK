@@ -24,6 +24,7 @@ mod governance;
 mod journeys;
 mod operations;
 mod operator;
+mod person_commit;
 
 use std::sync::{Arc, LazyLock};
 

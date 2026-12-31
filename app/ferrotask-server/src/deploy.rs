@@ -23,6 +23,7 @@
 
 use std::sync::Arc;
 
+use ferrotask_cdr::commit::point;
 use ferrotask_engine::cdr::{CdrPort, Query, StoredQuery};
 use ferrotask_engine::change::watch::WatchSpec;
 use ferrotask_store::deployment::{
@@ -239,6 +240,22 @@ pub(crate) fn watches<E: std::error::Error + 'static>(
     .map_err(|error| DefinitionError::Definition(error.to_string()))
 }
 
+/// Returns the stored queries an execution of a work plan runs: the one of
+/// each requirement of `watches`, and the key query a commit asks the CDR
+/// first, for a plan that names one of `templates`, since only such a plan
+/// has a task that writes a composition.
+pub(crate) fn plan_queries(
+    watches: &[WatchSpec],
+    templates: &[(String, Vec<u8>)],
+) -> Vec<StoredQuery> {
+    watches
+        .iter()
+        .flat_map(WatchSpec::requirements)
+        .map(CompiledRequirement::stored_query)
+        .chain((!templates.is_empty()).then(point::key_query))
+        .collect()
+}
+
 /// Deploys approved artefacts: the store and the journal lane the
 /// application role signs and publishes through.
 #[derive(Debug)]
@@ -334,12 +351,7 @@ impl Deployer {
                     .check_parameters(&plan)
                     .map_err(DefinitionError::Parameter)?;
                 let watches = watches(&plan, &templates)?;
-                let queries = watches
-                    .iter()
-                    .flat_map(WatchSpec::requirements)
-                    .map(CompiledRequirement::stored_query)
-                    .collect();
-                (queries, watches)
+                (plan_queries(&watches, &templates), watches)
             }
         };
         drop(conn);
@@ -477,5 +489,23 @@ impl Deployer {
         tx.commit().await?;
         self.lane.committed();
         Ok(written)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrotask_cdr::commit::point;
+
+    use super::plan_queries;
+
+    #[test]
+    fn a_plan_with_a_template_registers_the_query_its_commits_ask_first() {
+        let template = ("example.follow_up_note.v1".to_owned(), Vec::new());
+        assert_eq!(vec![point::key_query()], plan_queries(&[], &[template]));
+    }
+
+    #[test]
+    fn a_plan_without_a_template_registers_no_query_of_its_own() {
+        assert_eq!(Vec::<super::StoredQuery>::new(), plan_queries(&[], &[]));
     }
 }

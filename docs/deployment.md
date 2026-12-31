@@ -72,7 +72,7 @@ that names no template therefore reads, in the background, the
 compositions of these templates only. Each `<name>` is one FerroTASK
 derives in the namespace `eu.ferrotask`, so you cannot list them ahead. An
 authorization server that matches openEHR id patterns takes
-`system/aql-eu.ferrotask::*.crs` for every one. FerroSMART 0.27.1 matches a
+`system/aql-eu.ferrotask::*.crs` for every one. FerroSMART 0.28.0 matches a
 resource by its whole name or by `*` alone, so there the client needs
 `system/*.crs`. That is wide: whoever holds the client's key can
 ask for a token that reads, creates and searches everything the CDR admits
@@ -108,6 +108,8 @@ unread or missing every A2b action becomes an A2a proposal and the health
 document's `cdr_declaration` indicator says why. Turning `unattended_clinical`
 on is refused against a CDR that answered without the declaration.
 
+### A person's call to the CDR
+
 A call made for a person reaches the CDR under a token exchanged for that
 person (RFC 8693) at the CDR's authorization server. Set
 `[credentials.onward]`, `ferrohealth-smart`'s onward table naming that
@@ -115,12 +117,37 @@ server and the CDR's audience; FerroTASK authenticates to it as the
 `[credentials.service_cdr]` client with `private_key_jwt`. The scope it asks
 for is the `cdr` runtime setting's `scope_ceiling`, so each person whose call
 reaches the CDR holds every scope it names: FerroSMART refuses the exchange of
-one who does not, and the call answers `502`. FerroSMART 0.27.1 also refuses a
-ceiling wider than `user/composition-*.r` and `user/aql-*.s`
-(FerroHEALTH/FerroSMART#1556). Under it a person cannot finish a task that
-writes an entry, load a plan or a module that names a template, or deploy one
-that reads data. The exchange happens
-when a request first reaches the CDR, at most once per request, so a route
+one who does not, and the call answers `502` and names the ceiling. Where the
+ceiling leaves out a scope a call needs, the CDR refuses that call alone, and
+the `502` names the scope. Nothing is written then. The start and all
+background work use the service identity and go on.
+
+The ceiling FerroTASK needs is `user/composition-*.cr`, `user/template-*.r` and
+`user/aql-*.crs`: it reads and commits compositions, reads the templates a plan
+or a module names, and registers and runs its queries. FerroSMART gives an
+exchanged token these only from 0.28.0 on, and only under an entry
+`[[ferrosmart.token_exchange.onward]]` of its configuration:
+
+```toml
+[[ferrosmart.token_exchange.onward]]
+client_id = "ferrotask"
+resource = "https://cdr.example.org/openehr/v1"
+scopes = ["user/composition-*.cr", "user/template-*.r", "user/aql-*.crs"]
+roles = ["clinician"]
+roles_left_out = ["operator", "administrator"]
+```
+
+Give the same three scopes to the client `ferrotask`, to each role in `roles`
+and to the application the person signs in with. `roles` also names every role
+that restricts a person at the CDR, and `roles_left_out` every other role
+FerroSMART has.
+
+With FerroSMART up to 0.27.1 the ceiling is `user/composition-*.r` and
+`user/aql-*.s`, and any wider one is refused. Under it a person cannot finish a
+task that writes an entry, load a plan or a module that names a template, or
+deploy one that reads data.
+
+The exchange happens when a request first reaches the CDR, at most once per request, so a route
 that never reaches the CDR (the settings, their change requests, the halts
 and the operator reads) answers without one. At first start the `cdr`
 setting names no ceiling: a signed-in administrator reads and changes the
@@ -550,7 +577,7 @@ probes itself with `ferrotask-console healthcheck` (`GET /up`); set
 `FERROTASK_CONSOLE__<SECTION>__<KEY>` variables. The
 quickstart `compose.yaml` runs it beside the server under the `family`
 profile (`docker compose --profile family up --wait`), at
-`http://localhost:3000`, beside FerroSMART 0.27.1 at
+`http://localhost:3000`, beside FerroSMART 0.28.0 at
 `https://localhost:8081` as the authorization server of the console, the
 server and FerroEHR, the CDR. FerroSMART's own console, at
 `http://localhost:8085`, draws the pages a person decides on, such as the
