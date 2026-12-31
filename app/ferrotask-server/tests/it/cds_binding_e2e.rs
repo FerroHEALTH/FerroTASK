@@ -57,7 +57,11 @@ pub(crate) fn operations(
             CdrDeclaration::default(),
             log.clone(),
         ),
-        halts: HaltService::new(stores.application.clone(), Arc::clone(&lane), log.clone()),
+        halts: HaltService::new(
+            stores.application.clone(),
+            (Arc::clone(&lane), crate::settings_e2e::certificates()),
+            log.clone(),
+        ),
         held: HeldPoints::new(
             stores.application.clone(),
             Arc::clone(&lane),

@@ -6,15 +6,18 @@
 //! and safe mode lifts only once its journal replay is complete and, after
 //! a restore, its restore epoch is written.
 
+use std::sync::Arc;
+
 use ehds_logging::record::Outcome;
 use ferrotask_operator_api::settings::rights::Role;
 use ferrotask_server::halt::{HaltService, Refusal};
 use ferrotask_server::settings::rights::Person;
 use ferrotask_store::halt::Scope;
 use ferrotask_store::journal::SinkHead;
+use ferrotask_store::journal::replay::Keyring;
 use ferrotask_store::journal::safe_mode::enter_safe_mode;
 
-use crate::settings_e2e::{admin, admitted, seeded};
+use crate::settings_e2e::{admin, admitted, certificates, seeded};
 
 /// A signer key that signs both the anchor records and the signer's
 /// journal entries.
@@ -58,10 +61,10 @@ impl ferrotask_store::anchor::RecordSigner for SignerKey {
     }
 }
 
-fn service(stores: &crate::settings_e2e::Stores) -> HaltService {
+fn service(stores: &crate::settings_e2e::Stores, certificates: Arc<Keyring>) -> HaltService {
     HaltService::new(
         stores.application.clone(),
-        stores.lane(&stores.application),
+        (stores.lane(&stores.application), certificates),
         crate::access::memory().0,
     )
 }
@@ -75,7 +78,7 @@ async fn only_a_clinical_approver_or_an_administrator_halts_and_the_halt_holds_a
     let (log, records) = crate::access::memory();
     let halts = HaltService::new(
         stores.application.clone(),
-        stores.lane(&stores.application),
+        (stores.lane(&stores.application), certificates()),
         log,
     );
     let privacy = Person::new("privacy-1", [Role::PrivacyOfficer]);
@@ -154,7 +157,7 @@ async fn only_a_clinical_approver_or_an_administrator_halts_and_the_halt_holds_a
     );
     let refused = HaltService::new(
         stores.application.clone(),
-        stores.lane(&stores.application),
+        (stores.lane(&stores.application), certificates()),
         crate::access::full(),
     )
     .halt(&clinician, Scope::Global, "a second recall")
@@ -173,7 +176,7 @@ async fn safe_mode_lifts_through_the_halt_service_once_its_replay_is_complete() 
         return;
     }
     let stores = seeded().await;
-    let halts = service(&stores);
+    let halts = service(&stores, certificates());
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
     assert!(
         matches!(refused, Refusal::SafeMode),
@@ -212,7 +215,14 @@ async fn safe_mode_after_a_restore_lifts_only_once_the_restore_epoch_is_written(
         return;
     }
     let stores = seeded().await;
-    let halts = service(&stores);
+    let key = SignerKey(
+        ferrohealth_openpgp_pq::key::Key::generate(&[
+            "FerroTASK signer <signer@ferrotask.invalid>",
+        ])
+        .unwrap(),
+    );
+    let privacy = crate::restore_drill_e2e::privacy_key();
+    let halts = service(&stores, crate::restore_drill_e2e::certified(&privacy, &key));
     let lane = stores.lane(&stores.application);
     enter_safe_mode(
         stores.application.pool(),
@@ -224,12 +234,6 @@ async fn safe_mode_after_a_restore_lifts_only_once_the_restore_epoch_is_written(
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
     assert!(matches!(refused, Refusal::EpochPending), "{refused:?}");
 
-    let key = SignerKey(
-        ferrohealth_openpgp_pq::key::Key::generate(&[
-            "FerroTASK signer <signer@ferrotask.invalid>",
-        ])
-        .unwrap(),
-    );
     let sink = ferrotask_store::sink::Sink::File(ferrotask_store::sink::file::FileSink::new(
         stores.sink.path(),
     ));

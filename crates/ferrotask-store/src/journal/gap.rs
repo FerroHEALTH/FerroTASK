@@ -260,7 +260,7 @@ fn unverified(records: &[Record], keys: &Keyring) -> Result<Vec<Unverified>, Gap
 /// Reads the gap inside `tx`, which it makes hold the sink lock, so no
 /// publisher writes between the two reads.
 async fn read(tx: &mut PgConnection, sink: &Sink, keys: &Keyring) -> Result<Gap, GapError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(/// Accepts, for `accepted_by`)")
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(SINK_LOCK)
         .execute(&mut *tx)
         .await?;

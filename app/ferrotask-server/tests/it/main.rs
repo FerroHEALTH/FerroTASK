@@ -97,6 +97,8 @@ mod https_stub;
 #[cfg(test)]
 mod idle_e2e;
 #[cfg(test)]
+mod journal_lost_e2e;
+#[cfg(test)]
 mod journal_wake_e2e;
 #[cfg(test)]
 mod lane_wake_e2e;

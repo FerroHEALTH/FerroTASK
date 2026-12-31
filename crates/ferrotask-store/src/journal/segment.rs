@@ -25,7 +25,7 @@ use crate::journal::{
 };
 use crate::signed_time::SignedTime;
 use crate::sink::Sink;
-use crate::sink::record::Record;
+use crate::sink::record::{JournalRecord, Record};
 
 /// A segment command that failed.
 #[derive(Debug, thiserror::Error)]

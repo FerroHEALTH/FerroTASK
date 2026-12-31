@@ -456,7 +456,10 @@ impl Case {
     fn halts(&self) -> HaltService {
         HaltService::new(
             self.stores.application.clone(),
-            self.stores.lane(&self.stores.application),
+            (
+                self.stores.lane(&self.stores.application),
+                crate::settings_e2e::certificates(),
+            ),
             crate::access::memory().0,
         )
     }

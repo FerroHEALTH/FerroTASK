@@ -11,9 +11,10 @@
 use ferrotask_store::anchor::{self, AnchorError, HeadId};
 use ferrotask_store::decision::lost_in_restore;
 use ferrotask_store::feed::{ChangeSink, FeedError};
+use ferrotask_store::journal::JournalError;
 use ferrotask_store::journal::check::{self, Restore};
-use ferrotask_store::journal::safe_mode::{EnteredBy, enter_safe_mode, lift_safe_mode, safe_mode};
-use ferrotask_store::journal::{JournalError, SinkView};
+use ferrotask_store::journal::lift::LiftError;
+use ferrotask_store::journal::safe_mode::{EnteredBy, enter_safe_mode, safe_mode};
 use ferrotask_store::poll;
 use ferrotask_store::recovery::{self, Rearmed};
 use ferrotask_store::restore::{
@@ -36,7 +37,7 @@ use ferrotask_engine::change::ChangeEvent;
 use uuid::Uuid;
 
 use crate::anchor::{Certificates, TestKey, append, sink};
-use crate::journal_sink::{POLICY, application, signer};
+use crate::journal_sink::{POLICY, application, lift, signer};
 use crate::support::{admitted, login_as, migrated, run};
 
 mod timers;
@@ -256,21 +257,14 @@ async fn safe_mode_waits_for_the_epoch_and_an_epoch_after_a_failover_commits_in_
     }
     let (roles, _directory, sink, key) = restoring().await;
     append(&roles.application, FIRST, 1).await;
-    let view = SinkView {
-        highest: None,
-        writable: true,
-    };
-
     // A replica found a restore, as after an automatic failover.
     enter_safe_mode(roles.application.pool(), application(), None)
         .await
         .unwrap()
         .unwrap();
-    let pending = lift_safe_mode(roles.application.pool(), application(), view, "admin", None)
-        .await
-        .unwrap_err();
+    let pending = lift(&roles.application, &sink).await.unwrap_err();
     assert!(
-        matches!(pending, JournalError::EpochPending),
+        matches!(pending, LiftError::Journal(JournalError::EpochPending)),
         "the server serves no lift before the epoch: {pending:?}"
     );
 
@@ -291,20 +285,7 @@ async fn safe_mode_waits_for_the_epoch_and_an_epoch_after_a_failover_commits_in_
             .entered_by
     );
     drop(connection);
-    let newest = sink.latest_head().await.unwrap();
-    let view = SinkView {
-        highest: crate::journal_sink::highest(&sink).await,
-        writable: true,
-    };
-    lift_safe_mode(
-        roles.application.pool(),
-        application(),
-        view,
-        "admin",
-        newest.as_ref(),
-    )
-    .await
-    .unwrap();
+    lift(&roles.application, &sink).await.unwrap();
 }
 
 #[tokio::test]
@@ -681,13 +662,7 @@ async fn the_timers_are_recomputed_from_state_once_and_fire_only_after_the_lift(
         fire(&roles.application, late).await.is_empty(),
         "no timer fires before the lift"
     );
-    let view = SinkView {
-        highest: crate::journal_sink::highest(&sink).await,
-        writable: true,
-    };
-    lift_safe_mode(pool, application(), view, "operator", None)
-        .await
-        .unwrap();
+    lift(&roles.application, &sink).await.unwrap();
     assert_eq!(
         vec![
             ("start/0".to_owned(), half_past),

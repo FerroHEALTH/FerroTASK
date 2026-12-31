@@ -203,7 +203,9 @@ pub(crate) async fn stands(
             Record::Head(_) | Record::Segment(_) => None,
         })
         .collect();
-    let last = sink.last_key_value().map(|(seq, hash)| (*seq, *hash));
+    let (last, last_hash) = sink
+        .last_key_value()
+        .map_or((0, None), |(seq, hash)| (*seq, Some(*hash)));
     let rows: Vec<(i64, Option<Vec<u8>>, Vec<u8>, bool)> = sqlx::query_as(
         "SELECT seq, prev_hash, entry_hash, published_at IS NOT NULL FROM journal_outbox \
          WHERE superseded_by IS NULL ORDER BY seq",
@@ -211,27 +213,23 @@ pub(crate) async fn stands(
     .fetch_all(&mut *tx)
     .await?;
     let published = rows.iter().rev().find(|row| row.3).map(|row| row.0);
-    let mut forked = None;
-    for (seq, prev, entry_hash, _) in &rows {
-        let same = match sink.get(seq) {
-            Some(held) => *held == hash32(entry_hash)?,
-            None if last.is_some_and(|(last, _)| last.checked_add(1) == Some(*seq)) => {
-                prev.as_deref().map(hash32).transpose()? == last.map(|(_, hash)| hash)
-            }
-            None => true,
-        };
-        if !same {
-            forked = Some(*seq);
-            break;
+    for (seq, _, entry_hash, _) in &rows {
+        if let Some(held) = sink.get(seq)
+            && *held != hash32(entry_hash)?
+        {
+            return Ok(Stands::Fork(*seq));
         }
     }
-    Ok(match (forked, published) {
-        (Some(seq), _) => Stands::Fork(seq),
-        (None, Some(published)) if last.is_none_or(|(last, _)| last < published) => {
-            Stands::Lost(published)
-        }
-        (None, _) => Stands::Whole,
-    })
+    if let Some(published) = published.filter(|published| last < *published) {
+        return Ok(Stands::Lost(published));
+    }
+    if let Some((seq, prev, ..)) = rows.iter().find(|row| row.0 > last)
+        && (last.checked_add(1) != Some(*seq)
+            || prev.as_deref().map(hash32).transpose()? != last_hash)
+    {
+        return Ok(Stands::Fork(*seq));
+    }
+    Ok(Stands::Whole)
 }
 
 /// The refused entries a person accepted in the safe mode `mode`.
@@ -307,20 +305,22 @@ pub async fn lift_safe_mode(
         .bind(SINK_LOCK)
         .execute(&mut *tx)
         .await?;
-    let mode = safe_mode(&mut tx).await?.ok_or(JournalError::SafeMode)?;
     let records = sink.records().await?;
-    match stands(&mut tx, &records.records).await? {
-        Stands::Whole => {}
-        Stands::Lost(published) => return Err(LiftError::Lost { published }),
-        Stands::Fork(seq) => return Err(LiftError::Fork(seq)),
+    let stands = stands(&mut tx, &records.records).await?;
+    if let Stands::Lost(published) = stands {
+        return Err(LiftError::Lost { published });
     }
     if let Some(newest) = records.heads().last()
         && let Some(restore) = check::published_heads(&mut tx, newest).await?.restore()
     {
         return Err(JournalError::HeadsMissing(restore).into());
     }
+    let mode = safe_mode(&mut tx).await?.ok_or(JournalError::SafeMode)?;
     if !replayed(&mut tx, mode).await? {
         return Err(JournalError::ReplayPending.into());
+    }
+    if let Stands::Fork(seq) = stands {
+        return Err(LiftError::Fork(seq));
     }
     if !epoch_written(&mut tx, mode).await? {
         return Err(JournalError::EpochPending.into());

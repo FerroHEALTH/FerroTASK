@@ -40,7 +40,7 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
     // uploaded against the template the CDR serves, each published.
     let halts = HaltService::new(
         stores.application.clone(),
-        Arc::clone(&lane),
+        (Arc::clone(&lane), settings_e2e::certificates()),
         crate::access::memory().0,
     );
     halts
@@ -100,10 +100,11 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
         "the restored store lost the upload"
     );
     let signer = signer();
+    let privacy = privacy_key();
     let lane = anchored(&stores, &signer).await;
     let halts = HaltService::new(
         stores.application.clone(),
-        Arc::clone(&lane),
+        (Arc::clone(&lane), certified(&privacy, &signer)),
         crate::access::memory().0,
     );
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
@@ -114,7 +115,6 @@ async fn a_halt_a_retirement_and_an_upload_of_the_lost_window_are_replayed_befor
 
     // The recovery lane replays the window from the sink, the upload
     // checked against the template the CDR serves.
-    let privacy = privacy_key();
     let mut done = None;
     let report = replay_window(
         &stores.application,
@@ -259,7 +259,7 @@ async fn an_erasure_of_the_lost_window_is_replayed_and_its_subject_never_committ
     let replaying = privacy_lane(&stores, &privacy_store, &privacy);
     assert_eq!(
         vec![commits.subject.key_id()],
-        erasure_replayed(&replaying, &privacy_store).await
+        erasure_replayed(&replaying, &privacy_store, &keyring(&privacy, &signer)).await
     );
     assert_eq!(
         0,
@@ -275,7 +275,7 @@ async fn an_erasure_of_the_lost_window_is_replayed_and_its_subject_never_committ
     lane.pass(POLICY).await.unwrap();
     HaltService::new(
         stores.application.clone(),
-        Arc::clone(&lane),
+        (Arc::clone(&lane), certified(&privacy, &signer)),
         crate::access::memory().0,
     )
     .lift_safe_mode(&admin("admin-1"))

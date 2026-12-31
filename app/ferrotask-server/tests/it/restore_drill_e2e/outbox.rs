@@ -39,7 +39,7 @@ async fn a_restore_between_a_commit_and_its_mark_replays_the_later_entries_and_s
     lane.pass(POLICY).await.unwrap();
     let halts = HaltService::new(
         stores.application.clone(),
-        Arc::clone(&lane),
+        (Arc::clone(&lane), settings_e2e::certificates()),
         crate::access::memory().0,
     );
     let halted = halts
@@ -62,6 +62,7 @@ async fn a_restore_between_a_commit_and_its_mark_replays_the_later_entries_and_s
         "the restored store holds the halt unmarked"
     );
     let signer = signer();
+    let privacy = privacy_key();
     let lane = anchored(&stores, &signer).await;
     lane.pass(POLICY).await.unwrap();
     assert!(
@@ -75,7 +76,7 @@ async fn a_restore_between_a_commit_and_its_mark_replays_the_later_entries_and_s
     let report = replay_window(
         &stores.application,
         &file_sink(&stores),
-        &keyring(&privacy_key(), &signer),
+        &keyring(&privacy, &signer),
         &stub_adapter(&server),
         &mut done,
     )
@@ -98,7 +99,7 @@ async fn a_restore_between_a_commit_and_its_mark_replays_the_later_entries_and_s
 
     let halts = HaltService::new(
         stores.application.clone(),
-        Arc::clone(&lane),
+        (Arc::clone(&lane), certified(&privacy, &signer)),
         crate::access::memory().0,
     );
     halts.lift_safe_mode(&admin("admin-1")).await.unwrap();
@@ -186,7 +187,7 @@ async fn an_erase_event_parked_in_a_sink_outage_is_read_again_and_erases_the_ehr
     // CDR deletes an EHR and its `erase` event is parked, not journalled.
     HaltService::new(
         stores.application.clone(),
-        Arc::clone(&lane),
+        (Arc::clone(&lane), settings_e2e::certificates()),
         crate::access::memory().0,
     )
     .halt(&clinician(), Scope::Global, "a recall of the guideline")
@@ -274,7 +275,7 @@ async fn an_erase_event_parked_in_a_sink_outage_is_read_again_and_erases_the_ehr
     let replaying = privacy_lane(&stores, &privacy_store, &privacy);
     assert_eq!(
         vec![keys[0]],
-        erasure_replayed(&replaying, &privacy_store).await,
+        erasure_replayed(&replaying, &privacy_store, &keyring(&privacy, &signer)).await,
         "erasure replay erases the deleted EHR's subject"
     );
     let held: Vec<Uuid> = sqlx::query_scalar("SELECT key_id FROM subject_key")
@@ -355,6 +356,7 @@ async fn on_a_cdr_that_serves_only_after_its_cursor_the_poll_reads_the_lost_wind
     copy(&maintenance).await;
     restore(&maintenance).await;
     let signer = signer();
+    let privacy = privacy_key();
     let journal = anchored(&stores, &signer).await;
 
     // In safe mode the reader scans and the poll reads nothing.
@@ -375,7 +377,7 @@ async fn on_a_cdr_that_serves_only_after_its_cursor_the_poll_reads_the_lost_wind
     replay_window(
         &stores.application,
         &file_sink(&stores),
-        &keyring(&privacy_key(), &signer),
+        &keyring(&privacy, &signer),
         &cdr,
         &mut done,
     )
@@ -383,7 +385,7 @@ async fn on_a_cdr_that_serves_only_after_its_cursor_the_poll_reads_the_lost_wind
     .unwrap();
     HaltService::new(
         stores.application.clone(),
-        Arc::clone(&journal),
+        (Arc::clone(&journal), certified(&privacy, &signer)),
         crate::access::memory().0,
     )
     .lift_safe_mode(&admin("admin-1"))

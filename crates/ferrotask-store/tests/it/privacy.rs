@@ -318,9 +318,10 @@ async fn erasure_replay_requeues_the_windows_erasures_erases_them_and_names_a_lo
     .await
     .unwrap();
 
-    let replayed = ferrotask_store::erasure_replay::erasure_replay(store.pool(), journal(UNREAD))
-        .await
-        .unwrap();
+    let replayed =
+        ferrotask_store::erasure_replay::erasure_replay(store.pool(), journal(UNREAD), &[])
+            .await
+            .unwrap();
     assert_eq!(
         1, replayed.requeued,
         "the held subject's request is queued again"
@@ -359,7 +360,7 @@ async fn erasure_replay_requeues_the_windows_erasures_erases_them_and_names_a_lo
         "the restore report lists it"
     );
 
-    let again = ferrotask_store::erasure_replay::erasure_replay(store.pool(), journal(UNREAD))
+    let again = ferrotask_store::erasure_replay::erasure_replay(store.pool(), journal(UNREAD), &[])
         .await
         .unwrap_err();
     assert!(
