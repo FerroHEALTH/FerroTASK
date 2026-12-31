@@ -1,1 +1,0 @@
-- A decision and the re-read of a watched variable read only entries about the patient. An allergy recorded about the mother, a foetus or a donor no longer counts as the patient's own; the evaluation says how many entries it left out (#1437).

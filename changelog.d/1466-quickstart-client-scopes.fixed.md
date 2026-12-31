@@ -1,1 +1,0 @@
-- In the quickstart's family stack FerroTASK's client is registered for the scopes its background work asks for, and holds the grants `query_system_wide` and `commit_composition` at FerroEHR. The stack polls with AQL and no longer reads FerroEHR's change feed, which asks for the administrator's role (#1466).

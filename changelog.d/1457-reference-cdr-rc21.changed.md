@@ -1,1 +1,0 @@
-- The quickstart's `family` profile runs FerroEHR 6.0.0-rc21 in place of 6.0.0-rc10.
