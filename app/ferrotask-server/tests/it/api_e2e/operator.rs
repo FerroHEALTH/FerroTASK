@@ -700,4 +700,18 @@ async fn retried() {
     let (status, body) = retry(&case, "not-a-uuid").await;
     assert_eq!(StatusCode::BAD_REQUEST, status, "{body}");
     assert_eq!("P-REQUEST", code(&body));
+    let journalled: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT frame #>> '{entry,commit_id}', frame #>> '{entry,retried_by}', \
+         frame -> 'made_at' IS NOT NULL \
+         FROM (SELECT convert_from(entry, 'UTF8')::jsonb AS frame FROM journal_outbox) e \
+         WHERE frame #>> '{entry,type}' = 'commit_point_retry'",
+    )
+    .fetch_all(case.stores.owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        vec![(pending, NURSE.to_owned(), true)],
+        journalled,
+        "one entry for the retry made, none for a refused one"
+    );
 }

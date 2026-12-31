@@ -27,6 +27,7 @@ mod category;
 mod claim;
 pub mod decision;
 pub mod lease;
+pub mod retry;
 pub mod waiting;
 
 use category::{known, owner_kind};
@@ -93,6 +94,9 @@ pub enum CommitPointError {
     /// The point is not held, so no operator decides it.
     #[error("the commit point is not held")]
     NotHeld,
+    /// The point is not in `commit pending`, so there is nothing to retry.
+    #[error("the commit point is not in commit pending")]
+    NotPending,
     /// A halt still holds the point's artefact: a decision waits for the
     /// lift (section 25.10).
     #[error("a halt still holds the commit point's artefact")]
@@ -535,24 +539,6 @@ pub async fn record_attempt(
     )
     .await?;
     Ok(())
-}
-
-/// Makes the point `commit_id`, in `intent` or `commit pending`, due now:
-/// an operator's retry (section 25.8). Returns whether a point waited.
-///
-/// # Errors
-///
-/// Returns [`CommitPointError::Store`] when the statement fails.
-pub async fn retry_now(pool: &PgPool, commit_id: Uuid) -> Result<bool, CommitPointError> {
-    let updated = sqlx::query(
-        "UPDATE commit_point SET next_attempt_at = clock_timestamp(), \
-         updated_at = clock_timestamp() WHERE commit_id = $1 \
-         AND commit_state IN ('intent', 'commit pending')",
-    )
-    .bind(commit_id)
-    .execute(pool)
-    .await?;
-    Ok(updated.rows_affected() == 1)
 }
 
 /// Returns the templates of the points in `intent` or `commit pending`,

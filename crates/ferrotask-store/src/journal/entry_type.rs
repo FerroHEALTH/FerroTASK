@@ -8,7 +8,7 @@ use super::{EntryType, JournalError, SigningRole};
 
 impl EntryType {
     /// Every entry type.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::ArtefactUpload,
         Self::Approval,
         Self::Retirement,
@@ -18,6 +18,7 @@ impl EntryType {
         Self::Halt,
         Self::HaltRelease,
         Self::CommitPointDecision,
+        Self::CommitPointRetry,
         Self::SafeModeEntered,
         Self::SafeModeLifted,
         Self::Deployment,
@@ -54,6 +55,7 @@ impl EntryType {
             Self::Halt => "halt",
             Self::HaltRelease => "halt_release",
             Self::CommitPointDecision => "commit_point_decision",
+            Self::CommitPointRetry => "commit_point_retry",
             Self::SafeModeEntered => "safe_mode_entered",
             Self::SafeModeLifted => "safe_mode_lifted",
             Self::Deployment => "deployment",

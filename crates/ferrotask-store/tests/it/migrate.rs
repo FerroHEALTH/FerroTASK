@@ -24,7 +24,6 @@ const TABLES: [&str; 66] = [
     "change_set",
     "change_set_member",
     "commit_point",
-    "compiled_program",
     "contest",
     "contest_outcome",
     "context_value",

@@ -102,6 +102,8 @@ pub enum EntryType {
     HaltRelease,
     /// An operator's release or discard of a commit point a halt held.
     CommitPointDecision,
+    /// An operator's retry of a commit point in `commit pending`.
+    CommitPointRetry,
     /// Safe mode entered.
     SafeModeEntered,
     /// Safe mode lifted.

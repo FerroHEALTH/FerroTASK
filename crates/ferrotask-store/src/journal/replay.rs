@@ -539,6 +539,8 @@ async fn apply(
                 .map_err(|source| ReplayError::CommitPoint { seq, source })?;
             Ok(applied_or_recorded(applied))
         }
+        // NOTE: docs/architecture.md section 8.5: a retry made a point due, and a restored point is reconciled by its key, so its replay changes none.
+        EntryType::CommitPointRetry => Ok(Replayed::Recorded),
         EntryType::UserMappingProposal
         | EntryType::UserMappingApproval
         | EntryType::UserMappingRetirement
