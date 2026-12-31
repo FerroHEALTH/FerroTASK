@@ -19,7 +19,7 @@ use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_cdr::error::{CdrError, Refusal};
 use ferrotask_engine::cdr::{CdrPort, TemplateId};
-use ferrotask_engine::change::poll as changes;
+use ferrotask_engine::change;
 use ferrotask_server::cdr::{background_cdr, service_cdr};
 use ferrotask_store::poll;
 use ferrotask_testkit::containers::{Cdr, CdrOptions, cdr_with};
@@ -101,11 +101,13 @@ async fn calls(
         ),
         (
             "a query registered",
-            port.register_query(&changes::stored()).await.map(|()| true),
+            port.register_query(&change::poll::stored())
+                .await
+                .map(|()| true),
         ),
         (
             "a query run",
-            port.query(&changes::request(since, 0, 10))
+            port.query(&change::poll::request(since, 0, 10))
                 .await
                 .map(|rows| !rows.rows.is_empty()),
         ),
@@ -156,7 +158,7 @@ async fn a_cdr_that_judges_scopes_answers_each_background_call_under_the_scope_i
     for (call, answered) in calls(&background, person, since).await {
         assert!(matches!(answered, Ok(true)), "{call}: {answered:?}");
     }
-    let query = changes::stored();
+    let query = change::poll::stored();
     let name = query.query().name();
     assert_eq!(
         vec![

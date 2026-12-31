@@ -4202,7 +4202,7 @@ flowchart LR
     F --> G["v0.0.7<br/>console definitions area:<br/>launch, authoring, plan graph"]
     G --> I["v0.0.8<br/>console rebuild:<br/>Overview, executions, queues"]
     I --> K["v0.0.9<br/>console definitions:<br/>lists, a definition's page"]
-    K --> L["v0.0.11<br/>HTTPS overlay,<br/>EHR launch, first visit"] --> J["v0.0.12<br/>console redesign:<br/>notation, graph authoring, tests"]
+    K --> L["v0.0.11<br/>HTTPS overlay,<br/>EHR launch, first visit"] --> M["v0.0.12<br/>repairs:<br/>scopes, inputs"] --> J["v0.0.13<br/>console redesign:<br/>notation, graph authoring, tests"]
     J --> H["v0.1.0<br/>first stable release"]
 ```
 
@@ -4215,10 +4215,10 @@ flowchart LR
   explanations and the audit lanes; the console's operator API and image,
   SMART launch, authoring, signed publication and the plan graph; then the
   console on Laravel for Rust and its HTTPS overlay.
-- **v0.0.12, the console redesign.** Section 12's pages marked planned:
-  definition moves, publication, operations, an execution's run graph, graph
-  authoring, decision modules, test cases, compare, settings, the audit
-  trail and the plan notation in the PROC draft.
+- **v0.0.12, repairs.** The scopes of the background work, and whose entries
+  and which version of them an input reads.
+- **v0.0.13, the console redesign.** Section 12's pages marked planned, and
+  the plan notation in the PROC draft.
 - **v0.1.0, the first stable release.** The documentation, the intended
   purpose and module boundary statement published, the manufacturer pack
   and the DPIA input pack, the perf gate against the previous release, and
