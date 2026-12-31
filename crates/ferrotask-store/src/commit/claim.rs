@@ -9,6 +9,7 @@ use super::{
 };
 use crate::seal::Kek;
 use sqlx::PgConnection;
+use uuid::Uuid;
 
 /// Returns the claimed point a claim row holds.
 pub(super) fn claimed(row: ClaimRow) -> Result<Claimed, CommitPointError> {
