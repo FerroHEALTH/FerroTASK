@@ -2328,15 +2328,17 @@ commits are stored as commit points (below). The mechanism is
   included, asks the CDR by AQL whether a composition with that key exists.
   The question is one stored query, registered like a data requirement's
   (9.2) and named by the hex SHA-256 of its text: `SELECT DISTINCT
-  c/uid/value FROM EHR h[ehr_id/value=$ehr_id] CONTAINS COMPOSITION c
-  CONTAINS ENTRY n WHERE n/workflow_id/namespace = 'ferrotask' AND
+  c/uid/value FROM EHR h[ehr_id/value=$ehr_id] CONTAINS VERSION
+  v[ALL_VERSIONS] CONTAINS COMPOSITION c CONTAINS ENTRY n WHERE
+  n/workflow_id/namespace = 'ferrotask' AND
   n/workflow_id/id/value = $commit_key`.
-  A found composition is adopted: its version is recorded as the outcome
+  A found composition is adopted: its first version with the key is recorded as the outcome
   and nothing is written. After a write the key is read back once, so the
   outcome is always the version the CDR holds; a key that reads back on
-  two compositions is a typed failure. The question reads each composition in its latest version, so it does not see one a person deleted since, one the CDR physically deleted, or one restricted for the service identity (section 11.3). A commit that a restore dropped from the store (section 25.1) is therefore written once more when the CDR shows no composition with its key: when an operator releases the point safe mode held, or when the engine derives the same key again. #1472 makes the question read every version, so that a key found only in a deleted composition counts as committed and nothing is written.
+  two compositions is a typed failure. The question reads every version of a composition, so a key found only below a deletion counts as committed: a person removed that composition, and nothing is written (RM Release-1.1.0, Common IM, 6.3.2: a deleted version has no data).
+  **After a restore the CDR's silence is no proof.** The question does not see a composition the CDR deleted for good or one restricted for the service identity (section 11.3), so it cannot tell those from a key never written. An execution older than a restore can derive a key it committed under in the lost window (section 25.1). For a point of such an execution the engine writes nothing by itself: a composition found is adopted, and otherwise the point is held with the refusal class `restored` until an operator releases it, once the record shows the entry is wanted, or discards it. This holds for every engine commit of that execution until it ends, since no answer of the CDR shows which of its keys the lost window used. An execution made after the restore, and a decision record, which has a new uid, derive no such key.
   The commit lane claims points by lease: a short transaction names the replica and the instant its lease ends (`claimed_by`, `claimed_until`) under `FOR UPDATE SKIP LOCKED` and commits, the CDR calls run with no transaction open, up to the `cdr` setting's `commit_in_flight` (8 by default, at most 64) side by side per replica, and each outcome is recorded in a transaction that holds the lease and ends it. A replica that dies mid-call leaves its points to the next claim once the lease ends (two minutes), and that claim asks the CDR for the key first. FerroTASK's own design.
-  A performer's commit asks the same question before it writes. No key produces two compositions. FerroTASK's own design. The `workflow_id` is part of
+  A performer's commit asks the same question before it writes, of latest versions alone: a performer who works a task again after a deletion writes a new composition, which is that person's act. No key stands in the record on two compositions. FerroTASK's own design. The `workflow_id` is part of
   the CDR's record from the moment of commit: it is erased by the CDR's own
   erasure (section 8.5).
 - **Who commits.** An A1 `logistics` output, an A2b output, the output of
@@ -4568,7 +4570,9 @@ recorded:
    after the lift (section 25.10). An erased subject's points went with its
    erasure in step 3. A commit made in the lost window has no point in the
    restored store. When re-processing derives its key again, the check
-   before every write of section 9.4 finds and adopts it. For performers,
+   before every write of section 9.4 finds and adopts it, a composition a
+   person deleted since included, and holds the point for an operator when
+   it finds none. For performers,
    once per safe mode and before the lift lets the worklist offer a task
    of a restored instance, the recovery lane of step 6 reads from the same
    AQL answer each commit key with the composition version it was

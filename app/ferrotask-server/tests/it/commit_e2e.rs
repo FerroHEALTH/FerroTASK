@@ -221,7 +221,7 @@ async fn an_intent_is_committed_once_and_reads_back_by_its_key() {
             let version = commit::version(case.stores.application.pool(), &case.subject, id)
                 .await
                 .unwrap();
-            let held = point::lookup(&case.adapter, &case.ehr, &key)
+            let held = point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
                 .await
                 .unwrap()
                 .expect("the CDR holds the key");
@@ -286,7 +286,7 @@ async fn a_killed_commit_is_reconciled_to_exactly_one_composition() {
                     .unwrap()
                     .state
             );
-            point::lookup(&case.adapter, &case.ehr, &key)
+            point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
                 .await
                 .expect("the key reads back on exactly one composition")
                 .expect("the CDR holds the key");
@@ -433,7 +433,7 @@ async fn an_outage_backs_off_moves_the_point_to_commit_pending_and_loses_nothing
                 attempts_in_history(&case, id).await,
                 "every attempt is in the history"
             );
-            point::lookup(&case.adapter, &case.ehr, &key)
+            point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
                 .await
                 .expect("the key reads back on exactly one composition")
                 .expect("the CDR holds the key");
@@ -468,7 +468,7 @@ impl Case {
     }
 
     async fn held_by_the_cdr(&self, key: &CommitKey) -> bool {
-        point::lookup(&self.adapter, &self.ehr, key)
+        point::lookup(&self.adapter, &self.ehr, key, point::Reads::Every)
             .await
             .unwrap()
             .is_some()
@@ -651,7 +651,7 @@ async fn a_performers_commit_during_a_halt_reaches_the_cdr_and_is_never_a_commit
                 )
                 .unwrap();
             case.adapter
-                .register_query(&point::key_query())
+                .register_query(&point::key_query(point::Reads::Every))
                 .await
                 .unwrap();
             // A performer's commit is made in the performer's own request, through
@@ -661,6 +661,7 @@ async fn a_performers_commit_during_a_halt_reaches_the_cdr_and_is_never_a_commit
                 point::Attempt {
                     ehr: &case.ehr,
                     key: &key,
+                    reads: point::Reads::Every,
                     composition: serde_json::value::to_raw_value(&composition).unwrap(),
                     committer: &serde_json::from_str(r#"{"_type":"PARTY_SELF"}"#).unwrap(),
                     description: None,

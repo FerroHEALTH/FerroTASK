@@ -446,11 +446,11 @@ async fn a_replica_that_dies_mid_call_leaves_the_point_to_the_next_claim_after_i
             );
             assert_eq!(State::Committed, case.state(id).await);
             case.adapter
-                .register_query(&point::key_query())
+                .register_query(&point::key_query(point::Reads::Every))
                 .await
                 .unwrap();
             assert!(
-                point::lookup(&case.adapter, &case.ehr, &key)
+                point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
                     .await
                     .unwrap()
                     .is_some(),

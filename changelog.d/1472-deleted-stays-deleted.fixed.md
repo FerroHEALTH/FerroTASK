@@ -1,0 +1,1 @@
+- After a restore the engine no longer writes a composition again that a person deleted. It looks for its commit key in every version of a composition. Where the CDR shows none, a plan that was running before the restore waits: its engine commits are held with the class `restored` until an operator releases or discards them (#1472).

@@ -37,7 +37,7 @@ use ferrotask_operator_api::settings::rights::Role;
 
 use ferrotask_cdr::commit::compose::{CommitTemplate, ComposeError, FlatDocument, Origin};
 use ferrotask_cdr::commit::key::{CommitKey, KeyError};
-use ferrotask_cdr::commit::point::{self, AttemptError, Outcome};
+use ferrotask_cdr::commit::point::{self, AttemptError, Outcome, Reads};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit, VersionUid};
@@ -377,6 +377,11 @@ fn canonical_act(
 /// authorisation no longer holds at the write.
 pub const UNAUTHORISED: &str = "unauthorised";
 
+/// The refusal class of a point held after a restore, because the CDR shows
+/// no composition with its key and cannot say whether one was deleted for
+/// good or restricted.
+pub const RESTORED: &str = "restored";
+
 /// Returns the committer an engine commit's audit names: the service
 /// identity's `client_id` as its name, which is all the CDR's own committer
 /// for that client states beside its identifier and its `AGENT` (section 9.5).
@@ -461,7 +466,7 @@ pub fn start(
 mod tests {
     use std::collections::BTreeSet;
 
-    use ferrotask_cdr::commit::point;
+    use ferrotask_cdr::commit::point::{self, Reads};
 
     use super::CommitLane;
 
@@ -471,7 +476,7 @@ mod tests {
         assert_eq!(
             format!(
                 "system/aql-{}.crs system/composition-*.c system/composition-a.v1.r system/composition-b.v1.r",
-                point::key_query().query().name()
+                point::key_query(Reads::Every).query().name()
             ),
             CommitLane::scopes(&templates)
         );
@@ -644,10 +649,10 @@ impl<P: CdrPort<Error = CdrError> + Sync> HeldPoints<P> {
         let key = CommitKey::parse(&point.key)
             .map_err(|error| DecisionRefusal::Store(CommitError::Key(error)))?;
         self.cdr
-            .register_query(&point::key_query())
+            .register_query(&point::key_query(Reads::Every))
             .await
             .map_err(|error| DecisionRefusal::Cdr(AttemptError::Cdr(error)))?;
-        let found = point::lookup(&self.cdr, &ehr, &key)
+        let found = point::lookup(&self.cdr, &ehr, &key, Reads::Every)
             .await
             .map_err(DecisionRefusal::Cdr)?;
         if let Some(version) = found {

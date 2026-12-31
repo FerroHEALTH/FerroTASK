@@ -27,7 +27,7 @@ use ferrotask_cdr::commit::compose::{
     self, CommitTemplate, ComposeError, FlatDocument, Origin, VersionError,
 };
 use ferrotask_cdr::commit::key::{CommitKey, KeyError};
-use ferrotask_cdr::commit::point::{self, Attempt, AttemptError};
+use ferrotask_cdr::commit::point::{self, Attempt, AttemptError, Reads};
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::cdr::{CdrPort, EhrId, EngineAudit};
 use ferrotask_engine::execution::Act;
@@ -267,6 +267,7 @@ where
             Attempt {
                 ehr: &ehr,
                 key: &key,
+                reads: Reads::Latest,
                 composition: serde_json::value::to_raw_value(&composition)
                     .map_err(CommitError::Json)?,
                 committer: commit.committer,

@@ -117,3 +117,26 @@ pub async fn leased(
     .await?;
     Ok(held.is_some())
 }
+
+/// Returns whether the CDR's silence on the key of the point `commit_id`
+/// proves nothing: its execution is older than a restore, and no operator
+/// has released the point.
+///
+/// Such an execution can derive a key again that it committed under in the
+/// lost window (`docs/architecture.md` section 9.4). A decision record's
+/// key names a record made anew, so it is never one of those.
+///
+/// # Errors
+///
+/// Returns [`CommitPointError::Store`] when the statement fails.
+pub async fn restored(tx: &mut PgConnection, commit_id: Uuid) -> Result<bool, CommitPointError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM commit_point p \
+           JOIN work_plan_execution e ON e.execution_id = p.execution_id \
+           JOIN restore_epoch r ON r.record_kind = 'epoch' AND e.created_at <= r.restored_at \
+         WHERE p.commit_id = $1 AND p.decided_by IS NULL)",
+    )
+    .bind(commit_id)
+    .fetch_one(&mut *tx)
+    .await?)
+}

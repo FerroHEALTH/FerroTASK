@@ -18,7 +18,7 @@
 use openehr_query::ast::Primitive;
 use openehr_query::ast::{
     ClassExprOperand, ColumnExpr, CompareOperand, ContainsConstraint, ContainsExpr, IdentifiedExpr,
-    OrderByExpr, SelectClause, SelectExpr, SelectQuery, Terminal, WhereExpr,
+    OrderByExpr, SelectClause, SelectExpr, SelectQuery, Terminal, VersionPredicate, WhereExpr,
 };
 use openehr_query::lexer::CompOp;
 use uuid::Uuid;
@@ -190,7 +190,17 @@ fn select() -> SelectQuery {
         };
     let entry = class("ENTRY", "n", None);
     let composition = class("COMPOSITION", "c", Some(entry));
-    let version = class("VERSION", "v", Some(composition));
+    // NOTE: RM Release-1.1.0, Common IM, 6.3.2: a deleted version has no data, so a commit deleted since is found in an earlier version alone.
+    let version = ContainsExpr::Contained {
+        operand: ClassExprOperand::Version {
+            variable: Some("v".to_owned()),
+            predicate: Some(VersionPredicate::All),
+        },
+        contains: Some(Box::new(ContainsConstraint {
+            negated: false,
+            expr: composition,
+        })),
+    };
     let ehr = class("EHR", "h", Some(version));
     let equals = |root: &str, names: &[&str], value: &str| {
         WhereExpr::identified(IdentifiedExpr::Compare {
@@ -254,7 +264,7 @@ mod tests {
     fn the_query_reads_every_ferrotask_key_since_the_restore_point() {
         let stored = query();
         let aql = stored.aql();
-        assert!(aql.contains("CONTAINS VERSION v"), "{aql}");
+        assert!(aql.contains("CONTAINS VERSION v[ALL_VERSIONS]"), "{aql}");
         assert!(aql.contains("'ferrotask-commit-key'"), "{aql}");
         assert!(aql.contains(">= $since"), "{aql}");
         assert!(stored.query().name().starts_with("eu.ferrotask::"));

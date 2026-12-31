@@ -295,6 +295,31 @@ impl Seeder {
         accepted(url, response).await.map(VersionUid::new)
     }
 
+    /// Deletes the composition whose latest version is `version` in `ehr`
+    /// and returns the uid of the deleted version.
+    ///
+    /// # Errors
+    ///
+    /// As [`Seeder::create_ehr`].
+    pub async fn delete(&self, ehr: &EhrId, version: &VersionUid) -> Result<VersionUid, SeedError> {
+        let url = format!(
+            "{}/ehr/{}/composition/{}",
+            self.base_url,
+            ehr.as_str(),
+            version.as_str()
+        );
+        let response = self
+            .http
+            .delete(&url)
+            .send()
+            .await
+            .map_err(|source| SeedError::Send {
+                url: url.clone(),
+                source,
+            })?;
+        accepted(url, response).await.map(VersionUid::new)
+    }
+
     /// Uploads [`TEMPLATE`], creates `plan.ehrs` EHRs and commits
     /// `plan.compositions_per_ehr` notes to each, with at most
     /// `plan.concurrency` calls in flight.

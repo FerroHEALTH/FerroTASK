@@ -310,7 +310,12 @@ pub(crate) async fn case() -> Case {
         .await
         .unwrap();
     let adapter = adapter(&cdr);
-    adapter.register_query(&point::key_query()).await.unwrap();
+    for reads in [point::Reads::Every, point::Reads::Latest] {
+        adapter
+            .register_query(&point::key_query(reads))
+            .await
+            .unwrap();
+    }
     let (template, flat) = template(&adapter).await;
     let stores = stores().await;
     let definition = hex::encode(definition());
@@ -427,7 +432,9 @@ async fn performer_entries() {
     let key = task::key(EXECUTION, &record, task::ENTRIES).unwrap();
     assert_eq!(
         None,
-        point::lookup(&case.adapter, &case.ehr, &key).await.unwrap(),
+        point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
+            .await
+            .unwrap(),
         "nothing was committed for the stale request"
     );
 
@@ -439,7 +446,7 @@ async fn performer_entries() {
     )
     .await
     .unwrap();
-    let version = point::lookup(&case.adapter, &case.ehr, &key)
+    let version = point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
         .await
         .unwrap()
         .expect("the CDR holds the performer's composition under the task's key");
@@ -520,7 +527,9 @@ async fn system_output() {
     let key = task::key(EXECUTION, &read.task, task::OUTPUT).unwrap();
     assert_eq!(
         Some(outcome.version().clone()),
-        point::lookup(&case.adapter, &case.ehr, &key).await.unwrap(),
+        point::lookup(&case.adapter, &case.ehr, &key, point::Reads::Every)
+            .await
+            .unwrap(),
         "the output reads back under the key of its task execution"
     );
 

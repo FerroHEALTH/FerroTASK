@@ -21,8 +21,8 @@ use serde_json::value::RawValue;
 use uuid::Uuid;
 
 use super::{
-    ATTEMPTS_PER_PASS, AttemptRecord, Attempted, CommitError, Committer, Ended, Kept, UNAUTHORISED,
-    committed_act,
+    ATTEMPTS_PER_PASS, AttemptRecord, Attempted, CommitError, Committer, Ended, Kept, RESTORED,
+    UNAUTHORISED, committed_act,
 };
 
 impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
@@ -135,9 +135,11 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
                 }
                 None => true,
             };
+            let restored = lease::restored(&mut tx, claimed.commit_id).await?;
             ready.push(Ready {
                 halted: halts.halts(&claimed.artefact_hash),
                 authorised,
+                restored,
                 claimed,
                 opened,
                 ehr,
@@ -153,7 +155,9 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
     ///
     /// A point whose artefact a halt holds is only reconciled by key: a
     /// composition the CDR holds is recorded as committed, and otherwise the
-    /// point moves to `held`. Nothing is written while the halt holds. A
+    /// point moves to `held`. Nothing is written while the halt holds. So is
+    /// a point of an execution older than a restore, until an operator
+    /// releases it (`docs/architecture.md` section 9.4). A
     /// point whose lease ended before the record is left to the replica
     /// that claimed it again, which reconciles it by key.
     async fn attempt(&self, ready: Ready, lease: Lease<'_>) -> Result<Attempted, CommitError> {
@@ -164,17 +168,33 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
             key,
             halted,
             authorised,
+            restored,
         } = ready;
         let made = u32::try_from(claimed.attempts)
             .unwrap_or(u32::MAX)
             .saturating_add(1);
         let (result, kept) = if halted {
-            self.reconcile(&ehr, &key).await
+            let (result, mut kept) = self.reconcile(&ehr, &key).await;
+            if restored && matches!(result, Ok(Ended::Held)) && kept.class.is_none() {
+                kept.class = Some(RESTORED);
+            }
+            (result, kept)
         } else if !authorised {
             let (result, mut kept) = self.reconcile(&ehr, &key).await;
             if matches!(result, Ok(Ended::Held)) {
                 kept.class = Some(UNAUTHORISED);
             }
+            (result, kept)
+        } else if restored {
+            let result = self.ask(&ehr, &key).await;
+            let kept = match &result {
+                Ok(Ended::Held) => Kept {
+                    class: Some(RESTORED),
+                    ..Kept::default()
+                },
+                Ok(Ended::Commit(_)) => Kept::default(),
+                Err(error) => Kept::of(error),
+            };
             (result, kept)
         } else {
             // NOTE: no specification governs this: our own design (#891); the stored canonical JSON is the body.
@@ -261,6 +281,9 @@ struct Ready {
     key: CommitKey,
     halted: bool,
     authorised: bool,
+    /// Whether the CDR's silence on the key proves nothing, since the
+    /// execution is older than a restore ([`lease::restored`]).
+    restored: bool,
 }
 
 /// One step of a pass: a claim of up to its room, or an attempt.
