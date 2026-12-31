@@ -117,8 +117,9 @@ impl Ehr {
         self.push(
             &Source::Committed(version_uid.clone()),
             Standing::Read,
-            composition,
-        )
+            serde_json::to_value(composition).map_err(UnreadComposition)?,
+        );
+        Ok(())
     }
 
     /// Adds the composition being edited at position `index` of the
@@ -138,26 +139,21 @@ impl Ehr {
                 Source::Draft(_) => true,
             });
         }
-        self.push(&Source::Draft(index), Standing::Read, composition)
+        self.push(
+            &Source::Draft(index),
+            Standing::Read,
+            serde_json::to_value(composition).map_err(UnreadComposition)?,
+        );
+        Ok(())
     }
 
-    fn push(
-        &mut self,
-        source: &Source,
-        standing: Standing,
-        composition: &Composition,
-    ) -> Result<(), UnreadComposition> {
-        let template_id = composition
-            .archetype_details
-            .as_ref()
-            .and_then(|details| details.template_id.as_ref())
-            .map(|id| id.value.clone());
+    fn push(&mut self, source: &Source, standing: Standing, composition: Value) {
+        let template_id = versions::template_id(&composition).map(str::to_owned);
         let context_start = composition
-            .context
-            .as_ref()
-            .map(|context| context.start_time.value.clone());
-        let entries =
-            versions::entries(serde_json::to_value(composition).map_err(UnreadComposition)?);
+            .pointer("/context/start_time/value")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let entries = versions::entries(composition);
         for (index, entry) in entries.into_iter().enumerate() {
             self.candidates.push(Candidate {
                 source: source.clone(),
@@ -168,7 +164,6 @@ impl Ehr {
                 entry,
             });
         }
-        Ok(())
     }
 }
 
@@ -226,10 +221,11 @@ pub enum ReadError<E: std::error::Error + 'static> {
 
 impl<E: std::error::Error + 'static> ReadError<E> {
     /// Returns whether the CDR failed, which master10 records as
-    /// `cdr_failure`; every other read error is the engine's own fault.
+    /// `cdr_failure`, a version it names and does not give included; every
+    /// other read error is the engine's own fault.
     #[must_use]
     pub fn is_cdr(&self) -> bool {
-        self.cdr().is_some()
+        self.cdr().is_some() || matches!(self, Self::Versions(VersionsError::Missing))
     }
 
     /// Returns the CDR's failure, taken; `None` for a read error of the
@@ -262,8 +258,7 @@ impl<E: std::error::Error + 'static> ReadError<E> {
 impl Ehr {
     /// Reads the subject's EHR `ehr` for `module` through `cdr`: each
     /// compiled query of the module's import closure run as the stored query
-    /// its deployment registered, and each composition the rows name, or
-    /// whose latest version is not complete, read once in the version the
+    /// its deployment registered, and each composition the rows name read once in the version the
     /// draft reads (master06, "Candidates, rows and the anchor").
     ///
     /// # Errors
@@ -328,8 +323,8 @@ impl Ehr {
             read.push(
                 &Source::Committed(uid),
                 held.standing,
-                held.composition.composition(),
-            )?;
+                held.json().map_err(UnreadComposition)?,
+            );
         }
         Ok(read)
     }
@@ -459,9 +454,12 @@ pub(crate) fn retrieve(
                 .template_id()
                 .is_none_or(|t| c.template_id.as_deref() == Some(t))
     }) {
+        // NOTE: CDS draft master06, Candidates, rows and the anchor: an entry not finished may name no subject yet, and counts as unfinished.
+        let unnamed = candidate.standing != Standing::Read
+            && candidate.entry.pointer("/subject/_type").is_none();
         let count = match (
             candidate.standing,
-            versions::about_subject(&candidate.entry),
+            unnamed || versions::about_subject(&candidate.entry),
         ) {
             (Standing::Read, true) => {
                 built.extend(rows_of(run, requirement, candidate)?);

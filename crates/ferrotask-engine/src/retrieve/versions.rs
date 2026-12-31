@@ -25,8 +25,7 @@ use serde_json::Value;
 use serde_json::value::to_raw_value;
 
 use crate::cdr::{
-    CdrPort, Column, CompositionVersion, EhrId, LifecycleCode, PagedError, Rows, VersionAt,
-    VersionUid,
+    CdrPort, Column, EhrId, LifecycleCode, PagedError, Rows, VersionAt, VersionContent, VersionUid,
 };
 use crate::retrieve::compile::{CompiledRequirement, ENTRY_CLASSES};
 
@@ -43,14 +42,34 @@ pub enum Standing {
 }
 
 /// One version of a composition with its standing.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Held {
     /// The version's identifier.
     pub uid: VersionUid,
     /// Its standing.
     pub standing: Standing,
-    /// Its composition.
-    pub composition: CompositionVersion,
+    /// What it holds, never nothing.
+    pub content: VersionContent,
+}
+
+impl Held {
+    /// Returns the canonical JSON of what the version holds.
+    ///
+    /// # Errors
+    ///
+    /// Returns the serialisation failure of a composition with no canonical
+    /// JSON.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "an entry is read from its canonical ITS-JSON, the seam to openehr-rm"
+    )]
+    pub fn json(&self) -> Result<Value, serde_json::Error> {
+        match &self.content {
+            VersionContent::Composition(read) => serde_json::to_value(read.composition()),
+            VersionContent::Partial(raw) => serde_json::from_str(raw.get()),
+            VersionContent::Nothing => Ok(Value::Null),
+        }
+    }
 }
 
 /// Why the versions to read were not found.
@@ -62,6 +81,10 @@ pub enum VersionsError<E: std::error::Error + 'static> {
     /// The CDR failed the read of a version.
     #[error("the CDR did not answer the read of a composition version")]
     Version(#[source] E),
+    /// The CDR gives no composition for a version that its own query or a
+    /// later version names, and says of none that it was deleted.
+    #[error("the CDR did not give a composition version it names")]
+    Missing,
     /// A row names no version in its first column.
     #[error("a row names no composition version")]
     Row,
@@ -91,12 +114,14 @@ pub fn named<E: std::error::Error + 'static>(
 /// Reads through `cdr` each composition of `ehr` that `versions` names, in
 /// the version the draft reads, with the versions passed over on the way.
 ///
-/// One composition is read once, from its latest version downwards. A
-/// version the CDR no longer answers ends the search as a deletion does.
+/// One composition is read once, from its latest version downwards.
 ///
 /// # Errors
 ///
-/// Returns [`VersionsError`] when the CDR fails a call or names no version.
+/// Returns [`VersionsError`] when the CDR fails a call, and
+/// [`VersionsError::Missing`] when it answers `404` or no composition for a
+/// version it named that is not deleted: to read that as nothing recorded
+/// would tell a rule that an entry the CDR holds is absent.
 pub async fn read<C: CdrPort + Sync>(
     cdr: &C,
     ehr: &EhrId,
@@ -116,7 +141,7 @@ pub async fn read<C: CdrPort + Sync>(
                 .await
                 .map_err(VersionsError::Version)?
             else {
-                break;
+                return Err(VersionsError::Missing);
             };
             if !seen.insert(version.uid.clone()) {
                 break;
@@ -129,13 +154,14 @@ pub async fn read<C: CdrPort + Sync>(
                 LifecycleCode::Inactive => Standing::Inactive,
                 LifecycleCode::Deleted => break,
             };
-            if let Some(composition) = version.composition {
-                held.push(Held {
-                    uid: version.uid,
-                    standing,
-                    composition,
-                });
+            if matches!(version.content, VersionContent::Nothing) {
+                return Err(VersionsError::Missing);
             }
+            held.push(Held {
+                uid: version.uid,
+                standing,
+                content: version.content,
+            });
             if standing == Standing::Unfinished {
                 next = version.preceding.map(VersionAt::Uid);
             }
@@ -173,6 +199,18 @@ pub fn entries(composition: Value) -> Vec<Value> {
     let mut out = Vec::new();
     collect(composition, &mut out);
     out
+}
+
+/// Returns the template id a composition in canonical JSON names.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an entry is read from its canonical ITS-JSON, the seam to openehr-rm"
+)]
+#[must_use]
+pub fn template_id(composition: &Value) -> Option<&str> {
+    composition
+        .pointer("/archetype_details/template_id/value")?
+        .as_str()
 }
 
 /// Returns whether `entry`, in canonical JSON, is about the subject of the
@@ -216,23 +254,15 @@ pub fn about_subject(entry: &Value) -> bool {
 pub fn rows(requirement: &CompiledRequirement, held: &[Held]) -> Result<Rows, serde_json::Error> {
     let mut rows = Vec::new();
     for version in held.iter().filter(|held| held.standing == Standing::Read) {
-        let composition = version.composition.composition();
-        let template = composition
-            .archetype_details
-            .as_ref()
-            .and_then(|details| details.template_id.as_ref())
-            .map(|id| id.value.as_str());
+        let composition = version.json()?;
         if requirement
             .template_id()
-            .is_some_and(|named| template != Some(named))
+            .is_some_and(|named| template_id(&composition) != Some(named))
         {
             continue;
         }
-        let start = composition
-            .context
-            .as_ref()
-            .map(|context| &context.start_time);
-        for entry in entries(serde_json::to_value(composition)?) {
+        let start = composition.pointer("/context/start_time").cloned();
+        for entry in entries(composition) {
             let archetype = entry.get("archetype_node_id").and_then(Value::as_str);
             if archetype == Some(requirement.archetype_id()) && about_subject(&entry) {
                 rows.push(vec![

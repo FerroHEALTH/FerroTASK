@@ -266,6 +266,19 @@ async fn a_composition_committed_as_rm_1_1_0_reads_back_unchanged() {
     );
 }
 
+/// The note `index` as a form saves it half way: no composer, language,
+/// territory or category, and an entry that names no subject.
+fn half_filled(index: usize) -> String {
+    let mut form: serde_json::Value = serde_json::from_str(&note(index)).unwrap();
+    for member in ["composer", "language", "territory", "category"] {
+        form.as_object_mut().unwrap().remove(member);
+    }
+    for entry in form["content"].as_array_mut().unwrap() {
+        entry.as_object_mut().unwrap().remove("subject");
+    }
+    form.to_string()
+}
+
 // NOTE: CDS 3.0.0 draft master06, "Candidates, rows and the anchor": a saved draft is passed over for the finished version below it, and a draft alone is no candidate; the CDR's own query finds both.
 #[tokio::test]
 async fn a_draft_saved_on_the_cdr_is_passed_over_for_the_finished_version() {
@@ -277,10 +290,13 @@ async fn a_draft_saved_on_the_cdr_is_passed_over_for_the_finished_version() {
     let ehr = &seed.ehrs[0];
     let seeder = Seeder::new(cdr.base_url()).unwrap();
     let over = seeder
-        .draft(&ehr.ehr_id, Some(&ehr.versions[0]), &note(7))
+        .draft(&ehr.ehr_id, Some(&ehr.versions[0]), &half_filled(7))
         .await
         .unwrap();
-    let alone = seeder.draft(&ehr.ehr_id, None, &note(8)).await.unwrap();
+    let alone = seeder
+        .draft(&ehr.ehr_id, None, &half_filled(8))
+        .await
+        .unwrap();
     let adapter = adapter(&cdr);
     let compiled = CompiledRequirement::compile(
         &requirement(NOTE_TEXT_PATH),

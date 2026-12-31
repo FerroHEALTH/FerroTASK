@@ -12,7 +12,8 @@ use crate::error::{CdrError, Operation, Refusal, RequestId};
 use crate::scoped::Needs;
 use ferrotask_engine::cdr::{
     CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, LifecycleCode, QueryRequest, Rows,
-    StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionAt, VersionUid,
+    StoredQuery, StoredVersion, Subject, Template, TemplateId, VersionAt, VersionContent,
+    VersionUid,
 };
 use http::{Method, StatusCode};
 use openehr_its::rest::client::{ClientError, Request, path_segment};
@@ -31,7 +32,7 @@ use openehr_its::rest::generated::ehr::client::{
 use openehr_its::rest::generated::ehr::{
     CompositionGetParams, ContributionCreateParams, EhrGetByIdParams, EhrGetBySubjectParams,
 };
-use openehr_rm::v1_2::composition::composition::Composition;
+use serde_json::value::RawValue;
 
 /// The members of an `ORIGINAL_VERSION` or `IMPORTED_VERSION` of a
 /// composition the port reads.
@@ -40,7 +41,7 @@ struct WireVersion {
     uid: Option<WireUid>,
     lifecycle_state: Option<WireState>,
     preceding_version_uid: Option<WireUid>,
-    data: Option<Composition>,
+    data: Option<Box<RawValue>>,
     /// The version an `IMPORTED_VERSION` wraps.
     item: Option<Box<WireVersion>>,
 }
@@ -65,23 +66,34 @@ struct WireUid {
 
 impl WireVersion {
     /// Returns the version as the port answers it, or `None` for one that
-    /// names no identifier.
+    /// names no identifier or is complete and holds no valid composition.
+    ///
+    /// Only a complete version is read as a composition: an incomplete one
+    /// may lack mandatory attributes (RM Common IM, Version Lifecycle).
     fn stored(self) -> Option<StoredVersion> {
         // NOTE: RM Common IM, IMPORTED_VERSION: its state, predecessor and data are those of the version it wraps.
         if let Some(item) = self.item {
             return item.stored();
         }
+        let state = LifecycleCode::of(
+            self.lifecycle_state
+                .as_ref()
+                .map(|state| state.defining_code.code_string.as_str()),
+        );
+        let content = match self.data {
+            Some(data) if state == LifecycleCode::Complete => VersionContent::Composition(
+                CompositionVersion::new(serde_json::from_str(data.get()).ok()?),
+            ),
+            Some(data) => VersionContent::Partial(data),
+            None => VersionContent::Nothing,
+        };
         Some(StoredVersion {
             uid: VersionUid::new(self.uid?.value),
-            state: LifecycleCode::of(
-                self.lifecycle_state
-                    .as_ref()
-                    .map(|state| state.defining_code.code_string.as_str()),
-            ),
+            state,
             preceding: self
                 .preceding_version_uid
                 .map(|uid| VersionUid::new(uid.value)),
-            composition: self.data.map(CompositionVersion::new),
+            content,
         })
     }
 }

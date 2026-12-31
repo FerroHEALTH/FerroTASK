@@ -19,7 +19,8 @@ use ferrotask_cds::evaluate::retrieve::Ehr;
 use ferrotask_cds::set::LoadedModule;
 use ferrotask_cds::suite;
 use ferrotask_engine::cdr::{
-    Column, CompositionVersion, EhrId, LifecycleCode, Rows, StoredVersion, VersionUid,
+    Column, CompositionVersion, EhrId, LifecycleCode, Rows, StoredVersion, VersionContent,
+    VersionUid,
 };
 use ferrotask_testkit::cdr::FixtureCdr;
 use openehr_cds::draft::cds_3_0::result::evaluation_request::EvaluationRequest;
@@ -71,6 +72,19 @@ fn set_subject(node: &mut Value, subject: &Value) {
     {
         set_subject(item, subject);
     }
+}
+
+/// The composition as a form saves it half way: no composer, language,
+/// territory or category, and entries that name no subject.
+fn half_filled(mut composition: Value) -> Value {
+    let form = composition.as_object_mut().expect("a composition");
+    for member in ["composer", "language", "territory", "category"] {
+        form.remove(member);
+    }
+    for entry in composition["content"].as_array_mut().expect("the content") {
+        entry.as_object_mut().expect("an entry").remove("subject");
+    }
+    composition
 }
 
 /// The composition without its entries.
@@ -125,11 +139,17 @@ async fn edited(histories: Vec<(&str, History)>, open: Option<Value>) -> Evaluat
                     uid: VersionUid::new(uid(object, n)),
                     state: LifecycleCode::of(Some(code)),
                     preceding: (n > 1).then(|| VersionUid::new(uid(object, n - 1))),
-                    composition: content.map(|content| {
-                        CompositionVersion::new(
-                            serde_json::from_value(content).expect("a composition"),
-                        )
-                    }),
+                    content: match content {
+                        Some(content) if code == "532" => {
+                            VersionContent::Composition(CompositionVersion::new(
+                                serde_json::from_value(content).expect("a composition"),
+                            ))
+                        }
+                        Some(content) => VersionContent::Partial(
+                            serde_json::value::to_raw_value(&content).expect("JSON"),
+                        ),
+                        None => VersionContent::Nothing,
+                    },
                 },
             );
         }
@@ -315,6 +335,24 @@ async fn a_draft_alone_is_unknown_and_never_an_empty_list() {
     let evaluation = evaluated(vec![(OBJECT, vec![("553", Some(diagnoses()))])]).await;
     assert_eq!(only("unfinished", 2), told(&evaluation));
     assert!(!evaluation.inputs_present);
+}
+
+// NOTE: RM development, Common IM, Version Lifecycle: an incomplete version may lack mandatory attributes.
+#[tokio::test]
+async fn a_half_filled_draft_is_counted_and_stops_no_evaluation() {
+    let draft = || ("553", Some(half_filled(diagnoses())));
+    let alone = evaluated(vec![(OBJECT, vec![draft()])]).await;
+    assert_eq!(only("unfinished", 2), told(&alone));
+    let over = evaluated(vec![(OBJECT, vec![("532", Some(diagnoses())), draft()])]).await;
+    assert_eq!(
+        (
+            ValueState::Present,
+            None,
+            vec![uid(OBJECT, 1)],
+            vec![("unfinished".to_owned(), 2)]
+        ),
+        told(&over)
+    );
 }
 
 #[tokio::test]

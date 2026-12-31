@@ -454,6 +454,29 @@ impl LifecycleCode {
     }
 }
 
+/// What a version holds. Its `Debug` rendering names no value.
+#[derive(Clone)]
+pub enum VersionContent {
+    /// The composition of a complete version.
+    Composition(CompositionVersion),
+    /// The canonical JSON of a version in another state, which need not read
+    /// as a composition: an incomplete one may lack mandatory attributes (RM
+    /// Common IM, Version Lifecycle).
+    Partial(Box<RawValue>),
+    /// No composition, as a deletion.
+    Nothing,
+}
+
+impl fmt::Debug for VersionContent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Composition(_) => "Composition(..)",
+            Self::Partial(_) => "Partial(..)",
+            Self::Nothing => "Nothing",
+        })
+    }
+}
+
 /// Which version of a composition a read asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VersionAt {
@@ -465,7 +488,7 @@ pub enum VersionAt {
 
 /// One version of a composition with its place among the versions, as
 /// ITS-REST 1.1.0 answers it under `versioned_composition`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct StoredVersion {
     /// Its identifier; an imported version has that of the version it wraps
     /// (RM Common IM, `IMPORTED_VERSION.uid`).
@@ -475,8 +498,8 @@ pub struct StoredVersion {
     pub state: LifecycleCode,
     /// The version it follows, none for a first version.
     pub preceding: Option<VersionUid>,
-    /// Its composition, none for a deletion.
-    pub composition: Option<CompositionVersion>,
+    /// What it holds.
+    pub content: VersionContent,
 }
 
 /// A contribution to commit: the compositions it creates and its audit. Its

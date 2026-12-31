@@ -50,9 +50,8 @@ fn store(error: impl std::error::Error + Send + Sync + 'static) -> RegistrationE
 /// Returns every stored query the deployed artefacts run.
 ///
 /// They are those of each module that loads and of the modules it imports,
-/// those of each deployed work plan's watched requirements, and the query
-/// for the unfinished versions. An artefact that does not read is logged
-/// and left out.
+/// and those of each deployed work plan's watched requirements. An artefact
+/// that does not read is logged and left out.
 ///
 /// # Errors
 ///
