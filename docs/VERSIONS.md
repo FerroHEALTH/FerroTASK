@@ -86,9 +86,9 @@ Dependabot proposes its bumps.
 | cargo-cyclonedx | `0.5.10` | `.github/workflows/release-build.yml`, `.github/workflows/release-dry-run.yml` |
 | Container base image | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `docker/Dockerfile`, `docker/console/Dockerfile` |
 | Quickstart PostgreSQL image | `ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e`, the GHCR mirror of `postgres:19.0` | `compose.yaml` |
-| Quickstart authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.28.0@sha256:5cb844e25537f01d15fd865d4620b544c67af378673444e9e8a3b19d3773cb26`, FerroSMART's published image, pulled from the family's own registry as the reference CDR database image is | `compose.yaml` |
-| Quickstart authorization server console image | `ghcr.io/ferrohealth/ferrosmart-console:0.28.0@sha256:175a8931673dc440dedd76a6970c8dca7d3228f23045e683a95e78d830741a86`, the pages FerroSMART sends the browser to, at the release of the server | `compose.yaml` |
-| Quickstart login image | `quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b`, the Keycloak release and digest FerroSMART 0.28.0's `compose.keycloak.yaml` pins | `compose.yaml` |
+| Quickstart authorization server image | `ghcr.io/ferrohealth/ferrosmart:0.28.2@sha256:83771595b251af96d4515bff323daa80244633dc22c02ae3a7b1e4a3a971eb59`, FerroSMART's published image, pulled from the family's own registry as the reference CDR database image is | `compose.yaml` |
+| Quickstart authorization server console image | `ghcr.io/ferrohealth/ferrosmart-console:0.28.2@sha256:701dec5e4b192958050a6e35c0d5217d453b8c40ecf279f1e1adbedd41e9fa92`, the pages FerroSMART sends the browser to, at the release of the server | `compose.yaml` |
+| Quickstart login image | `quay.io/keycloak/keycloak:26.8.2@sha256:3879c623248408de29a5303178b5816c77e8dfef3890c361f8c0bbeaa979ba3b`, the Keycloak release and digest FerroSMART 0.28.2's `compose.keycloak.yaml` pins | `compose.yaml` |
 | HTTPS overlay proxy image | `ghcr.io/ferrohealth/mirror/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0`, the GHCR mirror of `caddy:2.11.9-alpine` | `compose.caddy.yaml` |
 | Quickstart audit record repository image | `ghcr.io/samply/blaze:1.10.0@sha256:4d6e55b357c71886b6e9baed6a8ed5ec1918f6ceee4e4f950659f223e69b92c9`, Blaze's published image from its own registry | `compose.yaml` |
 

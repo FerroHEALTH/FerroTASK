@@ -911,7 +911,7 @@ services:
   # Pulled from GHCR by digest (docs/VERSIONS.md); its configuration is its
   # own (FerroSMART's docs/architecture.md section 13.10).
   ferrosmart:
-    image: ghcr.io/ferrohealth/ferrosmart:0.28.0@sha256:5cb844e25537f01d15fd865d4620b544c67af378673444e9e8a3b19d3773cb26
+    image: ghcr.io/ferrohealth/ferrosmart:0.28.2@sha256:83771595b251af96d4515bff323daa80244633dc22c02ae3a7b1e4a3a971eb59
     profiles: [family]
     restart: unless-stopped
     network_mode: service:ferrotask
@@ -1031,7 +1031,7 @@ services:
   # FerroSMART under the development CA, and no operator signs in to it here.
   # Pulled from GHCR by digest (docs/VERSIONS.md), at FerroSMART's release.
   ferrosmart-console:
-    image: ghcr.io/ferrohealth/ferrosmart-console:0.28.0@sha256:175a8931673dc440dedd76a6970c8dca7d3228f23045e683a95e78d830741a86
+    image: ghcr.io/ferrohealth/ferrosmart-console:0.28.2@sha256:701dec5e4b192958050a6e35c0d5217d453b8c40ecf279f1e1adbedd41e9fa92
     profiles: [family]
     restart: unless-stopped
     network_mode: service:ferrotask
@@ -1077,7 +1077,7 @@ services:
   # The same image, running Node. The image's HEALTHCHECK asks for the console,
   # so this one asks the renderer's own /health.
   ferrosmart-console-ssr:
-    image: ghcr.io/ferrohealth/ferrosmart-console:0.28.0@sha256:175a8931673dc440dedd76a6970c8dca7d3228f23045e683a95e78d830741a86
+    image: ghcr.io/ferrohealth/ferrosmart-console:0.28.2@sha256:701dec5e4b192958050a6e35c0d5217d453b8c40ecf279f1e1adbedd41e9fa92
     profiles: [family]
     restart: unless-stopped
     network_mode: service:ferrotask
@@ -1102,7 +1102,7 @@ services:
   # inlined document into the container, so its root is writable, unlike the
   # server's.
   ferrosmart-client:
-    image: ghcr.io/ferrohealth/ferrosmart:0.28.0@sha256:5cb844e25537f01d15fd865d4620b544c67af378673444e9e8a3b19d3773cb26
+    image: ghcr.io/ferrohealth/ferrosmart:0.28.2@sha256:83771595b251af96d4515bff323daa80244633dc22c02ae3a7b1e4a3a971eb59
     profiles: [family]
     command:
       - client

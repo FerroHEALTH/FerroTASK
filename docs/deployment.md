@@ -72,7 +72,7 @@ that names no template therefore reads, in the background, the
 compositions of these templates only. Each `<name>` is one FerroTASK
 derives in the namespace `eu.ferrotask`, so you cannot list them ahead. An
 authorization server that matches openEHR id patterns takes
-`system/aql-eu.ferrotask::*.crs` for every one. FerroSMART 0.28.0 matches a
+`system/aql-eu.ferrotask::*.crs` for every one. FerroSMART 0.28.2 matches a
 resource by its whole name or by `*` alone, so there the client needs
 `system/*.crs`. That is wide: whoever holds the client's key can
 ask for a token that reads, creates and searches everything the CDR admits
@@ -577,7 +577,7 @@ probes itself with `ferrotask-console healthcheck` (`GET /up`); set
 `FERROTASK_CONSOLE__<SECTION>__<KEY>` variables. The
 quickstart `compose.yaml` runs it beside the server under the `family`
 profile (`docker compose --profile family up --wait`), at
-`http://localhost:3000`, beside FerroSMART 0.28.0 at
+`http://localhost:3000`, beside FerroSMART 0.28.2 at
 `https://localhost:8081` as the authorization server of the console, the
 server and FerroEHR, the CDR. FerroSMART's own console, at
 `http://localhost:8085`, draws the pages a person decides on, such as the
