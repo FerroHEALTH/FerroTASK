@@ -406,7 +406,7 @@ fn an_entry_passed_over_makes_a_value_with_no_row_unknown() {
             ..PassedOver::default()
         },
     ];
-    for cardinality in ["", r#", "cardinality": "many""#] {
+    for cardinality in [r#", "cardinality": "one""#, r#", "cardinality": "many""#] {
         for passed in passed {
             assert_eq!(
                 Value::Unknown(UnknownReason::Other(ONLY_UNFINISHED.to_owned())),
