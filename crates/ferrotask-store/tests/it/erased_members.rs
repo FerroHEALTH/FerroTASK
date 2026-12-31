@@ -356,10 +356,7 @@ async fn an_erased_patient_s_optional_member_ends_and_the_other_patient_s_task_r
     let outcome = erasure::erase_ehr(case.privacy.pool(), ERASED_EHR, &lookup(), journal())
         .await
         .unwrap();
-    assert!(
-        matches!(outcome, Erasure::Erased { .. }),
-        "{outcome:?}"
-    );
+    assert!(matches!(outcome, Erasure::Erased { .. }), "{outcome:?}");
     let erased = member(&case.owner, "erased").await;
     tombstone(&erased);
     assert_eq!(
