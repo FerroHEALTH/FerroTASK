@@ -25,8 +25,9 @@
 # reachable from the internet, so that Caddy can obtain the certificate, and
 # port 8443 from wherever people sign in. The example Keycloak and its
 # invented users are served on localhost alone, so under a name of your own
-# FerroSMART needs your identity provider, and the demonstration stays out,
-# since it signs in as the invented users: set
+# FerroSMART needs your identity provider, and the setup and the demonstration
+# stay out, since they sign in as the invented users: bring your people into
+# FerroEHR and grant the server its rights as docs/deployment.md says, and set
 # FERROSMART__FERROSMART__UPSTREAM__0__OIDC__ISSUER and __CLIENT_ID on the
 # `ferrosmart` service in a file of your own.
 #
@@ -150,14 +151,22 @@ services:
     volumes: &roots
       - caddy-trust:/etc/caddy-roots:ro
 
-  ferroehr-grant-feed: &ferroehr-grant
-    command: ["party-binding", "grant", "--client-id", "ferrotask", "--issuer", "https://${FERROTASK_HOST:-localhost}/smart", "--operation", "read_change_feed", "--element", "reader=ferrotask"]
+  ferroehr-grant:
+    command: ["party-binding", "grant", "--client-id", "ferrotask-setup", "--issuer", "https://${FERROTASK_HOST:-localhost}/smart", "--operation", "scim_provision", "--element", "binding_issuer=urn:example:ferrosmart-login", "--element", "token_scope=ferroehr/scim", "--element", "role_terminology=urn:example:ferrotask-quickstart:role", "--element", "role=NURSE"]
     environment: *ferroehr-environment
     volumes: *roots
 
-  ferroehr-grant-query:
-    <<: *ferroehr-grant
-    command: ["party-binding", "grant", "--client-id", "ferrotask", "--issuer", "https://${FERROTASK_HOST:-localhost}/smart", "--operation", "query_system_wide"]
+  setup-assertion:
+    environment:
+      ISSUER: https://${FERROTASK_HOST:-localhost}/smart
+
+  setup:
+    network_mode: service:caddy
+    environment:
+      SETUP: ${FERROTASK_HOST:+off}
+      ISSUER: https://${FERROTASK_HOST:-localhost}/smart
+      CURL_CA_BUNDLE: /etc/caddy-roots/roots.pem
+    volumes: *roots
 
   demo:
     network_mode: service:caddy
@@ -231,8 +240,9 @@ configs:
         "token_endpoint_auth_method": "none",
         "grant_types": ["authorization_code"],
         "redirect_uris": ["http://localhost:9999/callback"],
-        "scope": "user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus",
-        "resources": ["https://${FERROTASK_HOST:-localhost}/"]
+        "scope": "user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus user/task-*.rus __ferroehr.platform user/composition-*.cr user/aql-*.s user/template-*.cr",
+        "resources": ["https://${FERROTASK_HOST:-localhost}/", "https://localhost:8082/ferroehr/rest/openehr/v1"],
+        "first_party": true
       }
 
 volumes:

@@ -120,7 +120,8 @@ journal_certificates() {
 }
 
 for name in postgres-password ferrotask-owner-password ferrotask-password ferrosmart-password \
-  ferroehr-postgres-password ferroehr-password keycloak-operator-password keycloak-approver-password; do
+  ferroehr-postgres-password ferroehr-password keycloak-operator-password keycloak-approver-password \
+  keycloak-nurse-password; do
   make "$name" password
 done
 make ferrotask-owner-url url ferrotask_owner postgres ferrotask ferrotask-owner-password
@@ -139,6 +140,7 @@ done
 make ferrotask-journal-certificates journal_certificates
 make ferrosmart-rs256-key rsa
 make ferrosmart-upstream-key rsa
+make ferrotask-setup-key rsa
 if ! kept ferrosmart-ml-dsa-key; then
   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/secrets:/secrets" "$ferrosmart" \
     key generate --algorithm ML-DSA-65 --out /secrets/ferrosmart-ml-dsa-key > /dev/null ||
@@ -157,7 +159,10 @@ jwks() {
     fail "the public half of secrets/$1 could not be read"
   printf '{"keys": [{"kty": "AKP", "kid": "%s", "alg": "ML-DSA-65", "use": "sig", "pub": "%s"}]}' "$2" "$public"
 }
-# The server: its own token at the CDR and the exchange of a person's.
+# The server: its own token at the CDR, whose scopes docs/deployment.md lists
+# ("The service identity"), and the exchange of a person's, whose scopes are the
+# `cdr` setting's ceiling. FerroSMART 0.27.1 matches a resource by its whole
+# name or by `*` alone, so the queries FerroTASK registers need `system/*.crs`.
 service_jwks="$(jwks ferrotask-service-key ferrotask)"
 cat > secrets/ferrotask-service-client << JSON
 {
@@ -165,7 +170,7 @@ cat > secrets/ferrotask-service-client << JSON
   "client_name": "FerroTASK",
   "token_endpoint_auth_method": "private_key_jwt",
   "jwks": $service_jwks,
-  "scope": "__ferroehr.outbox user/composition-*.r user/aql-*.s",
+  "scope": "system/*.crs system/composition-*.c user/composition-*.cr user/aql-*.s user/template-*.r",
   "grant_types": ["client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"],
   "resources": ["$server/", "https://localhost:8082/ferroehr/rest/openehr/v1"]
 }
@@ -186,6 +191,35 @@ cat > secrets/ferrotask-console-client << JSON
   "resources": ["$server/"],
   "id_token_signed_response_alg": "ML-DSA-65",
   "first_party": true
+}
+JSON
+# FerroSMART's console, which draws the pages a person decides on.
+interaction_jwks="$(jwks ferrosmart-console-key console)"
+cat > secrets/ferrosmart-console-client << JSON
+{
+  "client_id": "ferrosmart-console",
+  "client_name": "FerroSMART console",
+  "token_endpoint_auth_method": "private_key_jwt",
+  "jwks": $interaction_jwks,
+  "scope": "system/interaction",
+  "grant_types": ["client_credentials"]
+}
+JSON
+# The quickstart's setup, which brings the invented people into FerroEHR over
+# SCIM and holds no other right there. openssl alone signs for it, with RS384.
+modulus="$(openssl rsa -in secrets/ferrotask-setup-key -noout -modulus | sed 's/^Modulus=//' |
+  sed 's/../\\x&/g')"
+modulus="$(printf '%b' "$modulus" | b64url)"
+cat > secrets/ferrotask-setup-client << JSON
+{
+  "client_id": "ferrotask-setup",
+  "client_name": "FerroTASK quickstart setup",
+  "token_endpoint_auth_method": "private_key_jwt",
+  "token_endpoint_auth_signing_alg": "RS384",
+  "jwks": {"keys": [{"kty": "RSA", "kid": "ferrotask-setup", "alg": "RS384", "use": "sig", "e": "AQAB", "n": "$modulus"}]},
+  "scope": "ferroehr/scim",
+  "grant_types": ["client_credentials"],
+  "resources": ["https://localhost:8082/ferroehr/rest/openehr/v1"]
 }
 JSON
 find secrets -maxdepth 1 -type f -exec chmod 0644 {} +

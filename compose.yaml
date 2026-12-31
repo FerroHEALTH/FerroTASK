@@ -34,8 +34,8 @@
 # take, Keycloak at http://localhost:8180, where a person signs in, and
 # FerroEHR, the reference CDR (THE CDR below). FerroSMART's own console, at
 # http://localhost:8085, draws the pages a person decides on. One-shot
-# services register the two consoles and the server at FerroSMART, grant the
-# server's service identity at the CDR, and run the demonstration; the console
+# services register the two consoles and the server at FerroSMART, set up the
+# people and the server's rights at the CDR, and run the demonstration; the console
 # starts once they are done.
 #
 # Your browser meets FerroSMART's certificate, which the development CA
@@ -106,11 +106,11 @@
 #
 # SIGN-IN. Keycloak authenticates the person and FerroSMART issues the
 # tokens, FerroSMART's own quickstart setup (its compose.keycloak.yaml):
-# the realm (the keycloak-realm config) holds two invented users: `operator`,
-# with the realm roles `operator`, `administrator` and `author`, and
-# `approver`, with `administrator` and `clinical_approver`. FerroSMART's
+# the realm (the keycloak-realm config) holds three invented users: `operator`,
+# with the realm roles `operator`, `administrator` and `author`, `approver`,
+# with `administrator` and `clinical_approver`, and `nurse`, with `nurse`. FerroSMART's
 # `[[ferrosmart.role]]` table lets each role be granted the scopes of its
-# work and no patient scope. FerroSMART authenticates to Keycloak with a JWT its
+# work and no `patient/` scope. FerroSMART authenticates to Keycloak with a JWT its
 # upstream key signs, which Keycloak checks against FerroSMART's published
 # key set, read over TLS under the development CA, so no client secret
 # exists there. Keycloak runs in development mode (`start-dev`) with its
@@ -126,12 +126,16 @@
 # deployment, which must hold no real patient data, with a local EHR index
 # and no usage report, and its port, 8082, published on no host interface.
 # It takes FerroSMART's tokens alone, verified at
-# https://localhost:8082/ferroehr/rest/openehr/v1, and admits the change
-# feed, commit and stored query grants the server's service identity needs.
-# The `ferroehr-grant-feed` and `ferroehr-grant-query` services write the
-# change feed's and the stored queries' grant on the operator's authority; a
-# plan that commits needs `commit_composition` for each facility it commits
-# for, which the operator grants as docs/deployment.md says. FerroEHR binds a person to the PERSON whose login
+# https://localhost:8082/ferroehr/rest/openehr/v1. The people and the
+# server's rights are set up once, by an administrator: `ferroehr-grant` lets
+# the client `ferrotask-setup` provision people over SCIM, and the `setup`
+# service brings in `operator` and `nurse`, then, signed in as `operator`,
+# whose realm role `administrator` FerroEHR takes from FerroSMART alone,
+# gives the server's service identity two grants: `query_system_wide` for its
+# stored queries and `commit_composition` for the one invented facility
+# (docs/deployment.md, "The service identity"). FerroTASK learns of changes by
+# polling with AQL here: FerroEHR's change feed asks its client for the
+# administrator's role. FerroEHR binds a person to the PERSON whose login
 # identifier is their FerroSMART subject.
 #
 # SECRETS. secrets.sh makes the files under ./secrets before the first
@@ -610,9 +614,9 @@ services:
   # FerroEHR, the reference CDR (THE CDR above), in the server's network
   # namespace at https://localhost:8082, configured through its environment
   # as FerroTASK's end-to-end lane configures it (tools/ferrotask-testkit),
-  # behind FerroSMART, with the change feed, commit and stored query grants
-  # the server's service identity needs admitted (docs/deployment.md, "The
-  # service identity").
+  # behind FerroSMART, with the commit and stored query grants the server's
+  # service identity needs admitted (docs/deployment.md, "The service
+  # identity").
   ferroehr:
     image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc21@sha256:bfabe0706febdb2d69a834e24067c49a69f195b01ec5d67fe53cefa191a522c7
     profiles: [family]
@@ -650,7 +654,12 @@ services:
       FERROEHR__AUTHZ__PARTY_BINDING__PROVIDER__ISSUER: urn:example:ferrotask-quickstart:provider
       FERROEHR__AUTHZ__PARTY_BINDING__PROVIDER__ID: provider-1
       FERROEHR__RECORD__SUBJECT_INDEX: local
-      FERROEHR__AUTHZ__GRANTS__ALLOWED: read_change_feed,commit_composition,query_system_wide
+      FERROEHR__AUTHZ__GRANTS__ALLOWED: commit_composition,query_system_wide,scim_provision
+      # FerroSMART alone names the CDR's administrator, by the realm role; the
+      # people come in over SCIM (the `setup` service).
+      FERROEHR__AUTHZ__RBAC__ROLE_ISSUERS: ferrosmart
+      FERROEHR__AUTHZ__RBAC__ADMIN_ROLE: administrator
+      FERROEHR__AUTH__SCIM__FILTER_MAX_RESULTS: "100"
       FERROEHR__USAGE_REPORT__ENABLED: "false"
       FERROEHR__TELEMETRY__FILTER: ${FERROTASK_LOG_FILTER:-info}
     secrets:
@@ -675,15 +684,14 @@ services:
       retries: 6
 
   # FerroEHR's `party-binding grant` (THE CDR above), run by each `up` once
-  # FerroEHR has served: it writes a grant of the server's service identity
-  # into the CDR's party store on the operator's authority, over the CDR's
-  # database URL, with FerroEHR's own configuration. An identity that holds
-  # the grant already gets nothing.
-  ferroehr-grant-feed: &ferroehr-grant
+  # FerroEHR has served: on the operator's authority, over the CDR's database
+  # URL, it lets the client `ferrotask-setup` provision people and give them
+  # the one role NURSE. A client that holds the grant already gets nothing.
+  ferroehr-grant:
     image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc21@sha256:bfabe0706febdb2d69a834e24067c49a69f195b01ec5d67fe53cefa191a522c7
     profiles: [family]
     entrypoint: ["/usr/local/bin/ferroehr"]
-    command: ["party-binding", "grant", "--client-id", "ferrotask", "--issuer", "https://localhost:8081", "--operation", "read_change_feed", "--element", "reader=ferrotask"]
+    command: ["party-binding", "grant", "--client-id", "ferrotask-setup", "--issuer", "https://localhost:8081", "--operation", "scim_provision", "--element", "binding_issuer=urn:example:ferrosmart-login", "--element", "token_scope=ferroehr/scim", "--element", "role_terminology=urn:example:ferrotask-quickstart:role", "--element", "role=NURSE"]
     depends_on:
       ferroehr:
         condition: service_healthy
@@ -698,9 +706,65 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  ferroehr-grant-query:
-    <<: *ferroehr-grant
-    command: ["party-binding", "grant", "--client-id", "ferrotask", "--issuer", "https://localhost:8081", "--operation", "query_system_wide"]
+  # Signs what the client `ferrotask-setup` authenticates with, for the setup
+  # below, whose image has no openssl.
+  setup-assertion:
+    image: ghcr.io/ferrohealth/mirror/postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    profiles: [family]
+    entrypoint: ["bash", "/setup-assertion.sh"]
+    network_mode: none
+    depends_on:
+      ferroehr-grant:
+        condition: service_completed_successfully
+    environment:
+      ISSUER: https://localhost:8081
+    secrets:
+      - ferrotask-setup-key
+    volumes:
+      - setup-state:/state
+    configs:
+      - source: setup-assertion-sh
+        target: /setup-assertion.sh
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt:
+      - no-new-privileges:true
+
+  # What an administrator sets up at FerroEHR (THE CDR above), once: the
+  # invented people, and the rights of the server's service identity.
+  setup:
+    image: ghcr.io/samply/blaze:1.10.0@sha256:4d6e55b357c71886b6e9baed6a8ed5ec1918f6ceee4e4f950659f223e69b92c9
+    profiles: [family]
+    user: "0:0"
+    entrypoint: ["bash", "/setup.sh"]
+    network_mode: service:ferrotask
+    depends_on:
+      setup-assertion:
+        condition: service_completed_successfully
+      ferrosmart:
+        condition: service_healthy
+    environment:
+      SETUP: "on"
+      ISSUER: https://localhost:8081
+      CDR: https://localhost:8082/ferroehr/rest/openehr/v1
+      CURL_CA_BUNDLE: /etc/dev-ca/ca.pem
+    secrets:
+      - keycloak-operator-password
+      - keycloak-nurse-password
+    volumes:
+      - dev-ca:/etc/dev-ca:ro
+      - setup-state:/state
+    configs:
+      - source: person-sh
+        target: /person.sh
+      - source: setup-sh
+        target: /setup.sh
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt:
+      - no-new-privileges:true
 
   # The demonstration (THE DEMONSTRATION above), run by each `up`: a second
   # run changes nothing. It runs on the audit repository's image, which has
@@ -715,9 +779,7 @@ services:
         condition: service_healthy
       ferrosmart:
         condition: service_healthy
-      ferroehr-grant-feed:
-        condition: service_completed_successfully
-      ferroehr-grant-query:
+      setup:
         condition: service_completed_successfully
     environment:
       DEMO: ${DEMO:-on}
@@ -731,6 +793,8 @@ services:
     volumes:
       - dev-ca:/etc/dev-ca:ro
     configs:
+      - source: person-sh
+        target: /person.sh
       - source: demo-sh
         target: /demo.sh
     tmpfs:
@@ -797,6 +861,7 @@ services:
       - |
         export FERROTASK_KEYCLOAK_OPERATOR_PASSWORD="$$(cat /run/secrets/keycloak-operator-password)"
         export FERROTASK_KEYCLOAK_APPROVER_PASSWORD="$$(cat /run/secrets/keycloak-approver-password)"
+        export FERROTASK_KEYCLOAK_NURSE_PASSWORD="$$(cat /run/secrets/keycloak-nurse-password)"
         exec /opt/keycloak/bin/kc.sh start-dev --import-realm
     environment:
       KC_HTTP_PORT: "8180"
@@ -810,6 +875,7 @@ services:
     secrets:
       - keycloak-operator-password
       - keycloak-approver-password
+      - keycloak-nurse-password
     volumes:
       - dev-ca:/etc/dev-ca:ro
     configs:
@@ -900,6 +966,11 @@ services:
       FERROSMART__FERROSMART__ROLE__1__SCOPES__0: user/admin-setting.s
       FERROSMART__FERROSMART__ROLE__1__SCOPES__1: user/admin-setting.r
       FERROSMART__FERROSMART__ROLE__1__SCOPES__2: user/admin-change_request.cruds
+      # The same role administers the CDR: its own scope, the records' and the
+      # templates'.
+      FERROSMART__FERROSMART__ROLE__1__SCOPES__3: __ferroehr.platform
+      FERROSMART__FERROSMART__ROLE__1__SCOPES__4: user/composition-*.cr
+      FERROSMART__FERROSMART__ROLE__1__SCOPES__5: user/template-*.cr
       # The realm role `author` loads, deploys and starts work plans.
       FERROSMART__FERROSMART__ROLE__2__NAME: author
       FERROSMART__FERROSMART__ROLE__2__SCOPES__0: user/plan-*.crus
@@ -907,6 +978,13 @@ services:
       # The realm role `clinical_approver` reads and approves them.
       FERROSMART__FERROSMART__ROLE__3__NAME: clinical_approver
       FERROSMART__FERROSMART__ROLE__3__SCOPES__0: user/plan-*.rus
+      # The realm role `nurse` does the tasks of a patient and keeps the record.
+      FERROSMART__FERROSMART__ROLE__4__NAME: nurse
+      FERROSMART__FERROSMART__ROLE__4__SCOPES__0: user/task-*.rus
+      FERROSMART__FERROSMART__ROLE__4__SCOPES__1: user/execution-*.crus
+      FERROSMART__FERROSMART__ROLE__4__SCOPES__2: user/composition-*.cr
+      FERROSMART__FERROSMART__ROLE__4__SCOPES__3: user/aql-*.s
+      FERROSMART__FERROSMART__ROLE__4__SCOPES__4: user/template-*.r
       FERROSMART__TELEMETRY__FILTER: ${FERROTASK_LOG_FILTER:-info}
     secrets:
       - ferrosmart-database-url
@@ -1013,6 +1091,7 @@ services:
       - /run/secrets/ferrotask-console-client
       - /run/secrets/ferrotask-service-client
       - /run/secrets/ferrosmart-console-client
+      - /run/secrets/ferrotask-setup-client
       - /etc/ferrosmart/ferrotask-demo.json
     depends_on:
       ferrosmart-db:
@@ -1026,6 +1105,7 @@ services:
       - ferrotask-console-client
       - ferrotask-service-client
       - ferrosmart-console-client
+      - ferrotask-setup-client
     configs:
       - source: ferrotask-demo-client
         target: /etc/ferrosmart/ferrotask-demo.json
@@ -1075,6 +1155,10 @@ secrets:
     file: ./secrets/ferrosmart-console-key
   ferrosmart-console-client:
     file: ./secrets/ferrosmart-console-client
+  ferrotask-setup-client:
+    file: ./secrets/ferrotask-setup-client
+  ferrotask-setup-key:
+    file: ./secrets/ferrotask-setup-key
   ferrosmart-console-env:
     file: ./secrets/ferrosmart-console.env
   ferrosmart-upstream-key:
@@ -1083,6 +1167,8 @@ secrets:
     file: ./secrets/keycloak-operator-password
   keycloak-approver-password:
     file: ./secrets/keycloak-approver-password
+  keycloak-nurse-password:
+    file: ./secrets/keycloak-nurse-password
   ferroehr-postgres-password:
     file: ./secrets/ferroehr-postgres-password
   ferroehr-password:
@@ -1185,7 +1271,7 @@ configs:
       hostnossl  all       all   all      reject
   # The demonstration's registration at FerroSMART, an RFC 7591 client
   # document that `ferrosmart client apply` reads: a public client of the
-  # authorization code flow with PKCE, for the server alone. Nothing listens
+  # authorization code flow with PKCE, for the server and the CDR. Nothing listens
   # at its redirect address: the script reads the code from the redirect.
   ferrotask-demo-client:
     content: |
@@ -1195,34 +1281,20 @@ configs:
         "token_endpoint_auth_method": "none",
         "grant_types": ["authorization_code"],
         "redirect_uris": ["http://localhost:9999/callback"],
-        "scope": "user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus",
-        "resources": ["http://localhost:8080/"]
+        "scope": "user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus user/task-*.rus __ferroehr.platform user/composition-*.cr user/aql-*.s user/template-*.cr",
+        "resources": ["http://localhost:8080/", "https://localhost:8082/ferroehr/rest/openehr/v1"],
+        "first_party": true
       }
-  demo-sh:
+  # What the setup and the demonstration share: a person's sign-in as a
+  # browser without script does it, and a request made as that person. The
+  # script that reads it names itself in NAME and its scratch folder in work.
+  # No specification governs this: our own design.
+  person-sh:
     content: |
-      #!/usr/bin/env bash
-      # What the console shows at first (THE DEMONSTRATION above): the roles
-      # and the CDR set, an invented work plan approved, and four rounds of it.
-      # It signs in as both invented administrators as a browser without
-      # script would, and asks the server's REST API as any client does, so
-      # it can do nothing they could not. A second run finds what is there
-      # and changes nothing. No specification governs this: our own design.
-      set -euo pipefail
-      if [ "$$DEMO" = off ]; then
-        echo "demo: off"
-        exit 0
-      fi
       readonly CLIENT=ferrotask-demo
       readonly CALLBACK=http://localhost:9999/callback
-      readonly PLAN=org.example.ward::openEHR-PROC-WORK_PLAN.morning_round.v1.0.0-rc.1
-      readonly REST="$$SERVER/ferrotask/rest/openehr/v1"
-      readonly OPERATOR="$$SERVER/ferrotask/operator/v1"
-      readonly SCOPE="user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus"
-      work="$$(mktemp -d)"
-      trap 'rm -rf "$$work"' EXIT
-
       fail() {
-        echo "demo: $$*" >&2
+        echo "$$NAME: $$*" >&2
         exit 1
       }
 
@@ -1245,37 +1317,26 @@ configs:
           sed -E "s/^$$3=\"//; s/\"\$$//; s/&amp;/\\&/g; s/&#x2F;/\\//g; s/&#47;/\\//g; s/&#61;/=/g" || true
       }
 
-      # sign_in PERSON PASSWORD_FILE: the authorization code flow with PKCE
-      # (SMART App Launch 2.2.0, Obtain authorization code), its token kept as
-      # a header file, so it stands on no command line.
+      # sign_in PERSON AUDIENCE SCOPE: the authorization code flow with PKCE
+      # (SMART App Launch 2.2.0, Obtain authorization code) for a token at
+      # AUDIENCE, kept as a header file, so it stands on no command line.
       sign_in() {
-        local person="$$1" password="$$2" jar="$$work/$$1.jar"
-        local verifier challenge state location page action form_token offered code
-        local -a approve
+        local person="$$1" audience="$$2" scope="$$3" jar="$$work/$$1.jar"
+        local verifier challenge state location page action code
         browse() { curl -sS -c "$$jar" -b "$$jar" "$$@"; }
         redirect() { browse -o "$$work/page" -w '%{redirect_url}' "$$@"; }
         verifier="$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
         state="$$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
         challenge="$$(printf '%b' "$$(printf '%s' "$$verifier" | sha256sum | cut -c1-64 | sed 's/../\\x&/g')" |
           base64 -w0 | tr '+/' '-_' | tr -d '=')"
-        location="$$(redirect "$$ISSUER/authorize?response_type=code&client_id=$$CLIENT&redirect_uri=$$(encode "$$CALLBACK")&scope=$$(encode "$$SCOPE")&state=$$state&aud=$$(encode "$$SERVER/")&code_challenge=$$challenge&code_challenge_method=S256")"
+        location="$$(redirect "$$ISSUER/authorize?response_type=code&client_id=$$CLIENT&redirect_uri=$$(encode "$$CALLBACK")&scope=$$(encode "$$scope")&state=$$state&aud=$$(encode "$$audience")&code_challenge=$$challenge&code_challenge_method=S256")"
         [ -n "$$location" ] || fail "FerroSMART did not send $$person to the login"
         page="$$(browse "$$location")"
         action="$$(attribute "$$page" '<form[^>]*id="kc-form-login"[^>]*>' action)"
         [ -n "$$action" ] || fail "Keycloak showed $$person no login form"
-        location="$$(redirect --data-urlencode "username=$$person" --data-urlencode "password@$$password" "$$action")"
+        location="$$(redirect --data-urlencode "username=$$person" --data-urlencode "password@/run/secrets/keycloak-$$person-password" "$$action")"
         case "$$location" in "$$ISSUER"/callback*) ;; *) fail "Keycloak did not take the login of $$person" ;; esac
         location="$$(redirect "$$location")"
-        if [ "$${location#"$$ISSUER"/consent}" != "$$location" ]; then
-          page="$$(browse "$$location")"
-          form_token="$$(attribute "$$page" '<input[^>]*name="form_token"[^>]*>' value)"
-          [ -n "$$form_token" ] || fail "FerroSMART's consent page has no form token"
-          approve=(--data-urlencode "form_token=$$form_token" --data-urlencode decision=approve)
-          while IFS= read -r offered; do
-            approve+=(--data-urlencode "scope=$$offered")
-          done < <(grep -oE '<input[^>]*name="scope"[^>]*>' <<< "$$page" | grep -oE 'value="[^"]*"' | sed -E 's/^value="//; s/"$$//')
-          location="$$(redirect "$${approve[@]}" "$$ISSUER/consent")"
-        fi
         case "$$location" in "$$CALLBACK"*"state=$$state"*) ;; *) fail "FerroSMART gave $$person no code" ;; esac
         code="$$(sed -nE 's/.*[?&]code=([^&]+).*/\1/p' <<< "$$location")"
         printf 'grant_type=authorization_code&client_id=%s&redirect_uri=%s&code=%s&code_verifier=%s' \
@@ -1302,6 +1363,119 @@ configs:
         for want in "$$@"; do [ "$$got" != "$$want" ] || return 0; done
         fail "$$what was answered $$got: $$(head -c 600 "$$work/answer")"
       }
+
+  # Signs the setup client's assertion (RFC 7523) with its key, for the setup
+  # below: the image that runs it has no openssl.
+  setup-assertion-sh:
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+      now="$$(date +%s)"
+      input="$$(printf '{"alg":"RS384","typ":"JWT","kid":"ferrotask-setup"}' | b64url).$$(
+        printf '{"iss":"ferrotask-setup","sub":"ferrotask-setup","aud":"%s/token","iat":%s,"exp":%s,"jti":"%s"}' \
+          "$$ISSUER" "$$now" "$$((now + 240))" "$$(openssl rand -hex 16)" | b64url)"
+      signature="$$(printf '%s' "$$input" | openssl dgst -sha384 -sign /run/secrets/ferrotask-setup-key | b64url)"
+      umask 022
+      printf '%s.%s' "$$input" "$$signature" > /state/assertion
+  # What an administrator sets up at FerroEHR once (THE CDR above): the
+  # quickstart's invented people as PERSONs, over SCIM (RFC 7644), and the
+  # server's service identity as an AGENT whose ROLE holds its grants
+  # (FerroEHR's book, "Operational policy"). No specification governs this
+  # script: our own design.
+  setup-sh:
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      readonly NAME=setup
+      if [ "$$SETUP" = off ]; then
+        echo "setup: off"
+        exit 0
+      fi
+      if [ -s /state/done ]; then
+        echo "setup: FerroEHR knows the people and the server already"
+        exit 0
+      fi
+      work="$$(mktemp -d)"
+      trap 'rm -rf "$$work"' EXIT
+      . /person.sh
+      # The administrator role and FerroEHR's own scope, and what the demonstration's record needs.
+      readonly ADMINISTRATOR="__ferroehr.platform user/composition-*.cr user/template-*.cr"
+      readonly CLINICAL="user/composition-*.cr user/aql-*.s user/template-*.r"
+
+      # subject PERSON: the FerroSMART subject PERSON's token names.
+      subject() {
+        local claims
+        claims="$$(sed -E 's/^[^.]*\.([^.]*)\..*/\1/' "$$work/$$1.token" | tr '_-' '/+')"
+        while [ $$(($${#claims} % 4)) -ne 0 ]; do claims="$$claims="; done
+        base64 -d <<< "$$claims" | sed -nE 's/.*"sub" *: *"([^"]+)".*/\1/p'
+      }
+
+      curl -sS "$$ISSUER/token" --data-urlencode grant_type=client_credentials \
+        --data-urlencode scope=ferroehr/scim --data-urlencode "resource=$$CDR" \
+        --data-urlencode client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer \
+        --data-urlencode client_assertion@/state/assertion |
+        sed -nE 's/.*"access_token" *: *"([^"]+)".*/Authorization: Bearer \1/p' > "$$work/setup.token"
+      [ -s "$$work/setup.token" ] || fail "FerroSMART gave the setup client no token"
+
+      # person NAME FORMATTED [ROLES]: NAME as a PERSON bound to their login at
+      # FerroSMART. 409: it is there.
+      person() {
+        json "{\"schemas\":[\"urn:ietf:params:scim:schemas:core:2.0:User\",\"urn:ietf:params:scim:schemas:extension:ferrohealth:2.0:User\"],\"userName\":\"$$1\",\"name\":{\"formatted\":\"$$2\"},\"roles\":[$${3-}],\"urn:ietf:params:scim:schemas:extension:ferrohealth:2.0:User\":{\"loginIdentifier\":\"$$(subject "$$1")\"}}"
+        expect "the PERSON of $$1" "$$(ask setup POST "$${CDR%%/ferroehr/*}/scim/v2/Users" \
+          -H 'Content-Type: application/scim+json' --data-binary "@$$work/body")" 201 409
+        echo "setup: $$1 is a PERSON at FerroEHR"
+      }
+      sign_in operator "$$CDR" "$$ADMINISTRATOR"
+      person operator 'Example Operator'
+      sign_in nurse "$$CDR" "$$CLINICAL"
+      person nurse 'Example Nurse' '{"value":"NURSE"}'
+
+      # The two parties of a system client, in FerroEHR's example archetypes.
+      text() { printf '{"_type":"DV_TEXT","value":"%s"}' "$$1"; }
+      code() { printf '{"_type":"DV_CODED_TEXT","value":"%s","defining_code":{"_type":"CODE_PHRASE","terminology_id":{"_type":"TERMINOLOGY_ID","value":"openehr_access"},"code_string":"%s"}}' "$$1" "$$1"; }
+      element() { printf '{"_type":"ELEMENT","archetype_node_id":"%s","name":%s,"value":%s}' "$$1" "$$2" "$$3"; }
+      tree() { printf '{"_type":"ITEM_TREE","archetype_node_id":"%s","name":%s,"items":[%s]}' "$$1" "$$(text "$$2")" "$$3"; }
+      details() { printf '"archetype_node_id":"%s","archetype_details":{"_type":"ARCHETYPED","archetype_id":{"_type":"ARCHETYPE_ID","value":"%s"},"template_id":{"_type":"TEMPLATE_ID","value":"%s.0.0"},"rm_version":"1.1.0"}' "$$1" "$$1" "$$1"; }
+      identity() { printf '[{"_type":"PARTY_IDENTITY","archetype_node_id":"%s","name":%s,"details":%s}]' "$$1" "$$(text Name)" "$$(tree "$$2" Items "$$(element "$$3" "$$(text Name)" "$$(text FerroTASK)")")"; }
+      # capability OPERATION [SCOPE ELEMENTS]
+      capability() { printf '{"_type":"CAPABILITY","archetype_node_id":"id6","name":%s,"credentials":%s}' "$$(text "$$1")" "$$(tree id8 Grant "$$(element id90 "$$(text Operation)" "$$(code "$$1")")$${2-}")"; }
+
+      if [ ! -s /state/agent ]; then
+        json "{\"_type\":\"AGENT\",$$(details openEHR-DEMOGRAPHIC-AGENT.system.v1),\"name\":$$(text 'System agent'),\"identities\":$$(identity id4 id5 id6),\"details\":$$(tree id2 Identifiers "$$(element id3 "$$(code client_id)" "{\"_type\":\"DV_IDENTIFIER\",\"issuer\":\"$$ISSUER\",\"id\":\"ferrotask\",\"type\":\"client_id\"}")")}"
+        expect "the server's AGENT" "$$(sent operator POST "$$CDR/demographic/agent" -H 'Prefer: return=minimal')" 201
+        agent="$$(header etag | tr -d '"' | sed -e 's/^W\///' -e 's/::.*//')"
+        [ -n "$$agent" ] || fail "FerroEHR named no version of the server's AGENT"
+        printf '%s' "$$agent" > /state/agent
+      fi
+      # A commit relays a person's act, at the quickstart's one invented facility.
+      facility="{\"_type\":\"CLUSTER\",\"archetype_node_id\":\"id10\",\"name\":$$(code facility),\"items\":[$$(element id11 "$$(code issuer)" "$$(text urn:example:ferrotask-quickstart:facility)"),$$(element id12 "$$(code identifier)" "$$(text ward-1)")]}"
+      json "{\"_type\":\"ROLE\",$$(details openEHR-DEMOGRAPHIC-ROLE.system_client.v1),\"name\":$$(text 'System client'),\"identities\":$$(identity id2 id3 id4),\"performer\":{\"_type\":\"PARTY_REF\",\"namespace\":\"demographic\",\"type\":\"AGENT\",\"id\":{\"_type\":\"HIER_OBJECT_ID\",\"value\":\"$$(cat /state/agent)\"}},\"capabilities\":[$$(capability query_system_wide),$$(capability commit_composition ",$$(element id18 "$$(code origin)" "$$(code relay)"),$$facility")]}"
+      expect "the server's grants" "$$(sent operator POST "$$CDR/demographic/role" -H 'Prefer: return=minimal')" 201
+      echo done > /state/done
+      echo "setup: the server's client holds query_system_wide and commit_composition"
+  demo-sh:
+    content: |
+      #!/usr/bin/env bash
+      # What the console shows at first (THE DEMONSTRATION above): the roles
+      # and the CDR set, an invented work plan approved, and four rounds of it.
+      # It signs in as both invented administrators as a browser without
+      # script would, and asks the server's REST API as any client does, so
+      # it can do nothing they could not. A second run finds what is there
+      # and changes nothing. No specification governs this: our own design.
+      set -euo pipefail
+      readonly NAME=demo
+      if [ "$$DEMO" = off ]; then
+        echo "demo: off"
+        exit 0
+      fi
+      readonly PLAN=org.example.ward::openEHR-PROC-WORK_PLAN.morning_round.v1.0.0-rc.1
+      readonly REST="$$SERVER/ferrotask/rest/openehr/v1"
+      readonly OPERATOR="$$SERVER/ferrotask/operator/v1"
+      readonly SCOPE="user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus"
+      work="$$(mktemp -d)"
+      trap 'rm -rf "$$work"' EXIT
+      . /person.sh
 
       # settle GROUP MARK VALUE: sets the settings group GROUP to VALUE, proposed
       # by one administrator and approved by the other, unless it says MARK.
@@ -1340,11 +1514,11 @@ configs:
         echo "demo: a round of $$ward"
       }
 
-      sign_in operator /run/secrets/keycloak-operator-password
-      sign_in approver /run/secrets/keycloak-approver-password
+      sign_in operator "$$SERVER/" "$$SCOPE"
+      sign_in approver "$$SERVER/" "$$SCOPE"
       settle roles '"operator":"operator"' '{"operator":"operator","clinical_approver":"clinical_approver"}'
       settle cdr "\"base_url\":\"$$CDR\"" \
-        "{\"base_url\":\"$$CDR\",\"change_feed_reader\":\"ferrotask\",\"scope_ceiling\":[\"user/composition-*.r\",\"user/aql-*.s\"]}"
+        "{\"base_url\":\"$$CDR\",\"scope_ceiling\":[\"user/composition-*.cr\",\"user/aql-*.s\",\"user/template-*.r\"]}"
 
       # A role counts once every replica has read the change.
       for _ in $$(seq 30); do
@@ -1485,7 +1659,8 @@ configs:
             { "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c01", "name": "operator", "description": "An operator, whom FerroSMART's [[ferrosmart.role]] table grants the console's user/ scopes" },
             { "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c02", "name": "administrator", "description": "The server's bootstrap administrator, whom FerroSMART's [[ferrosmart.role]] table grants the settings scopes" },
             { "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c03", "name": "author", "description": "Loads, deploys and starts work plans" },
-            { "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c04", "name": "clinical_approver", "description": "Approves work plans" }
+            { "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c04", "name": "clinical_approver", "description": "Approves work plans" },
+            { "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c05", "name": "nurse", "description": "Does the tasks of a patient" }
           ]
         },
         "users": [
@@ -1514,6 +1689,19 @@ configs:
               { "type": "password", "value": "$${FERROTASK_KEYCLOAK_APPROVER_PASSWORD}", "temporary": false }
             ],
             "realmRoles": ["administrator", "clinical_approver"]
+          },
+          {
+            "id": "6a1e5c2b-4f0d-4c3a-8e9b-2d7f1a0b3c12",
+            "username": "nurse",
+            "enabled": true,
+            "email": "nurse@example.org",
+            "emailVerified": true,
+            "firstName": "Example",
+            "lastName": "Nurse",
+            "credentials": [
+              { "type": "password", "value": "$${FERROTASK_KEYCLOAK_NURSE_PASSWORD}", "temporary": false }
+            ],
+            "realmRoles": ["nurse"]
           }
         ],
         "clients": [
@@ -1561,6 +1749,7 @@ configs:
 
 volumes:
   ferrotask-state:
+  setup-state:
   journal-sink:
   postgres-tls:
   dev-ca:
