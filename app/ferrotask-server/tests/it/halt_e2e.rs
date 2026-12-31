@@ -6,7 +6,6 @@
 //! and safe mode lifts only once its journal replay is complete and, after
 //! a restore, its restore epoch is written.
 
-use std::sync::Arc;
 
 use ehds_logging::record::Outcome;
 use ferrotask_operator_api::settings::rights::Role;
