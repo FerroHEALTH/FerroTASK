@@ -59,10 +59,7 @@ impl CommitLane {
     /// answer.
     #[must_use]
     pub fn scopes(templates: &BTreeSet<String>) -> String {
-        let mut scopes = vec![format!(
-            "system/aql-{}.s",
-            point::key_query().query().name()
-        )];
+        let mut scopes = vec![point::key_query().system_scope()];
         scopes.extend(
             templates
                 .iter()

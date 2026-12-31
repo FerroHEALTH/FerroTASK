@@ -21,7 +21,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// The scope the poller asks for while two templates are watched.
-const REQUESTED: &str = "system/aql-eu.ferrotask::changes_since.s \
+const REQUESTED: &str = "system/aql-eu.ferrotask::changes_since.crs \
 system/composition-synthetic.vitals.v1.r system/composition-synthetic.labs.v1.r";
 
 /// A token answer of RFC 6749 §5.1, naming `scope` when one is given.
@@ -72,7 +72,7 @@ async fn a_narrowed_grant_reports_each_template_it_dropped_by_name() {
         .respond_with(issued(
             "narrowed",
             Some(
-                "system/aql-eu.ferrotask::changes_since.s system/composition-synthetic.vitals.v1.r",
+                "system/aql-eu.ferrotask::changes_since.crs system/composition-synthetic.vitals.v1.r",
             ),
         ))
         .mount(&server)
@@ -127,7 +127,9 @@ async fn a_renewal_that_changes_the_grant_changes_the_report() {
         .and(path("/token"))
         .respond_with(issued(
             "first",
-            Some("system/aql-eu.ferrotask::changes_since.s system/composition-synthetic.labs.v1.r"),
+            Some(
+                "system/aql-eu.ferrotask::changes_since.crs system/composition-synthetic.labs.v1.r",
+            ),
         ))
         .up_to_n_times(1)
         .mount(&server)
@@ -137,7 +139,7 @@ async fn a_renewal_that_changes_the_grant_changes_the_report() {
         .respond_with(issued(
             "second",
             Some(
-                "system/aql-eu.ferrotask::changes_since.s system/composition-synthetic.vitals.v1.r",
+                "system/aql-eu.ferrotask::changes_since.crs system/composition-synthetic.vitals.v1.r",
             ),
         ))
         .up_to_n_times(1)

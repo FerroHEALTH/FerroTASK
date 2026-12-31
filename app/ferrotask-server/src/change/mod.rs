@@ -64,7 +64,7 @@ On the reference CDR the identity's AGENT needs a read_change_feed grant naming 
 __ferroehr.outbox, with [authz.rbac] on the identity needs the CDR's admin role, and \
 [record.change_feed] retention must be at least the store's backup horizon plus a week \
 (the CDR's default 42d covers a 35-day horizon). Where it polls with AQL instead, the token \
-asks for system/aql-eu.ferrotask::changes_since.s and system/composition-<template>.r for \
+asks for system/aql-eu.ferrotask::changes_since.crs and system/composition-<template>.r for \
 each template the deployments watch, never composition-*, so the client's registered \
 ceiling must cover those templates. The identity authenticates by private_key_jwt with an \
 ML-DSA-65 key, and over mutual TLS with a certificate-bound token where tls.client_identity_file \

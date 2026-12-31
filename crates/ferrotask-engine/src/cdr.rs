@@ -219,6 +219,14 @@ impl StoredQuery {
     pub fn aql(&self) -> &str {
         &self.aql
     }
+
+    /// Returns the scope a system client registers and runs it under: `c`
+    /// stores it, `r` reads back a version already stored to compare the
+    /// text, and `s` runs it (SMART on openEHR, Resource Scopes).
+    #[must_use]
+    pub fn system_scope(&self) -> String {
+        format!("system/aql-{}.crs", self.query.name)
+    }
 }
 
 impl fmt::Debug for StoredQuery {

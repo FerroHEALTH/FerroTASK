@@ -9,8 +9,8 @@
 //! that stored version, from a `$since` instant: every composition version
 //! committed at or after it, oldest first. Delivery is at least once: the
 //! versions committed at the instant a page ends come again on the next
-//! page. The poller's token asks for the right to run that one query and
-//! for read on exactly the templates the deployments watch
+//! page. The poller's token asks for the right to register and run that one
+//! query and for read on exactly the templates the deployments watch
 //! ([`scopes`]), since a query returns a composition only where a
 //! `composition-<template>` read scope covers it (FerroEHR book,
 //! `explanation/smart-scopes.md`). AQL polling sees no deletion. No
@@ -75,11 +75,12 @@ pub fn request(since: Timestamp, offset: u32, fetch: u32) -> QueryRequest {
     request
 }
 
-/// Returns the token scope the poller asks for: the right to run
-/// [`CHANGES_QUERY`] and read on each of `templates`, and nothing broader.
+/// Returns the token scope the poller asks for: the right to register and
+/// run [`CHANGES_QUERY`] and read on each of `templates`, and nothing
+/// broader.
 #[must_use]
 pub fn scopes(templates: &BTreeSet<String>) -> String {
-    let mut scopes = vec![format!("system/aql-{CHANGES_QUERY}.s")];
+    let mut scopes = vec![stored().system_scope()];
     scopes.extend(
         templates
             .iter()
@@ -208,11 +209,11 @@ mod tests {
         let templates: BTreeSet<String> = ["vital_signs.v1", "lab.v2"].map(str::to_owned).into();
         assert_eq!(
             scopes(&templates),
-            "system/aql-eu.ferrotask::changes_since.s system/composition-lab.v2.r system/composition-vital_signs.v1.r"
+            "system/aql-eu.ferrotask::changes_since.crs system/composition-lab.v2.r system/composition-vital_signs.v1.r"
         );
         assert_eq!(
             scopes(&BTreeSet::new()),
-            "system/aql-eu.ferrotask::changes_since.s"
+            "system/aql-eu.ferrotask::changes_since.crs"
         );
     }
 

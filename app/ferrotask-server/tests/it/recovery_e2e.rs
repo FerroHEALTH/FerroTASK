@@ -6,8 +6,11 @@
 //! epoch is written, the lost-execution query is registered and run from
 //! the epoch's restore point, each execution its keys name that the store
 //! does not hold is recorded once, the done-task read runs once, and the
-//! restore report names the lost executions. Each case
-//! says it skipped and returns at once without `FERROTASK_E2E=1`.
+//! restore report names the lost executions. With no template to read, both
+//! reads settle without a call to the CDR. Each case says it skipped
+//! and returns at once without `FERROTASK_E2E=1`.
+
+use std::collections::BTreeSet;
 
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::commit::lost;
@@ -24,7 +27,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::cdr::one_try_config;
 use crate::halt_e2e::SignerKey;
-use crate::settings_e2e::{admitted, stores};
+use crate::settings_e2e::{Stores, admitted, stores};
 
 const LOST: Uuid = Uuid::from_u128(0x0196_f1f4_8c3a_7d2e_9b1a_3c5d_7e9f_1a2b);
 const VERSION: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferroehr.test::1";
@@ -62,33 +65,8 @@ async fn stub(server: &MockServer) {
         .await;
 }
 
-#[tokio::test]
-async fn the_lost_executions_are_read_once_from_the_restore_point_and_reported() {
-    if !admitted("the_lost_executions_are_read_once_from_the_restore_point_and_reported") {
-        return;
-    }
-    let stores = stores().await;
-    let server = MockServer::start().await;
-    stub(&server).await;
-    let cdr = stub_adapter(&server);
-    let kek = Kek::new("kek-a", &[0x4b; 32]).unwrap();
-    let mut read = None;
-    let mut done = None;
-    assert_eq!(
-        None,
-        find_lost(&stores.application, &cdr, &mut read)
-            .await
-            .unwrap(),
-        "outside safe mode nothing is read"
-    );
-    assert_eq!(
-        None,
-        find_done(&stores.application, &cdr, &kek, &mut done)
-            .await
-            .unwrap(),
-        "outside safe mode no task is read"
-    );
-
+/// Enters safe mode on `stores`.
+async fn in_safe_mode(stores: &Stores) {
     let lane = stores.lane(&stores.application);
     enter_safe_mode(
         stores.application.pool(),
@@ -97,13 +75,10 @@ async fn the_lost_executions_are_read_once_from_the_restore_point_and_reported()
     )
     .await
     .unwrap();
-    assert_eq!(
-        None,
-        find_lost(&stores.application, &cdr, &mut read)
-            .await
-            .unwrap(),
-        "before the restore epoch nothing is read"
-    );
+}
+
+/// Writes the restore epoch of the safe mode in effect on `stores`.
+async fn restored(stores: &Stores) {
     let key = SignerKey(
         ferrohealth_openpgp_pq::key::Key::generate(&[
             "FerroTASK signer <signer@ferrotask.invalid>",
@@ -118,31 +93,70 @@ async fn the_lost_executions_are_read_once_from_the_restore_point_and_reported()
     ferrotask_store::restore::restore_anchor(stores.owner.pool(), &sink, &key, &key, policy)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn the_lost_executions_are_read_once_from_the_restore_point_and_reported() {
+    if !admitted("the_lost_executions_are_read_once_from_the_restore_point_and_reported") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    stub(&server).await;
+    let cdr = stub_adapter(&server);
+    let kek = Kek::new("kek-a", &[0x4b; 32]).unwrap();
+    let templates = ["lab.v1".to_owned()].into();
+    let mut read = None;
+    let mut done = None;
+    assert_eq!(
+        None,
+        find_lost(&stores.application, &cdr, &templates, &mut read)
+            .await
+            .unwrap(),
+        "outside safe mode nothing is read"
+    );
+    assert_eq!(
+        None,
+        find_done(&stores.application, &cdr, &templates, &kek, &mut done)
+            .await
+            .unwrap(),
+        "outside safe mode no task is read"
+    );
+
+    in_safe_mode(&stores).await;
+    assert_eq!(
+        None,
+        find_lost(&stores.application, &cdr, &templates, &mut read)
+            .await
+            .unwrap(),
+        "before the restore epoch nothing is read"
+    );
+    restored(&stores).await;
 
     assert_eq!(
         Some(vec![LOST]),
-        find_lost(&stores.application, &cdr, &mut read)
+        find_lost(&stores.application, &cdr, &templates, &mut read)
             .await
             .unwrap(),
         "each execution the keys name is recorded once"
     );
     assert_eq!(
         None,
-        find_lost(&stores.application, &cdr, &mut read)
+        find_lost(&stores.application, &cdr, &templates, &mut read)
             .await
             .unwrap(),
         "a safe mode is read once"
     );
     assert_eq!(
         Some(Vec::new()),
-        find_done(&stores.application, &cdr, &kek, &mut done)
+        find_done(&stores.application, &cdr, &templates, &kek, &mut done)
             .await
             .unwrap(),
         "a key naming an execution the store does not hold completes no task"
     );
     assert_eq!(
         None,
-        find_done(&stores.application, &cdr, &kek, &mut done)
+        find_done(&stores.application, &cdr, &templates, &kek, &mut done)
             .await
             .unwrap(),
         "the done tasks of a safe mode are read once"
@@ -161,4 +175,39 @@ async fn the_lost_executions_are_read_once_from_the_restore_point_and_reported()
         "{printed}"
     );
     assert!(printed.contains("restore epoch"), "{printed}");
+}
+
+#[tokio::test]
+async fn with_no_template_to_read_the_lost_window_is_settled_without_asking_the_cdr() {
+    if !admitted("with_no_template_to_read_the_lost_window_is_settled_without_asking_the_cdr") {
+        return;
+    }
+    let stores = stores().await;
+    let server = MockServer::start().await;
+    let cdr = stub_adapter(&server);
+    let kek = Kek::new("kek-a", &[0x4b; 32]).unwrap();
+    in_safe_mode(&stores).await;
+    restored(&stores).await;
+    let none = BTreeSet::new();
+    let (mut read, mut done) = (None, None);
+    assert_eq!(
+        Some(Vec::new()),
+        find_lost(&stores.application, &cdr, &none, &mut read)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        Some(Vec::new()),
+        find_done(&stores.application, &cdr, &none, &kek, &mut done)
+            .await
+            .unwrap()
+    );
+    assert!(
+        read.is_some() && read == done,
+        "both reads are settled for this safe mode"
+    );
+    assert!(
+        server.received_requests().await.unwrap().is_empty(),
+        "no query is registered or run"
+    );
 }
