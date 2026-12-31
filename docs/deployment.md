@@ -71,9 +71,12 @@ executions that have not ended, and of held commit points. A requirement
 that names no template therefore reads, in the background, the
 compositions of these templates only. The names of the queries are
 `eu.ferrotask::` and a hash of the artefact and the requirement's place, so
-a ceiling of `system/aql-eu.ferrotask::*.crs` covers every one. The last
-row is what the reference CDR asks of a client that finds an EHR by its
-subject, and only a plan with such a focus needs it.
+you cannot list them ahead. An authorization server that matches openEHR id
+patterns takes `system/aql-eu.ferrotask::*.crs` for every one. FerroSMART
+0.27.1 matches a resource by its whole name or by `*` alone, so there the
+client needs `system/*.crs`; each token still carries the scope of its call
+alone. The last row is what the reference CDR asks of a client that finds
+an EHR by its subject, and only a plan with such a focus needs it.
 
 Every engine commit runs under the service identity too. Its token asks for
 the commit key's query, `system/composition-<template>.r` for each template
