@@ -1815,7 +1815,7 @@ could not be written. Safe mode covers that window. Its global halt holds
 wherever a halt was lost, A2b stays suspended, and the restore report states
 the window, from the newest published entry to the loss. A lost approval,
 grant, upload or mapping change is made again; a lost withdrawal or retirement
-is held by the global halt until the operator makes it again before the lift.
+is held by the global halt until the operator makes it again before the lift. A privacy-role erasure or a candidate's confirmation lost this way is made again by the privacy role from its own register of requests, before the lift: the restore report states the window to check. A request a feed event queued is read again from the restored position.
 A CDR `erase` event parked in `erase_event_pending` during a sink outage is in
 neither the sink nor the journal. The reference CDR serves a feed read from a
 named position (`?after=`, section 9.3), so the restored `feed_position` lies
@@ -2032,22 +2032,13 @@ The erasure ends each of the erased patient's items in a group execution. An ope
 The rest of the group runs on. The PROC 2.0.0 draft's "Aggregate state" counts a member as succeeded when it completed or is not required, so an erased member counts as one that ended without succeeding, and one that is not required is ignored. The privacy role neither reads nor moves the other patients' records, so it queues each member it ended in `erased_member`, and `serve`'s scheduler runs the engine's step after the move for it under the service identity, which settles the group's aggregate state.
 The patient's history rows stay as ciphertext under the destroyed key, so the chain and its hashes verify. `read_history` returns each as an `erased` placeholder with its sequence, event class and time, and the recomputation of timers skips it and relies on the tombstone. An erasure replayed after a restore (section 25.1) ends the member again. FerroTASK's own design.
 
-**What FerroTASK's erasure does not reach.** Each entry FerroTASK committed
-carries the instance id in its `ENTRY.workflow_id` (section 9.4). That entry
-is the CDR's record, and while the CDR keeps it, the instance id still links
-to the EHR there. The CDR's own erasure removes that link. FerroTASK never
-updates or deletes a committed entry (the never-list, section 10.4).
+**What FerroTASK's erasure does not reach.** Each entry FerroTASK committed carries the instance id in its `ENTRY.workflow_id` (section 9.4). That entry is the CDR's record, and while the CDR keeps it, the instance id still links to the EHR there. The CDR's own erasure removes that link. FerroTASK never updates or deletes a committed entry (the never-list, section 10.4). An erasure deletes the subject's commit points, so once the erasures are replayed after a restore, none of them writes a composition of an erased subject again.
+*A commit in flight.* The erasure does not wait for a commit whose CDR call is running. That composition may reach the CDR after the erasure. It is then the CDR's record, as every entry committed before the erasure is, and the CDR's own erasure removes it. FerroTASK keeps no point and no version of it (#1478 adds the case). A performer's commit in flight ends the same way: the CDR may hold the entry, and the transition is refused because the task is gone.
+*Later processing.* An erasure removes what FerroTASK holds and does not stop later processing. While the CDR serves the EHR, its next event or a CDS call makes a new key and new records. A controller that wants no further processing deletes or restricts the EHR in the CDR. FerroTASK keeps no list of erased patients, since that list would itself identify them.
+*Writers beside an erasure.* A writer that read the key before the erasure can still write a row under it afterwards, and a commit point left so fails each claim that takes it. #1477 closes this: the erasure locks the `subject_key` row first, and a transaction that seals a row under a key holds that key's row.
 
-**Backups.** A backup taken before an erasure still holds the wrapped key
-(section 25.1). The key-encryption key is outside the backup, but a backup
-together with it could still decrypt. An erasure is therefore complete in
-FerroTASK's store when the oldest backup that holds the wrapped key
-expires. The backup horizon is recorded in the `retention` runtime setting
-(section 25.11) and defaults to 35 days, so by default that is 35 days
-after the run. A restore within that horizon replays the erasures made after
-the restore point before the server leaves safe mode (section 25.1). For a CDR `erase` event parked in
-`erase_event_pending` during a sink outage, that holds only on a CDR with a
-positioned feed, as "What a restore can lose" above and section 25.1 say.
+**Backups.** A backup taken before an erasure still holds the wrapped key (section 25.1). The key-encryption key is outside the backup, but a backup together with it could still decrypt. An erasure is therefore complete in FerroTASK's store when the last base backup and archived WAL that hold the wrapped key have expired. The backup horizon is recorded in the `retention` runtime setting (section 25.11) and defaults to 35 days, so by default that is 35 days after the run. After a restore that brought the key back, the period runs again from the erasure replay.
+Until `erasure replay` has run, a restored store opens the erased patient's records again, since the server holds the key-encryption key. The API answers in safe mode, so the operator runs the replay before users are let in. The lift does not check that yet: #1476 makes it wait (section 25.1). For a CDR `erase` event parked in `erase_event_pending` during a sink outage, the replay reaches it only on a CDR with a positioned feed, as "What a restore can lose" above and section 25.1 say.
 
 ## 9. The CDR
 
@@ -2343,7 +2334,7 @@ commits are stored as commit points (below). The mechanism is
   A found composition is adopted: its version is recorded as the outcome
   and nothing is written. After a write the key is read back once, so the
   outcome is always the version the CDR holds; a key that reads back on
-  two compositions is a typed failure. This holds always, so a commit that a restore dropped from the store (section 25.1) is never written twice.
+  two compositions is a typed failure. The question reads each composition in its latest version, so it does not see one a person deleted since, one the CDR physically deleted, or one restricted for the service identity (section 11.3). A commit that a restore dropped from the store (section 25.1) is therefore written once more when the CDR shows no composition with its key: when an operator releases the point safe mode held, or when the engine derives the same key again. #1472 makes the question read every version, so that a key found only in a deleted composition counts as committed and nothing is written.
   The commit lane claims points by lease: a short transaction names the replica and the instant its lease ends (`claimed_by`, `claimed_until`) under `FOR UPDATE SKIP LOCKED` and commits, the CDR calls run with no transaction open, up to the `cdr` setting's `commit_in_flight` (8 by default, at most 64) side by side per replica, and each outcome is recorded in a transaction that holds the lease and ends it. A replica that dies mid-call leaves its points to the next claim once the lease ends (two minutes), and that claim asks the CDR for the key first. FerroTASK's own design.
   A performer's commit asks the same question before it writes. No key produces two compositions. FerroTASK's own design. The `workflow_id` is part of
   the CDR's record from the moment of commit: it is erased by the CDR's own
@@ -3702,8 +3693,8 @@ is proposed; none is planned.
   processing needs one (section 10.2).
 - **Art 17:** erasure by crypto-shredding the per-EHR key, run by the
   privacy role, with the hash chain left verifiable (section 8.5). It is
-  complete in FerroTASK's store, backups included, once the oldest backup
-  holding the wrapped key expires (35 days by default). It does not reach
+  complete in FerroTASK's store, backups included, once the last base backup and
+  archived WAL holding the wrapped key have expired (35 days by default). It does not reach
   the CDR. Each entry FerroTASK committed carries the instance id in its
   `workflow_id`, so the instance stays linkable to the EHR through the CDR
   for as long as the CDR keeps that entry. The CDR's own erasure removes it.
@@ -4202,7 +4193,7 @@ flowchart LR
     F --> G["v0.0.7<br/>console definitions area:<br/>launch, authoring, plan graph"]
     G --> I["v0.0.8<br/>console rebuild:<br/>Overview, executions, queues"]
     I --> K["v0.0.9<br/>console definitions:<br/>lists, a definition's page"]
-    K --> L["v0.0.11<br/>HTTPS overlay,<br/>EHR launch, first visit"] --> J["v0.0.12<br/>console redesign:<br/>notation, graph authoring, tests"]
+    K --> L["v0.0.11<br/>HTTPS overlay,<br/>EHR launch, first visit"] --> M["v0.0.12<br/>repairs:<br/>scopes, inputs"] --> J["v0.0.13<br/>console redesign:<br/>notation, graph authoring, tests"]
     J --> H["v0.1.0<br/>first stable release"]
 ```
 
@@ -4215,10 +4206,10 @@ flowchart LR
   explanations and the audit lanes; the console's operator API and image,
   SMART launch, authoring, signed publication and the plan graph; then the
   console on Laravel for Rust and its HTTPS overlay.
-- **v0.0.12, the console redesign.** Section 12's pages marked planned:
-  definition moves, publication, operations, an execution's run graph, graph
-  authoring, decision modules, test cases, compare, settings, the audit
-  trail and the plan notation in the PROC draft.
+- **v0.0.12, repairs.** The scopes of the background work, and whose entries
+  and which version of them an input reads.
+- **v0.0.13, the console redesign.** Section 12's pages marked planned, and
+  the plan notation in the PROC draft.
 - **v0.1.0, the first stable release.** The documentation, the intended
   purpose and module boundary statement published, the manufacturer pack
   and the DPIA input pack, the perf gate against the previous release, and
@@ -4634,7 +4625,7 @@ changes are lost (section 8.5), the erasures run, the held
 commit points, the timers recomputed, the artefacts refused for a changed OPT, the lost
 instances and the entries a fork record superseded. After reading it, the clinical approver or administrator
 role lifts safe mode through the halt API (section 25.10). The lift is a
-journal entry that writes the lifted `safe_mode` row. It releases safe mode's global halt and the A2b suspension,
+journal entry that writes the lifted `safe_mode` row. It is refused before the journal replay is complete and before the restore epoch is written; nothing in the server checks that `erasure replay` has run, so the lifter reads that line of the report first, until #1476 makes the lift wait for it. It releases safe mode's global halt and the A2b suspension,
 while a halt the journal re-applied stays on until it is released on its
 own. Timers then fire in due order, and the feed reader reads from the
 restored position as usual, so the events of the lost window re-trigger the

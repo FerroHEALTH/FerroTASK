@@ -18,7 +18,7 @@
 //! answers as `None`. No value read, no subject identifier and no template
 //! renders through `Debug`. Our own design over ITS-REST.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
 
@@ -188,6 +188,14 @@ impl Query {
     pub fn version(&self) -> &str {
         &self.version
     }
+
+    /// Returns the scope that gives a system client `permissions` on the
+    /// query: `c` stores its definition, `r` reads the definition and `s`
+    /// runs it (SMART on openEHR, Resource Scopes).
+    #[must_use]
+    pub fn system_scope(&self, permissions: &str) -> String {
+        format!("system/aql-{}.{permissions}", self.name)
+    }
 }
 
 /// A stored query to register on the CDR: its name and version, and its
@@ -225,7 +233,7 @@ impl StoredQuery {
     /// text, and `s` runs it (SMART on openEHR, Resource Scopes).
     #[must_use]
     pub fn system_scope(&self) -> String {
-        format!("system/aql-{}.crs", self.query.name)
+        self.query.system_scope("crs")
     }
 }
 
@@ -290,6 +298,22 @@ impl QueryRequest {
             fetch: None,
         }
     }
+}
+
+/// Returns the scope of `query`, when one is given, with read for a system
+/// client on the compositions of each of `templates` (SMART on openEHR,
+/// Resource Scopes).
+#[must_use]
+pub fn read_scopes(query: Option<String>, templates: &BTreeSet<String>) -> String {
+    query
+        .into_iter()
+        .chain(
+            templates
+                .iter()
+                .map(|template| format!("system/composition-{template}.r")),
+        )
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// One column of a result set: its name and, when the CDR gives it, the

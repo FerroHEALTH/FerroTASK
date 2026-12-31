@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrotask_engine::cdr::{
-    Column, Commit, ContributionUid, Parameter, Query, QueryRequest, Rows,
+    Column, Commit, ContributionUid, Parameter, Query, QueryRequest, Rows, StoredQuery,
 };
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::terminology_id::TerminologyId;
@@ -46,6 +46,7 @@ use serde_json::value::RawValue;
 use url::Url;
 
 use crate::error::{CdrError, Operation, Refusal, RequestId};
+use crate::scoped::{Needs, ScopedTokens};
 
 /// The correlation header every call carries.
 const REQUEST_ID: &str = "x-request-id";
@@ -180,6 +181,8 @@ pub struct ItsRestCdr {
     transport: ReqwestTransport,
     location: Arc<dyn Location>,
     identity: Arc<dyn CredentialsProvider>,
+    // The tokens the port calls take in place of `identity`, one per scope.
+    scoped: Option<Arc<ScopedTokens>>,
     retry: RetryPolicy,
 }
 
@@ -213,6 +216,7 @@ impl ItsRestCdr {
             transport,
             location: Arc::new(location),
             identity: Arc::new(identity),
+            scoped: None,
             retry: config.retry,
         })
     }
@@ -223,7 +227,18 @@ impl ItsRestCdr {
     pub fn acting_for(&self, identity: impl CredentialsProvider + 'static) -> Self {
         Self {
             identity: Arc::new(identity),
+            scoped: None,
             ..self.clone()
+        }
+    }
+
+    /// Returns this adapter with each port call under the token of `tokens`
+    /// for what the call needs; the change feed and the discovery document
+    /// stay under the adapter's own identity.
+    pub(crate) fn scoped(self, tokens: ScopedTokens) -> Self {
+        Self {
+            scoped: Some(Arc::new(tokens)),
+            ..self
         }
     }
 
@@ -247,10 +262,18 @@ impl ItsRestCdr {
             .with_retry(self.retry))
     }
 
-    /// Returns what one call needs: the runtime at the current base URL and
+    /// Returns what one call needs: the runtime at the current base URL,
+    /// under the token for `needs` where the adapter takes one per scope, and
     /// the options that carry a fresh request id.
-    fn prepare(&self, operation: Operation) -> Result<Prepared, CdrError> {
-        let client = self.client()?;
+    async fn prepare(&self, operation: Operation, needs: Needs<'_>) -> Result<Prepared, CdrError> {
+        let mut client = self.client()?;
+        if let Some(tokens) = &self.scoped {
+            let token = tokens
+                .token(needs)
+                .await
+                .map_err(|source| CdrError::Credentials { operation, source })?;
+            client = client.with_credentials_provider(token);
+        }
         let request_id = RequestId::random();
         let options = CallOptions::default()
             .with_header(REQUEST_ID, request_id.as_str())
@@ -599,7 +622,9 @@ impl ItsRestCdr {
             accept: None,
             content_type: None,
         };
-        let call = self.prepare(operation)?;
+        let call = self
+            .prepare(operation, Needs::Running(&request.query))
+            .await?;
         let outcome = renewing!(call, options => match scoped(options) {
             Ok(options) => {
                 QueryClient::new(&call.client)
@@ -627,17 +652,17 @@ impl ItsRestCdr {
         Err(refusal(operation, request_id, status, class))
     }
 
-    /// Reads the stored query `query` names back after a `409`, and answers
-    /// whether it holds `aql` (`GET /definition/query/{qualified_query_name}/{version}`).
-    async fn holds(&self, query: &Query, aql: &str) -> Result<bool, CdrError> {
+    /// Reads the stored query `stored` names back after a `409`, and answers
+    /// whether it holds its text (`GET /definition/query/{qualified_query_name}/{version}`).
+    async fn holds(&self, stored: &StoredQuery) -> Result<bool, CdrError> {
         let operation = Operation::RegisterQuery;
-        let (qualified_query_name, version) = stored_query_id(operation, query)?;
+        let (qualified_query_name, version) = stored_query_id(operation, stored.query())?;
         let params = DefinitionQueryVersionGetParams {
             qualified_query_name,
             version,
             accept: None,
         };
-        let call = self.prepare(operation)?;
+        let call = self.prepare(operation, Needs::Registering(stored)).await?;
         let outcome = renewing!(call, options => {
             DefinitionClient::new(&call.client)
                 .with_options(options)
@@ -645,7 +670,7 @@ impl ItsRestCdr {
                 .await
         })?;
         Ok(match outcome {
-            DefinitionQueryVersionGetOutcome::Ok { body, .. } => body.q == aql,
+            DefinitionQueryVersionGetOutcome::Ok { body, .. } => body.q == stored.aql(),
             DefinitionQueryVersionGetOutcome::NotFound { .. } => false,
         })
     }

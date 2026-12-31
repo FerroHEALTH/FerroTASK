@@ -38,7 +38,7 @@ pub struct Ticked {
 pub enum LaneBuildError {
     /// The service identity's CDR client does not build.
     #[error(transparent)]
-    Client(#[from] crate::cdr::ServiceClientError),
+    Client(#[from] ferrotask_cdr::credentials::ServiceClientError),
 }
 
 impl<S: ChangeSink> ChangeLane<S> {

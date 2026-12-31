@@ -10,12 +10,16 @@
 //! person's calls reads the scope ceiling the same way, at each exchange
 //! ([`onward`]). No specification governs this: our own design.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use ferrohealth_smart::scope::ScopeSet;
+use ferrotask_cdr::credentials::ServiceClientError;
 use ferrotask_cdr::error::{CdrError, Refusal};
 use ferrotask_cdr::onward::{CdrOnward, CeilingUnread};
+use ferrotask_cdr::scoped::ReadTemplates;
 use ferrotask_engine::cdr::{CdrPort, Template, TemplateId};
+use ferrotask_store::store::Store;
 use ferrotask_store::upload::{ServedTemplates, TemplateFormat};
 use url::Url;
 
@@ -109,18 +113,6 @@ where
     }
 }
 
-/// A CDR client that could not be built for a service identity.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum ServiceClientError {
-    /// The identity's token source does not build.
-    #[error("the service identity's token source does not build")]
-    Token(#[source] ferrohealth_smart::client::TokenError),
-    /// The CDR client does not build.
-    #[error("the CDR client does not build")]
-    Client(#[source] ferrotask_cdr::adapter::BuildError),
-}
-
 /// The CDR client acting for the client credentials identity `identity`.
 ///
 /// It calls the CDR the `cdr` setting names, and its token asks for
@@ -148,6 +140,44 @@ pub fn service_cdr(
         token,
     )
     .map_err(ServiceClientError::Client)
+}
+
+/// The templates of what a store still runs, which its service identity
+/// reads compositions of.
+struct Running(Store);
+
+#[async_trait::async_trait]
+impl ReadTemplates for Running {
+    async fn templates(
+        &self,
+    ) -> Result<BTreeSet<String>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(ferrotask_store::poll::read_templates(self.0.pool()).await?)
+    }
+}
+
+/// The CDR client of the background work of `store` under the client
+/// credentials identity `identity`.
+///
+/// It calls the CDR the `cdr` setting names, and each port call asks for
+/// the scope of that call alone (`docs/architecture.md` section 9.5): its
+/// stored query or its template, and read on the compositions of the
+/// templates `store` still runs.
+///
+/// # Errors
+///
+/// Returns [`ServiceClientError`] when the token source or the client does
+/// not build.
+pub fn background_cdr(
+    identity: &PrivacyCdr,
+    settings: &Arc<SettingsCache>,
+    store: &Store,
+) -> Result<ferrotask_cdr::credentials::ServiceCdr, ServiceClientError> {
+    ferrotask_cdr::credentials::ServiceCdr::scoped(
+        &ferrotask_cdr::adapter::Config::new((*identity.tls).clone()),
+        location(Arc::clone(settings)),
+        identity.grant.clone(),
+        Running(store.clone()),
+    )
 }
 
 #[cfg(test)]

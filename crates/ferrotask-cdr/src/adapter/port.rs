@@ -9,6 +9,7 @@ use super::{
     contribution_uid, failure, refusal, stored_query_id,
 };
 use crate::error::{CdrError, Operation, Refusal, RequestId};
+use crate::scoped::Needs;
 use ferrotask_engine::cdr::{
     CdrPort, Commit, CompositionVersion, ContributionUid, EhrId, QueryRequest, Rows, StoredQuery,
     Subject, Template, TemplateId, VersionUid,
@@ -40,7 +41,7 @@ impl CdrPort for ItsRestCdr {
             subject_namespace: subject.namespace().to_owned(),
             accept: None,
         };
-        let call = self.prepare(Operation::ResolveEhr)?;
+        let call = self.prepare(Operation::ResolveEhr, Needs::Ehr).await?;
         let outcome = renewing!(call, options => {
             EhrClient::new(&call.client)
                 .with_options(options)
@@ -59,7 +60,7 @@ impl CdrPort for ItsRestCdr {
             ehr_id: ehr.as_str().to_owned(),
             accept: None,
         };
-        let call = self.prepare(Operation::ReadEhr)?;
+        let call = self.prepare(Operation::ReadEhr, Needs::Ehr).await?;
         let outcome = renewing!(call, options => {
             EhrClient::new(&call.client)
                 .with_options(options)
@@ -82,7 +83,7 @@ impl CdrPort for ItsRestCdr {
             query_type: Some(AQL_TYPE.to_owned()),
             accept: None,
         };
-        let call = self.prepare(operation)?;
+        let call = self.prepare(operation, Needs::Registering(query)).await?;
         let outcome = renewing!(call, options => {
             DefinitionClient::new(&call.client)
                 .with_options(options)
@@ -100,7 +101,7 @@ impl CdrPort for ItsRestCdr {
             )),
             // NOTE: ITS-REST 1.1.0 definition_query_version_store: a stored version is never replaced, so a 409 is registered only when it holds the same text.
             DefinitionQueryVersionStoreYamlOutcome::Conflict { .. } => {
-                if self.holds(query.query(), query.aql()).await? {
+                if self.holds(query).await? {
                     Ok(())
                 } else {
                     Err(refusal(
@@ -129,7 +130,9 @@ impl CdrPort for ItsRestCdr {
             version_at_time: None,
             accept: None,
         };
-        let call = self.prepare(Operation::ReadComposition)?;
+        let call = self
+            .prepare(Operation::ReadComposition, Needs::Composition)
+            .await?;
         let outcome = renewing!(call, options => {
             EhrClient::new(&call.client)
                 .with_options(options)
@@ -158,7 +161,7 @@ impl CdrPort for ItsRestCdr {
                     template_id: template_id.clone(),
                     accept: Some(OPT_XML.to_owned()),
                 };
-                let call = self.prepare(operation)?;
+                let call = self.prepare(operation, Needs::Template(id)).await?;
                 let outcome = renewing!(call, options => {
                     DefinitionClient::new(&call.client)
                         .with_options(options)
@@ -187,7 +190,7 @@ impl CdrPort for ItsRestCdr {
                     template_id: template_id.clone(),
                     accept: Some(ADL2_TEXT.to_owned()),
                 };
-                let call = self.prepare(operation)?;
+                let call = self.prepare(operation, Needs::Template(id)).await?;
                 let outcome = renewing!(call, options => {
                     DefinitionClient::new(&call.client)
                         .with_options(options)
@@ -221,7 +224,7 @@ impl CdrPort for ItsRestCdr {
             content_type: None,
             openehr_template_id: None,
         };
-        let call = self.prepare(operation)?;
+        let call = self.prepare(operation, Needs::Commit).await?;
         let outcome = renewing!(call, options => {
             EhrClient::new(&call.client)
                 .with_options(options)

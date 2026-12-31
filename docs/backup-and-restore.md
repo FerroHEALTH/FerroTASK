@@ -78,6 +78,9 @@ FerroTASK's own design.
    completion, once per safe mode. An entry whose subject key the restored
    store does not hold is named, and the restore report lists it: make
    that request again by EHR id with `ferrotask erasure run --ehr`.
+   A request made just before the store was lost can be missing from the
+   sink as well, and the report cannot name it: compare your own register
+   of requests with the window the report states, and run them again.
 5. **Sign the lost executions.** As the signer role, run `ferrotask
    restore-anchor --lost-instances`. It signs the lost-instance record of the
    epoch.
@@ -88,7 +91,10 @@ FerroTASK's own design.
    executions and any entry a fork record superseded. It names no EHR id and no clinical value.
 7. **Lift safe mode.** A clinical approver or an administrator lifts safe
    mode through the halt API. The lift is refused before the journal replay
-   is complete and before the restore epoch is written. A halt the replay
+   is complete and before the restore epoch is written. It does not check
+   that the erasures were replayed (#1476): read that line of the report
+   first, because until step 4 has run the restored store opens the records
+   of a patient erased since the backup. A halt the replay
    re-applied stays on until it is released on its own. After the lift the
    timers fire in due order and the change feed is read again from the
    restored position.
