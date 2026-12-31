@@ -8,8 +8,9 @@
 //! next drains the rest, `run` fires a backlog of more than one tick, and
 //! no CDR call runs while a claim's transaction is open, in an individual
 //! execution and in a group execution whose reached task is sealed under
-//! its patient's key. Each case says it
-//! skipped and returns at once without `FERROTASK_E2E=1`.
+//! its patient's key. At the reference CDR with authentication on, a timer
+//! reaches a patient's task under the scope its lane asks for. Each case
+//! says it skipped and returns at once without `FERROTASK_E2E=1`.
 
 #![expect(
     clippy::disallowed_types,
@@ -35,6 +36,7 @@ use ferrotask_store::subject::{self, Keyring};
 use ferrotask_store::timer::ClaimInstant;
 use ferrotask_store::transition::Recording;
 use ferrotask_testkit::cdr::FixtureCdr;
+use ferrotask_testkit::containers::{CdrOptions, cdr_with};
 use jiff::Timestamp;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -259,6 +261,11 @@ fn replica(stores: &Stores, cdr: &str, token: &str) -> Scheduler {
         .unwrap(),
     )
     .unwrap();
+    applying(stores, service)
+}
+
+/// A replica's scheduler as `serve` builds it, acting through `service`.
+fn applying(stores: &Stores, service: ServiceCdr) -> Scheduler {
     Scheduler::applying(
         stores.application.clone(),
         stores.lane(&stores.application),
@@ -453,6 +460,21 @@ async fn ehr(State(seen): State<Seen>) -> http::StatusCode {
     http::StatusCode::NOT_FOUND
 }
 
+/// The parameter `patient` of a [`focused`] plan: the person `id` in
+/// `namespace`.
+fn patient(namespace: &str, id: &str) -> Vec<Supplied> {
+    vec![Supplied {
+        name: "patient".to_owned(),
+        r#type: "PARTY_REF".to_owned(),
+        value: json!({
+            "_type": "PARTY_REF",
+            "namespace": namespace,
+            "type": "PERSON",
+            "id": {"_type": "GENERIC_ID", "value": id, "scheme": "local"}
+        }),
+    }]
+}
+
 /// Fires the timeouts of four executions of [`focused`] of `subject_kind`,
 /// whose reach asks the stub CDR for the patient's EHR, and asserts that no
 /// transaction of the application role was open during a CDR call and that
@@ -460,16 +482,7 @@ async fn ehr(State(seen): State<Seen>) -> http::StatusCode {
 async fn reach_outside_claims(subject_kind: &str) {
     let stores = seeded().await;
     let plan = focused(subject_kind);
-    let parameters = vec![Supplied {
-        name: "patient".to_owned(),
-        r#type: "PARTY_REF".to_owned(),
-        value: json!({
-            "_type": "PARTY_REF",
-            "namespace": "ferrotask.test",
-            "type": "PERSON",
-            "id": {"_type": "GENERIC_ID", "value": PATIENT, "scheme": "local"}
-        }),
-    }];
+    let parameters = patient("ferrotask.test", PATIENT);
     let ids = fleet(&stores, &plan, 4, ACTIVATED, &parameters).await;
     let seen = Seen {
         owner: stores.owner.clone(),
@@ -528,4 +541,58 @@ async fn no_cdr_call_runs_while_a_group_execution_s_claim_is_open() {
         return;
     }
     Box::pin(reach_outside_claims("group")).await;
+}
+
+#[tokio::test]
+async fn a_timer_reaches_a_patient_s_task_at_a_cdr_that_judges_scopes() {
+    const CASE: &str = "a_timer_reaches_a_patient_s_task_at_a_cdr_that_judges_scopes";
+    if !admitted(CASE) {
+        return;
+    }
+    let mut cdr = cdr_with(CdrOptions::default()).await.unwrap();
+    let person = crate::reference_cdr_e2e::seeded(&cdr, 1, 0)
+        .await
+        .ehrs
+        .remove(0);
+    let stores = seeded().await;
+    let parameters = patient(person.subject.namespace(), person.subject.id());
+    let ids = fleet(&stores, &focused("group"), 1, ACTIVATED, &parameters).await;
+    let Some((service, authorization)) =
+        crate::service_scope_e2e::judged(CASE, &stores, &mut cdr).await
+    else {
+        return;
+    };
+    let (_stop, running) = watch::channel(false);
+    let tick = applying(&stores, service)
+        .tick(
+            ClaimInstant::At("2026-12-11T09:01:00Z".parse().unwrap()),
+            &running,
+        )
+        .await;
+    assert!(tick.stopped.is_none(), "{:?}", tick.stopped);
+    assert_eq!(1, tick.fired.len(), "the timeout fired");
+    let key = subject::key_for(
+        stores.application.pool(),
+        person.ehr_id.as_str(),
+        &lookup(),
+        &kek(),
+    )
+    .await
+    .unwrap();
+    let reached: (String, Option<Uuid>) = sqlx::query_as(
+        "SELECT state, key_id FROM item_execution WHERE execution_id = $1 AND item_id = 't2'",
+    )
+    .bind(ids[0])
+    .fetch_one(stores.owner.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        ("available".to_owned(), Some(key.key_id())),
+        reached,
+        "the task the timeout reached is available, under the key of the EHR the CDR named"
+    );
+    assert_eq!(
+        vec!["system/composition-*.r"],
+        crate::service_scope_e2e::asked(&authorization).await
+    );
 }

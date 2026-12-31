@@ -10,30 +10,33 @@
 //! entries by reading them, a data requirement registers and runs its
 //! query, and the replay of a restore fetches templates: each is answered
 //! under its own scope, and refused under the scope of the change feed. The
-//! case says it skipped and returns at once without `FERROTASK_E2E=1`.
+//! timer and the callback cases run their lane over the same client
+//! ([`judged`]). The case says it skipped and returns at once without
+//! `FERROTASK_E2E=1`.
 
 use ferrohealth_smart::scope::ScopeSet;
 use ferrotask_cdr::adapter::ItsRestCdr;
+use ferrotask_cdr::credentials::ServiceCdr;
 use ferrotask_cdr::error::{CdrError, Refusal};
 use ferrotask_engine::cdr::{CdrPort, TemplateId};
 use ferrotask_engine::change::poll as changes;
 use ferrotask_server::cdr::{background_cdr, service_cdr};
 use ferrotask_store::poll;
-use ferrotask_testkit::containers::{CdrOptions, cdr_with};
+use ferrotask_testkit::containers::{Cdr, CdrOptions, cdr_with};
 use ferrotask_testkit::issuer::{ISSUER, TestIssuer};
 use ferrotask_testkit::seed::{SeededEhr, TEMPLATE_ID};
 use wiremock::MockServer;
 
 use crate::executing::approve_setting;
 use crate::poll_identity_e2e::{deploy, granting};
-use crate::settings_e2e::{admitted, offered, seeded};
+use crate::settings_e2e::{Stores, admitted, offered, seeded};
 use crate::support::read_settings;
 
 /// FerroTASK's service identity.
 const SERVICE: &str = "ferrotask";
 
 /// The scopes the tokens at `authorization` were asked for, in order.
-async fn asked(authorization: &MockServer) -> Vec<String> {
+pub(crate) async fn asked(authorization: &MockServer) -> Vec<String> {
     authorization
         .received_requests()
         .await
@@ -45,6 +48,29 @@ async fn asked(authorization: &MockServer) -> Vec<String> {
                 .map(|(_, scope)| scope.into_owned())
         })
         .collect()
+}
+
+/// Restarts `cdr` with authentication on, and returns the background client
+/// of [`SERVICE`] over `stores` as `serve` builds it, with the token
+/// endpoint that grants each scope asked for; `None` when the CDR of the
+/// case `case` offers no such restart.
+pub(crate) async fn judged(
+    case: &str,
+    stores: &Stores,
+    cdr: &mut Cdr,
+) -> Option<(ServiceCdr, MockServer)> {
+    let issuer = TestIssuer::new().unwrap();
+    offered(case, cdr.restart_authenticated(&issuer, "", None).await)?;
+    approve_setting(
+        stores,
+        "cdr",
+        &format!(r#"{{"base_url":"{}"}}"#, cdr.base_url()),
+    )
+    .await;
+    let (authorization, identity) = granting(issuer, SERVICE).await;
+    let settings = read_settings(&stores.application).await;
+    let client = background_cdr(&identity, &settings, &stores.application).unwrap();
+    Some((client, authorization))
 }
 
 /// Makes each call a background lane makes through `port` on `person`, in
