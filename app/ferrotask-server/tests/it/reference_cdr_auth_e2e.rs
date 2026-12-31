@@ -43,7 +43,7 @@ use ferrotask_server::watch::Watches;
 use ferrotask_store::subject;
 use ferrotask_testkit::containers::{Cdr, CdrOptions, cdr_with};
 use ferrotask_testkit::issuer::{ISSUER, TestIssuer};
-use ferrotask_testkit::seed::{Plan, Seeder, TEMPLATE_ID};
+use ferrotask_testkit::seed::{Plan, Seeder};
 use ferrotask_testkit::tls::TlsMaterial;
 use openehr_its::rest::client::RetryPolicy;
 use rustls::pki_types::pem::PemObject as _;
@@ -55,7 +55,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::commit_e2e::{ARTEFACT, EXECUTION, execution, intend, template_shaped};
 use crate::executing::{approve_setting, kek_1, lookup};
 use crate::poll_identity_e2e::granting;
-use crate::settings_e2e::{admitted, offered, stores};
+use crate::settings_e2e::{Stores, admitted, offered, stores};
 use crate::support::read_settings;
 
 /// FerroTASK's service identity, and the change feed reader it is granted.
@@ -516,6 +516,27 @@ fn assert_composer_is_the_professional(composer: &Value) {
     );
 }
 
+/// The commit lane over `stores` at `cdr`, as `serve` builds it, its token
+/// endpoint granting the scopes the deployment page names as `issuer`; the
+/// endpoint lives as long as the lane is used.
+async fn commit_lane(stores: &Stores, cdr: &Cdr, issuer: TestIssuer) -> (CommitLane, MockServer) {
+    approve_setting(
+        stores,
+        "cdr",
+        &format!(r#"{{"base_url":"{}"}}"#, cdr.base_url()),
+    )
+    .await;
+    let (authorization, identity) = granting(issuer, SERVICE).await;
+    let lane = CommitLane::new(
+        stores.application.clone(),
+        read_settings(&stores.application).await,
+        (identity, CdrDeclaration::default()),
+        Arc::new(kek_1()),
+        crate::access::memory().0,
+    );
+    (lane, authorization)
+}
+
 #[tokio::test]
 async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_decision_record() {
     const CASE: &str =
@@ -572,21 +593,8 @@ async fn an_engine_commit_under_the_service_identity_names_its_agent_and_the_dec
     )
     .await
     .unwrap();
-    approve_setting(
-        &stores,
-        "cdr",
-        &format!(r#"{{"base_url":"{}"}}"#, cdr.base_url()),
-    )
-    .await;
     let reader = issuer.token(SERVICE, READ, &[], None).unwrap();
-    let (_authorization, identity) = granting(issuer, SERVICE).await;
-    let lane = CommitLane::new(
-        stores.application.clone(),
-        read_settings(&stores.application).await,
-        (identity, CdrDeclaration::default()),
-        Arc::new(kek_1()),
-        crate::access::memory().0,
-    );
+    let (lane, _authorization) = commit_lane(&stores, &cdr, issuer).await;
     let pass = lane.tick().await.unwrap();
     let Some(Ok(Ended::Commit(Outcome::Committed { version, .. }))) =
         pass.first().map(|ended| &ended.result)
