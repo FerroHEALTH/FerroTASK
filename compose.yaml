@@ -1746,7 +1746,7 @@ configs:
       task() {
         local uid
         for _ in $$(seq 60); do
-          expect "the patient's plan" "$$(ask nurse GET "$$REST/work_plan_execution/$$execution")" 200
+          expect "the patient's plan" "$$(ask nurse GET "$$REST/work_plan_execution/$$execution" -H 'Prefer: return=representation, resolve_refs')" 200
           grep -oE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' "$$work/answer" | sort -u > "$$work/uids"
           while read -r uid; do
             [ "$$(ask nurse GET "$$REST/task_execution/$$uid" < /dev/null)" = 200 ] || continue
