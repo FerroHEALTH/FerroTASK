@@ -17,8 +17,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ferrotask_store::journal::check::{Finding, check};
+use ferrotask_store::journal::check::{Finding, Restore, check};
+use ferrotask_store::journal::lift::{LiftError, read_sink};
 use ferrotask_store::journal::publish::{Outcome, PublishError, Published, SegmentPolicy, publish};
+use ferrotask_store::journal::replay::Keyring;
 use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::journal::{
     JournalError, JournalSigner, SigningRole, SinkHead, SinkView, Watch,
@@ -133,6 +135,18 @@ impl Lane {
         self.wake.notify_one();
     }
 
+    /// Takes `highest`, the sink's highest entry as a lift read it, in place
+    /// of what the process saw before, and wakes the publisher.
+    pub fn lifted(&self, highest: Option<SinkHead>) {
+        self.watch.reset(highest);
+        self.wake.notify_one();
+    }
+
+    /// Records that the sink could not be read.
+    pub fn sink_unread(&self) {
+        self.watch.unavailable();
+    }
+
     /// Enters safe mode for a restore an append found, allocated above the
     /// sink's highest entry the process last read, and returns the entry's
     /// sequence, or `None` when the store is in safe mode already.
@@ -160,6 +174,19 @@ impl Lane {
         }
     }
 
+    /// Reads the sink's highest entry into the process's view.
+    async fn read_highest(&self) -> Result<Option<SinkHead>, LaneError> {
+        let highest = match self.sink.highest_journal().await {
+            Ok(highest) => highest.map(|(seq, entry_hash)| SinkHead { seq, entry_hash }),
+            Err(error) => {
+                self.watch.unavailable();
+                return Err(LaneError::Sink(PublishError::Sink(error)));
+            }
+        };
+        self.watch.saw(highest);
+        Ok(highest)
+    }
+
     /// Runs the check of section 8.5, as a start and a scheduler tick do:
     /// reads the sink's highest entry and its newest head checkpoint,
     /// compares them and the cluster identity with the store, and enters
@@ -171,16 +198,16 @@ impl Lane {
     /// marks it unavailable, and [`LaneError::Journal`] when the store
     /// refuses.
     pub async fn check(&self) -> Result<Checked, LaneError> {
-        let highest = match self.sink.highest_journal().await {
-            Ok(highest) => highest.map(|(seq, entry_hash)| SinkHead { seq, entry_hash }),
-            Err(error) => {
-                self.watch.unavailable();
-                return Err(LaneError::Sink(PublishError::Sink(error)));
-            }
-        };
-        self.watch.saw(highest);
+        let highest = self.read_highest().await?;
         let newest = self.newest_head().await?;
-        let finding = check(self.store.pool(), highest, newest.as_ref()).await?;
+        let mut finding = check(self.store.pool(), highest, newest.as_ref()).await?;
+        if let Finding::Restore(Restore::JournalLost { published, .. }) = finding {
+            // Another process may have published it after the first read of the sink.
+            let again = self.read_highest().await?;
+            if again.is_some_and(|sink| sink.seq >= published) {
+                finding = Finding::Consistent;
+            }
+        }
         let mut entered = None;
         if let Finding::Restore(restore) = finding {
             if self.signer.role() != SigningRole::Application {
@@ -188,7 +215,7 @@ impl Lane {
             }
             tracing::error!(
                 ?restore,
-                "the store lost a change the sink holds; entering safe mode"
+                "the store and the journal sink do not hold the same changes; entering safe mode"
             );
             entered = self.enter_safe_mode().await?;
         }
@@ -232,12 +259,37 @@ impl Lane {
         })
     }
 
+    /// Reads the sink whole for the safe mode in effect, for the lift, under
+    /// the journal certificates `keys`.
+    ///
+    /// # Errors
+    ///
+    /// As [`read_sink`]: what of the sink refuses the lift, or why it was not
+    /// read.
+    pub async fn read_sink(&self, keys: &Keyring) -> Result<(), LiftError> {
+        read_sink(self.store.pool(), &self.sink, keys).await
+    }
+
+    /// Runs a pass, and in safe mode reads the sink whole after it, so the
+    /// reading holds what the pass published.
+    async fn step(&self, policy: SegmentPolicy, keys: &Keyring) -> Result<(), LaneError> {
+        let pass = self.pass(policy).await?;
+        if (matches!(pass.finding, Finding::SafeMode(_)) || pass.entered.is_some())
+            && let Err(error) = self.read_sink(keys).await
+        {
+            tracing::warn!(error = %error, "safe mode is not lifted yet");
+        }
+        Ok(())
+    }
+
     /// Runs a pass once the settings are read, then after each commit and
     /// each journal entry written, again after the `publish_interval` in
-    /// force when it failed, and once a minute at rest, until `stop` is set.
+    /// force when it failed, and once a minute at rest, until `stop` is set. In safe mode each pass
+    /// also reads the sink whole under the journal certificates `keys`.
     pub async fn follow(
         self: Arc<Self>,
         settings: Arc<SettingsCache>,
+        keys: Arc<Keyring>,
         mut stop: tokio::sync::watch::Receiver<bool>,
     ) {
         let Some(written) = Wake::after_first_read(
@@ -255,8 +307,8 @@ impl Lane {
                 settings.in_force(|groups| groups.journal.publish_interval_seconds),
             ));
             let rest = match settings.current() {
-                Ok(snapshot) => match self.pass(policy(snapshot.groups())).await {
-                    Ok(_) => REST,
+                Ok(snapshot) => match self.step(policy(snapshot.groups()), &keys).await {
+                    Ok(()) => REST,
                     Err(error) => {
                         tracing::warn!(error = %error, backlog = true, "the journal pass failed");
                         interval
@@ -340,6 +392,18 @@ impl Lane {
     }
 }
 
+/// The keyring of one key invented for a test that verifies nothing.
+#[cfg(test)]
+pub(crate) fn invented_keyring() -> Arc<Keyring> {
+    let key = ferrohealth_openpgp_pq::key::Key::generate(&["journal-test"]).unwrap();
+    let certificate = key.certificate().clone();
+    Arc::new(Keyring::new(
+        certificate.clone(),
+        certificate.clone(),
+        certificate,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -353,6 +417,10 @@ mod tests {
         let cache = SettingsCache::unread().await;
         let lane = Lane::invented(cache.store());
         let (stopping, stop) = tokio::sync::watch::channel(false);
-        assert_waits_for_the_first_read(&cache, &stopping, lane.follow(Arc::clone(&cache), stop));
+        assert_waits_for_the_first_read(
+            &cache,
+            &stopping,
+            lane.follow(Arc::clone(&cache), super::invented_keyring(), stop),
+        );
     }
 }

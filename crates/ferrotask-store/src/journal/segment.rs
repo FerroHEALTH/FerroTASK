@@ -19,13 +19,14 @@ use sqlx::{AssertSqlSafe, PgPool};
 
 use crate::clock;
 use crate::journal::publish::{PublishError, Published, SegmentPolicy, publish};
-use crate::journal::replay::{Below, Keyring, Refusal, verify};
+use crate::journal::replay::{self, Below, Keyring, Refusal, verify};
 use crate::journal::{
-    Appended, EntryType, Frame, JournalError, JournalSigner, SigningRole, SinkView, append,
+    Appended, EntryType, Frame, JournalError, JournalSigner, SigningRole, SinkView, above, advance,
+    append, head, write,
 };
 use crate::signed_time::SignedTime;
 use crate::sink::Sink;
-use crate::sink::record::Record;
+use crate::sink::record::{JournalRecord, Record};
 
 /// A segment command that failed.
 #[derive(Debug, thiserror::Error)]
@@ -177,6 +178,49 @@ pub async fn anchor(
     })
 }
 
+/// Writes a segment anchor and the state checkpoint after it inside `tx`,
+/// for a journal that begins again with them in an empty sink, and returns
+/// the anchor's sequence.
+///
+/// # Errors
+///
+/// As [`anchor`].
+pub(crate) async fn begin_again(
+    tx: &mut sqlx::PgConnection,
+    signer: &dyn JournalSigner,
+    policy: SegmentPolicy,
+) -> Result<i64, PublishError> {
+    let opened = SignedTime::try_from(clock::now(&mut *tx).await?)?;
+    let entry = serde_json::value::to_raw_value(&AnchorEntry {
+        kind: EntryType::SegmentAnchor.name().to_owned(),
+        opened_at: opened,
+        retain_until: policy.retain_until(opened)?,
+        previous_first_seq: None,
+        checkpoint_root: None,
+    })
+    .map_err(JournalError::Frame)?;
+    let anchor = write_above(tx, signer, &entry).await?;
+    let state = checkpoint(tx).await?;
+    write_above(tx, signer, &state).await?;
+    Ok(anchor)
+}
+
+/// Writes `entry` above every entry the store holds, and returns its
+/// sequence.
+async fn write_above(
+    tx: &mut sqlx::PgConnection,
+    signer: &dyn JournalSigner,
+    entry: &RawValue,
+) -> Result<i64, JournalError> {
+    let head = head(tx).await?;
+    let slot = above(tx, &head, None).await?;
+    let entry_hash = write(tx, signer, &slot, head.current, entry).await?;
+    if slot.advances {
+        advance(tx, slot.seq, &entry_hash, head.current).await?;
+    }
+    Ok(slot.seq)
+}
+
 /// Returns the first journal sequence of the sink's newest segment: its
 /// segment anchor, or the first entry when no anchor was published yet.
 async fn newest_segment_first_seq(sink: &Sink) -> Result<Option<i64>, PublishError> {
@@ -255,8 +299,27 @@ pub struct Verified {
 ///
 /// Returns the [`ChainError`] of the first break.
 pub fn verify_chain(records: &[Record], keys: &Keyring) -> Result<Verified, ChainError> {
+    walk(records, keys, |_, _| false, |_, _| Ok(()))
+}
+
+/// Verifies the remaining journal chain of `records` under `keys`, as
+/// [`verify_chain`] does, and gives `each` verified entry with its record.
+///
+/// `accepts` says whether the walk goes on past an entry that does not
+/// verify. The entries around it still have to chain to it.
+///
+/// # Errors
+///
+/// Returns the [`ChainError`] of the first break, or the one `each` returns.
+pub(crate) fn walk(
+    records: &[Record],
+    keys: &Keyring,
+    mut accepts: impl FnMut(&JournalRecord, Refusal) -> bool,
+    mut each: impl FnMut(&JournalRecord, &replay::Verified) -> Result<(), ChainError>,
+) -> Result<Verified, ChainError> {
     let mut previous: Option<(i64, [u8; 32])> = None;
     let mut segment_first: Option<i64> = None;
+    let mut segment_known = true;
     let mut first_seq = None;
     let mut checkpoint = None;
     for record in records {
@@ -276,10 +339,23 @@ pub fn verify_chain(records: &[Record], keys: &Keyring) -> Result<Verified, Chai
                 found: journal.seq,
             });
         }
-        let verified = verify(journal, below, keys).map_err(|refusal| ChainError::Refused {
-            seq: journal.seq,
-            refusal,
-        })?;
+        let verified = match verify(journal, below, keys) {
+            Ok(verified) => verified,
+            Err(refusal) if accepts(journal, refusal) => {
+                // NOTE: no specification governs this: our own design; an entry that does not verify may be a segment anchor, so the next anchor has no segment to name.
+                segment_known = false;
+                first_seq.get_or_insert(journal.seq);
+                previous = Some((journal.seq, journal.entry_hash));
+                continue;
+            }
+            Err(refusal) => {
+                return Err(ChainError::Refused {
+                    seq: journal.seq,
+                    refusal,
+                });
+            }
+        };
+        each(journal, &verified)?;
         let is_anchor = verified.kind == EntryType::SegmentAnchor;
         if first_seq.is_none() && journal.seq != 1 && !is_anchor {
             return Err(ChainError::NoAnchor(journal.seq));
@@ -290,7 +366,8 @@ pub fn verify_chain(records: &[Record], keys: &Keyring) -> Result<Verified, Chai
                     seq: journal.seq,
                     refusal: Refusal::Frame,
                 })?;
-            if let Some(found) = segment_first
+            if segment_known
+                && let Some(found) = segment_first
                 && named.previous_first_seq != Some(found)
             {
                 return Err(ChainError::MissingSegment {
@@ -300,6 +377,7 @@ pub fn verify_chain(records: &[Record], keys: &Keyring) -> Result<Verified, Chai
                 });
             }
             segment_first = Some(journal.seq);
+            segment_known = true;
         }
         if verified.kind == EntryType::StateCheckpoint {
             checkpoint = Some((journal.seq, verified.entry));

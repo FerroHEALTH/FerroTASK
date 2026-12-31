@@ -69,15 +69,20 @@ async fn erasure_replay(settings: Settings) -> Result<ExitCode, Failure> {
         journal: journal_settings,
         ..
     } = settings;
+    let certificates =
+        crate::required(keys.journal_certificates, "keys.journal_certificates_file")?;
     let (key, sink) = journal_parts(keys.journal, journal_settings.sink)?;
     let (store, lane) = journal::privacy_lane(stores.privacy.as_ref(), key, sink).await?;
     let ran = async {
         let policy = journal::passed(&store, &lane, "replay").await?;
+        let named = ferrotask_store::journal::lift::erasures_of(lane.sink(), &certificates)
+            .await
+            .map_err(|error| Failure::from(error).with_context("the erasure replay failed"))?;
         let journal = Journal {
             signer: lane.signer(),
             view: lane.view(),
         };
-        let replayed = ferrotask_store::erasure_replay::erasure_replay(store.pool(), journal)
+        let replayed = ferrotask_store::erasure_replay::erasure_replay(store.pool(), journal, &named)
             .await
             .map_err(|error| Failure::from(error).with_context("the erasure replay failed"))?;
         lane.pass(policy).await.map_err(|error| {

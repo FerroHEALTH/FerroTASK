@@ -468,9 +468,10 @@ async fn an_erasure_replayed_after_a_restore_ends_the_member_again() {
         "the restore lost it"
     );
 
-    let replayed = ferrotask_store::erasure_replay::erasure_replay(case.privacy.pool(), journal())
-        .await
-        .unwrap();
+    let replayed =
+        ferrotask_store::erasure_replay::erasure_replay(case.privacy.pool(), journal(), &[])
+            .await
+            .unwrap();
     assert_eq!(
         vec![key_id],
         replayed.erased,

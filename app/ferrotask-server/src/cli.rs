@@ -228,6 +228,26 @@ pub enum JournalCommand {
     /// `store.url_file` names the signer's credential and `keys.journal_file`
     /// the signer journal key. The sink is authoritative.
     ResolveFork,
+    /// Says what the journal sink cannot say: from when it lacks this store's
+    /// entries, when it is empty or an older copy, and which of its entries do
+    /// not verify. Runs as the signer role. With `--apply` the named person
+    /// accepts that: a patient erased between that time and now can be read
+    /// again, and stays readable until you find the request in your own
+    /// register and run it again. A request that is not in your register is
+    /// not found, and FerroTASK does not check that you ran them before the
+    /// lift. The name and the reason are kept in the journal.
+    AcceptGap {
+        /// Accept it, and begin the journal again where the sink lacks entries.
+        #[arg(long)]
+        apply: bool,
+        /// Who decided, the privacy officer as a rule. `FerroTASK` records what
+        /// is typed and does not verify it.
+        #[arg(long, value_name = "NAME")]
+        by: String,
+        /// Why it is accepted.
+        #[arg(long, value_name = "TEXT")]
+        reason: String,
+    },
 }
 
 /// The jobs of `ferrotask retention`.

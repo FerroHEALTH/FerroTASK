@@ -25,7 +25,7 @@ use ferrotask_store::approval::{Approval, Enabling, Withdrawal, approve, enable,
 use ferrotask_store::artefact::{ApprovalState, state, withdrawn};
 use ferrotask_store::contest::{self, Contesting, Outcome, Output, Reviewing};
 use ferrotask_store::decision::{self, NewRecord};
-use ferrotask_store::journal::replay::Replayed;
+use ferrotask_store::journal::replay::{Keyring, Replayed};
 use ferrotask_store::store::Store;
 use ferrotask_store::subject;
 use ferrotask_store::user_mapping::{self, Proposal};
@@ -36,7 +36,7 @@ use crate::deploy_e2e::run_sql;
 use crate::executing::{kek, lookup};
 use crate::recovery_e2e::stub_adapter;
 use crate::restore_drill_e2e::{
-    POLICY, anchored, count, file_sink, keyring, kinds, privacy_key, signer,
+    POLICY, anchored, certified, count, file_sink, kinds, privacy_key, signer,
 };
 use crate::restored::{copy, maintenance, restore};
 use crate::settings_e2e::{Stores, admin, admitted, seeded};
@@ -63,35 +63,34 @@ where
 }
 
 /// Restores the copy, anchors the restore and replays the window; returns
-/// what each entry did and the lane, still in safe mode.
-async fn replayed(stores: &Stores) -> (Vec<Replayed>, Arc<Lane>) {
+/// what each entry did, and the lane, still in safe mode, with the certificates
+/// of its journal.
+async fn replayed(stores: &Stores) -> (Vec<Replayed>, (Arc<Lane>, Arc<Keyring>)) {
     let signer = signer();
+    let certificates = certified(&privacy_key(), &signer);
     let lane = anchored(stores, &signer).await;
     let server = MockServer::start().await;
     let mut done = None;
     let report = replay_window(
         &stores.application,
         &file_sink(stores),
-        &keyring(&privacy_key(), &signer),
+        &certificates,
         &stub_adapter(&server),
         &mut done,
     )
     .await
     .unwrap()
     .expect("the window holds the changes");
-    (kinds(&report), lane)
+    (kinds(&report), (lane, certificates))
 }
 
 /// Lifts safe mode once the window is replayed.
-async fn lift(stores: &Stores, lane: &Arc<Lane>) {
-    HaltService::new(
-        stores.application.clone(),
-        Arc::clone(lane),
-        crate::access::memory().0,
-    )
-    .lift_safe_mode(&admin("admin-1"))
-    .await
-    .unwrap();
+async fn lift(stores: &Stores, (lane, keys): (Arc<Lane>, Arc<Keyring>)) {
+    lane.read_sink(&keys).await.unwrap();
+    HaltService::new(stores.application.clone(), lane, crate::access::memory().0)
+        .lift_safe_mode(&admin("admin-1"))
+        .await
+        .unwrap();
 }
 
 /// The content hash of the drill's plan, the SHA-256 of its canonical bytes.
@@ -231,7 +230,7 @@ async fn an_approval_a_grant_withdrawal_and_a_user_mapping_retirement_hold_again
         "the restored store lost the approval"
     );
     drop(connection);
-    let (kinds, lane) = replayed(&stores).await;
+    let (kinds, journal) = replayed(&stores).await;
     assert_eq!(vec![Replayed::Applied; 3], kinds);
     let mut connection = stores.application.pool().acquire().await.unwrap();
     assert_eq!(
@@ -251,7 +250,7 @@ async fn an_approval_a_grant_withdrawal_and_a_user_mapping_retirement_hold_again
         "the retirement holds again"
     );
     drop(connection);
-    lift(&stores, &lane).await;
+    lift(&stores, journal).await;
 }
 
 #[tokio::test]
@@ -321,7 +320,7 @@ async fn a_contest_and_its_outcome_hold_again() {
         count(&stores, "SELECT count(*) FROM contest").await,
         "the restored store lost the contest"
     );
-    let (kinds, lane) = replayed(&stores).await;
+    let (kinds, journal) = replayed(&stores).await;
     assert_eq!(vec![Replayed::Applied; 2], kinds);
     assert_eq!(
         1,
@@ -339,5 +338,5 @@ async fn a_contest_and_its_outcome_hold_again() {
         "the statement joins the decision record again"
     );
     drop(connection);
-    lift(&stores, &lane).await;
+    lift(&stores, journal).await;
 }

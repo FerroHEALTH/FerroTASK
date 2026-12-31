@@ -25,6 +25,7 @@ use ferrotask_server::settings::service::{Committed, Refusal, SettingsService};
 use ferrotask_server::settings::snapshot::{SettingsCache, Unavailable};
 use ferrotask_store::chain::{self, Link};
 use ferrotask_store::history;
+use ferrotask_store::journal::replay::Keyring;
 use ferrotask_store::journal::{JournalSigner, SigningRole};
 use ferrotask_store::settings::MIGRATE;
 use ferrotask_store::settings::current_in;
@@ -136,6 +137,22 @@ pub(crate) fn key() -> &'static Key {
     KEY.get_or_init(|| {
         Key::generate(&["FerroTASK application journal key <journal@ferrotask.invalid>"]).unwrap()
     })
+}
+
+/// The journal certificates of a case whose sink holds entries under [`key`]
+/// alone: the other two roles' keys sign nothing in it.
+pub(crate) fn certificates() -> Arc<Keyring> {
+    let other = |role| {
+        Key::generate(&[ferrotask_server::config::keys::journal_user_id(role).as_str()])
+            .unwrap()
+            .certificate()
+            .clone()
+    };
+    Arc::new(Keyring::new(
+        key().certificate().clone(),
+        other(SigningRole::Privacy),
+        other(SigningRole::Signer),
+    ))
 }
 
 pub(crate) fn journal() -> Arc<JournalKey> {

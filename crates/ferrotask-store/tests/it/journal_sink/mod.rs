@@ -15,9 +15,10 @@ use ferrohealth_openpgp_pq::key::Key;
 use ferrohealth_openpgp_pq::mode::Mode;
 use ferrotask_store::journal::check::{Finding, Restore, check};
 use ferrotask_store::journal::fork::resolve_fork;
+use ferrotask_store::journal::lift::{LiftError, Lifted, erasures_of, lift_safe_mode, read_sink};
 use ferrotask_store::journal::publish::{Outcome, SegmentPolicy, publish};
 use ferrotask_store::journal::replay::{Keyring, Refusal, ReplayError, Replayed, Report, replay};
-use ferrotask_store::journal::safe_mode::{enter_safe_mode, lift_safe_mode};
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::journal::segment::{ChainError, anchor, verify_chain};
 use ferrotask_store::journal::{
     Appended, JournalError, JournalSigner, SigningRole, SinkHead, SinkView, append,
@@ -122,6 +123,22 @@ pub(crate) fn sink() -> (TempDir, Sink) {
     let directory = tempfile::tempdir().unwrap();
     let sink = Sink::File(FileSink::new(directory.path()));
     (directory, sink)
+}
+
+/// Reads `sink` whole under [`keyring`], as a server does by itself, then
+/// lifts safe mode under the application's key.
+pub(crate) async fn lift(store: &Store, sink: &Sink) -> Result<Lifted, LiftError> {
+    lift_under(store, sink, &keyring()).await
+}
+
+/// As [`lift`], with the sink read under `keys`.
+pub(crate) async fn lift_under(
+    store: &Store,
+    sink: &Sink,
+    keys: &Keyring,
+) -> Result<Lifted, LiftError> {
+    read_sink(store.pool(), sink, keys).await?;
+    lift_safe_mode(store.pool(), sink, application(), "operator").await
 }
 
 /// A settings step entry the replay can apply.
@@ -245,6 +262,8 @@ async fn replayed(pool: &sqlx::PgPool, sink: &Sink) -> Result<Report, ReplayErro
 }
 
 mod forks;
+mod gap;
+mod lift;
 mod made_at;
 mod pre_bump;
 mod publisher;

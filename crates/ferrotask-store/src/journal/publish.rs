@@ -255,6 +255,18 @@ async fn place(
         Against::Fork => return Ok(Placed::Fork),
         Against::Absent => {}
     }
+    put(sink, record, policy, tx).await?;
+    Ok(Placed::Appended)
+}
+
+/// Appends `record` to the sink, opening the segment a segment anchor names
+/// and a first segment when the sink has none.
+pub(crate) async fn put(
+    sink: &Sink,
+    record: &JournalRecord,
+    policy: SegmentPolicy,
+    tx: &mut sqlx::PgConnection,
+) -> Result<(), PublishError> {
     let frame: Frame<'_> = serde_json::from_slice(&record.entry)
         .map_err(|error| PublishError::Journal(JournalError::Frame(error)))?;
     if EntryType::of(frame.entry)? == EntryType::SegmentAnchor {
@@ -274,5 +286,5 @@ async fn place(
         .await?;
     }
     sink.append(&Record::Journal(record.clone())).await?;
-    Ok(Placed::Appended)
+    Ok(())
 }

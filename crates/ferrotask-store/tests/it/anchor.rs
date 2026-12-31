@@ -14,9 +14,10 @@ use ferrohealth_openpgp_pq::mode::Mode;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::anchor::{self, RecordSigner};
 use ferrotask_store::history::{self, Body, Record};
+use ferrotask_store::journal::JournalError;
 use ferrotask_store::journal::check::{self, Restore};
-use ferrotask_store::journal::safe_mode::lift_safe_mode;
-use ferrotask_store::journal::{JournalError, SinkView};
+use ferrotask_store::journal::lift::LiftError;
+use ferrotask_store::journal::safe_mode::enter_safe_mode;
 use ferrotask_store::signed_time::SignedTime;
 use ferrotask_store::sink::Sink;
 use ferrotask_store::sink::file::FileSink;
@@ -446,26 +447,6 @@ async fn the_journal_check_finds_a_chain_cut_behind_the_newest_published_checkpo
             .unwrap(),
         "the cut chain is a restore"
     );
-    let view = SinkView {
-        highest: None,
-        writable: true,
-    };
-    let refused = lift_safe_mode(
-        application.pool(),
-        crate::support::signer().as_ref(),
-        view,
-        "operator",
-        Some(&newest),
-    )
-    .await
-    .unwrap_err();
-    assert!(
-        matches!(
-            refused,
-            JournalError::HeadsMissing(Restore::HeadsMissing { .. })
-        ),
-        "safe mode is not left while the head is missing: {refused:?}"
-    );
 
     // A restore epoch that supersedes the checkpoint takes it out of the
     // comparison.
@@ -502,5 +483,43 @@ async fn the_journal_check_finds_a_chain_cut_behind_the_newest_published_checkpo
         check::check(application.pool(), None, Some(&stranger))
             .await
             .unwrap()
+    );
+}
+
+#[tokio::test]
+async fn safe_mode_is_not_left_while_the_store_lacks_a_published_chain_head() {
+    if !admitted("safe_mode_is_not_left_while_the_store_lacks_a_published_chain_head") {
+        return;
+    }
+    let (postgres, owner) = migrated().await;
+    let application = login_as(&postgres, &owner, "ferrotask_application").await;
+    let signer = login_as(&postgres, &owner, "ferrotask_signer").await;
+    append(&application, FIRST, 3).await;
+    let directory = tempfile::tempdir().unwrap();
+    let sink = sink(directory.path()).await;
+    anchor::checkpoint(signer.pool(), &TestKey::new())
+        .await
+        .unwrap();
+    anchor::publish(signer.pool(), &sink).await.unwrap();
+    run(
+        &owner,
+        format!("DELETE FROM history WHERE instance_id = '{FIRST}' AND seq = 3"),
+    )
+    .await
+    .unwrap();
+    enter_safe_mode(application.pool(), crate::journal_sink::application(), None)
+        .await
+        .unwrap()
+        .expect("the store enters safe mode");
+
+    let refused = crate::journal_sink::lift(&application, &sink)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            LiftError::Journal(JournalError::HeadsMissing(Restore::HeadsMissing { .. }))
+        ),
+        "safe mode is not left while the head is missing: {refused:?}"
     );
 }

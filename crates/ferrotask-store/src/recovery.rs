@@ -284,6 +284,59 @@ pub struct Report {
     pub lost_executions: Vec<Uuid>,
     /// The outbox rows a fork record superseded.
     pub superseded: Vec<Superseded>,
+    /// The gaps of the journal accepted since safe mode was entered.
+    pub accepted_gaps: Vec<AcceptedGap>,
+    /// The last reading of the whole sink, `None` before the first.
+    pub sink_read: Option<SinkRead>,
+}
+
+/// What a reading of the whole sink found for the lift.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SinkRead {
+    /// The sink's highest journal entry then, `None` for an empty sink.
+    pub highest: Option<i64>,
+    /// Why it refuses the lift, when it does.
+    pub refusal: Option<String>,
+}
+
+/// A gap of the journal a person accepted with `journal accept-gap`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcceptedGap {
+    /// The acceptance's sequence.
+    pub seq: i64,
+    /// Who accepted it, as typed.
+    pub accepted_by: String,
+    /// Why.
+    pub reason: String,
+    /// From when nothing says what was erased, RFC 3339 in UTC, when the sink
+    /// lacked entries.
+    pub silent_from: Option<String>,
+}
+
+/// Returns the gaps accepted at or after the entry `since`, in order.
+async fn accepted_gaps(
+    connection: &mut PgConnection,
+    since: i64,
+) -> Result<Vec<AcceptedGap>, RecoveryError> {
+    let rows: Vec<(i64, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT seq, body ->> 'accepted_by', body ->> 'reason', body ->> 'silent_from' FROM ( \
+           SELECT seq, convert_from(entry, 'UTF8')::jsonb -> 'entry' AS body FROM journal_outbox \
+           WHERE superseded_by IS NULL AND signing_role = 'signer' AND seq >= $1) signed \
+         WHERE body ->> 'type' = $2 ORDER BY seq",
+    )
+    .bind(since)
+    .bind(crate::journal::EntryType::GapAccepted.name())
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(seq, accepted_by, reason, silent_from)| AcceptedGap {
+            seq,
+            accepted_by,
+            reason,
+            silent_from,
+        })
+        .collect())
 }
 
 /// Returns the artefact uploads the replay of the safe mode `safe_mode_id`
@@ -306,6 +359,21 @@ async fn changed_opt(
                 .map_err(|_not_32| sqlx::Error::Decode("an artefact hash is 32 bytes".into()))
         })
         .collect::<Result<Vec<_>, _>>()?)
+}
+
+/// Returns the last reading of the whole sink in the safe mode
+/// `safe_mode_id`.
+async fn sink_read(
+    connection: &mut PgConnection,
+    safe_mode_id: i64,
+) -> Result<Option<SinkRead>, RecoveryError> {
+    Ok(sqlx::query_as::<_, (Option<i64>, Option<String>)>(
+        "SELECT highest_seq, refusal FROM sink_reading WHERE safe_mode_id = $1",
+    )
+    .bind(safe_mode_id)
+    .fetch_optional(&mut *connection)
+    .await?
+    .map(|(highest, refusal)| SinkRead { highest, refusal }))
 }
 
 /// Returns what the recomputation of the timers of the safe mode
@@ -423,5 +491,7 @@ pub async fn report(pool: &PgPool) -> Result<Option<Report>, RecoveryError> {
         changed_opt_artefacts,
         lost_executions,
         superseded,
+        accepted_gaps: accepted_gaps(&mut connection, mode.journal_seq).await?,
+        sink_read: sink_read(&mut connection, mode.id).await?,
     }))
 }

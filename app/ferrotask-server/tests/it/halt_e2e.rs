@@ -212,6 +212,14 @@ async fn safe_mode_after_a_restore_lifts_only_once_the_restore_epoch_is_written(
         return;
     }
     let stores = seeded().await;
+    let key = SignerKey(
+        ferrohealth_openpgp_pq::key::Key::generate(&[
+            "FerroTASK signer <signer@ferrotask.invalid>",
+        ])
+        .unwrap(),
+    );
+    let privacy = crate::restore_drill_e2e::privacy_key();
+    let keys = crate::restore_drill_e2e::certified(&privacy, &key);
     let halts = service(&stores);
     let lane = stores.lane(&stores.application);
     enter_safe_mode(
@@ -224,12 +232,6 @@ async fn safe_mode_after_a_restore_lifts_only_once_the_restore_epoch_is_written(
     let refused = halts.lift_safe_mode(&admin("admin-1")).await.unwrap_err();
     assert!(matches!(refused, Refusal::EpochPending), "{refused:?}");
 
-    let key = SignerKey(
-        ferrohealth_openpgp_pq::key::Key::generate(&[
-            "FerroTASK signer <signer@ferrotask.invalid>",
-        ])
-        .unwrap(),
-    );
     let sink = ferrotask_store::sink::Sink::File(ferrotask_store::sink::file::FileSink::new(
         stores.sink.path(),
     ));
@@ -240,6 +242,7 @@ async fn safe_mode_after_a_restore_lifts_only_once_the_restore_epoch_is_written(
     ferrotask_store::restore::restore_anchor(stores.owner.pool(), &sink, &key, &key, policy)
         .await
         .unwrap();
+    lane.read_sink(&keys).await.unwrap();
     halts.lift_safe_mode(&admin("admin-1")).await.unwrap();
     assert!(
         !halts.in_force().await.unwrap().safe_mode,
