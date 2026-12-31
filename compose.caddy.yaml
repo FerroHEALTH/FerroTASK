@@ -240,7 +240,7 @@ configs:
         "token_endpoint_auth_method": "none",
         "grant_types": ["authorization_code"],
         "redirect_uris": ["https://ferrotask-demo.example/callback"],
-        "scope": "user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus user/task-*.rus __ferroehr.platform user/composition-*.cr user/template-*.r user/aql-*.crs",
+        "scope": "user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus user/task-*.rus __ferroehr.platform user/composition-*.cr user/template-*.cr user/aql-*.crs",
         "resources": ["https://${FERROTASK_HOST:-localhost}/", "https://localhost:8082/ferroehr/rest/openehr/v1"],
         "first_party": true
       }

@@ -283,7 +283,8 @@ jobs:
             || { echo "::error::the demonstration started $started plans, then $(rounds)"; exit 1; }
           # The invented patient's plan: the nurse finished the task that writes,
           # its note is read back from FerroEHR, and the last task is open.
-          for line in "finishes the task that writes the note" "the call is open" "read back from FerroEHR"; do
+          for line in "without the scope for the record the note is refused" "finishes the task that writes the note" \
+            "the call is open" "the record names the nurse" "read back from FerroEHR"; do
             docker compose --profile family logs --no-color demo | grep -F "$line" \
               || { docker compose --profile family logs demo ferrotask ferroehr; echo "::error::the patient's plan stopped before: $line"; exit 1; }
           done
@@ -307,6 +308,14 @@ jobs:
             exit 1
           fi
           echo "the poll found the change at FerroEHR"
+          # FerroEHR's access log names the person and, in the credential's
+          # delegation, the server that wrote for them.
+          written="$(docker compose --profile family exec -T ferroehr-postgres psql -U postgres -d ferroehr -tAc \
+            "SELECT s.content::jsonb -> 'accessor' FROM audit.access_log_entry e JOIN audit.access_log_shared s ON s.digest = e.shared
+             WHERE e.content LIKE '%COMPOSITION%' AND s.content::jsonb #>> '{accessor,delegation}' IS NOT NULL")"
+          echo "$written"
+          jq -se 'length > 0 and all(.[]; (.party.name == "Example Nurse") and any(.delegation[]; .client_id == "ferrotask" or .subject == "ferrotask"))' <<< "$written" \
+            || { echo "::error::the access log does not name the nurse and the server"; exit 1; }
           # Log out goes through FerroSMART and ends on the console's own page.
           if ! bash scripts/release/quickstart-sign-in.sh out http://localhost:3000 https://localhost:8081 \
             http://localhost:8085 http://localhost:8180/realms/ferrotask "$ca" "$jar"; then

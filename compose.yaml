@@ -975,6 +975,7 @@ services:
       FERROSMART__FERROSMART__ROLE__1__SCOPES__2: user/admin-change_request.cruds
       # The same role administers the CDR, under its own scope.
       FERROSMART__FERROSMART__ROLE__1__SCOPES__3: __ferroehr.platform
+      FERROSMART__FERROSMART__ROLE__1__SCOPES__4: user/template-*.c
       # The realm role `author` loads, deploys and starts work plans.
       FERROSMART__FERROSMART__ROLE__2__NAME: author
       FERROSMART__FERROSMART__ROLE__2__SCOPES__0: user/plan-*.crus
@@ -1301,7 +1302,7 @@ configs:
         "token_endpoint_auth_method": "none",
         "grant_types": ["authorization_code"],
         "redirect_uris": ["https://ferrotask-demo.example/callback"],
-        "scope": "user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus user/task-*.rus __ferroehr.platform user/composition-*.cr user/template-*.r user/aql-*.crs",
+        "scope": "user/admin-operator.r user/admin-setting.r user/admin-change_request.cruds user/plan-*.crus user/execution-*.crus user/task-*.rus __ferroehr.platform user/composition-*.cr user/template-*.cr user/aql-*.crs",
         "resources": ["http://localhost:8080/", "https://localhost:8082/ferroehr/rest/openehr/v1"],
         "first_party": true
       }
@@ -1423,7 +1424,7 @@ configs:
       trap 'rm -rf "$$work"' EXIT
       . /person.sh
       # What sets the people and the server up at FerroEHR, and what opens a patient's EHR.
-      readonly ADMINISTRATOR="__ferroehr.platform"
+      readonly ADMINISTRATOR="__ferroehr.platform user/template-*.c"
       readonly CLINICAL="user/composition-*.cr"
 
       # subject PERSON: the FerroSMART subject PERSON's token names.
@@ -1797,7 +1798,8 @@ configs:
       }
 
       reference="{\"_type\":\"PARTY_REF\",\"namespace\":\"$$PATIENTS\",\"type\":\"PERSON\",\"id\":{\"_type\":\"GENERIC_ID\",\"value\":\"$$PATIENT\",\"scheme\":\"local\"}}"
-      sign_in nurse "$$SERVER/" "user/execution-*.crus user/task-*.rus user/composition-*.cr user/template-*.r user/aql-*.crs"
+      readonly NURSE="user/execution-*.crus user/task-*.rus user/composition-*.cr user/template-*.r user/aql-*.crs"
+      sign_in nurse "$$SERVER/" "$$NURSE"
       json "{\"definition\":{\"_type\":\"DEFINITION_ID\",\"value\":\"$$FOLLOW_UP\"},\"time_zone\":\"Etc/UTC\",\"subject\":{\"_type\":\"PARTY_SELF\",\"external_ref\":$$reference},\"parameters\":[{\"name\":\"patient\",\"type\":\"PARTY_REF\",\"value\":$$reference}]}"
       expect "the patient's plan" "$$(sent nurse POST "$$REST/work_plan_execution" -H "openehr-ehr-id: $$EHR" -H 'Prefer: return=minimal')" 201
       execution="$$(header location)"
@@ -1819,6 +1821,13 @@ configs:
       root() { printf '"archetype_details":{"_type":"ARCHETYPED","archetype_id":{"_type":"ARCHETYPE_ID","value":"%s"}%s,"rm_version":"1.1.0"}' "$$1" "$${2-}"; }
       composition="{\"_type\":\"COMPOSITION\",$$(named 'Follow-up note' openEHR-EHR-COMPOSITION.example_follow_up.v1),$$(root openEHR-EHR-COMPOSITION.example_follow_up.v1 ',"template_id":{"_type":"TEMPLATE_ID","value":"example.follow_up_note.v1"}'),\"language\":$$(coded ISO_639-1 en),\"territory\":$$(coded ISO_3166-1 NL),\"category\":{\"_type\":\"DV_CODED_TEXT\",\"value\":\"event\",\"defining_code\":$$(coded openehr 433)},\"composer\":{\"_type\":\"PARTY_IDENTIFIED\",\"name\":\"Example Nurse\"},\"context\":{\"_type\":\"EVENT_CONTEXT\",\"start_time\":{\"_type\":\"DV_DATE_TIME\",\"value\":\"$${note##* }\"},\"setting\":{\"_type\":\"DV_CODED_TEXT\",\"value\":\"other care\",\"defining_code\":$$(coded openehr 238)}},\"content\":[{\"_type\":\"EVALUATION\",$$(named Note openEHR-EHR-EVALUATION.example_note.v1),$$(root openEHR-EHR-EVALUATION.example_note.v1),\"language\":$$(coded ISO_639-1 en),\"encoding\":$$(coded IANA_character-sets UTF-8),\"subject\":{\"_type\":\"PARTY_SELF\"},\"data\":{\"_type\":\"ITEM_TREE\",$$(named Tree at0001),\"items\":[{\"_type\":\"ELEMENT\",$$(named 'Note text' at0002),\"value\":{\"_type\":\"DV_TEXT\",\"value\":\"$$note\"}}]}}]}"
       json "{\"transition\":\"finish\",\"composition\":$$composition}"
+      # A person whose access leaves the record out writes nothing to it.
+      sign_in nurse "$$SERVER/" "user/execution-*.crus user/task-*.rus"
+      expect "the note of a person without the scope" "$$(sent nurse POST "$$(cat "$$work/task")/transition" -H "If-Match: $$tag")" 403 502
+      echo "demo: without the scope for the record the note is refused: $$(tr -d '\n' < "$$work/answer" | head -c 400)"
+      sign_in nurse "$$SERVER/" "$$NURSE"
+      task note underway
+      tag="$$(header etag)"
       expect "the note's end" "$$(sent nurse POST "$$(cat "$$work/task")/transition" -H "If-Match: $$tag")" 201
       echo "demo: nurse finishes the task that writes the note"
 
@@ -1827,8 +1836,10 @@ configs:
 
       sign_in nurse "$$CDR" "user/aql-*.s user/composition-*.r"
       expect "the note at FerroEHR" "$$(ask nurse GET "$$CDR/query/aql" -G \
-        --data-urlencode "q=SELECT n/data[at0001]/items[at0002]/value/value AS note, v/commit_audit/time_committed/value AS committed FROM EHR e[ehr_id/value='$$EHR'] CONTAINS VERSION v CONTAINS COMPOSITION c CONTAINS EVALUATION n[openEHR-EHR-EVALUATION.example_note.v1]")" 200
+        --data-urlencode "q=SELECT n/data[at0001]/items[at0002]/value/value AS note, v/commit_audit/time_committed/value AS committed, v/commit_audit/committer/name AS committer FROM EHR e[ehr_id/value='$$EHR'] CONTAINS VERSION v CONTAINS COMPOSITION c CONTAINS EVALUATION n[openEHR-EHR-EVALUATION.example_note.v1]")" 200
       grep -qF "$$note" "$$work/answer" || fail "FerroEHR does not hold the note"
+      grep -qF 'Example Nurse' "$$work/answer" || fail "the record does not name the nurse: $$(head -c 600 "$$work/answer")"
+      echo "demo: the record names the nurse as the note's committer"
       echo "demo: the note is read back from FerroEHR, committed at $$(tr -d '\n' < "$$work/answer" |
         sed -nE 's/.*"An invented note[^"]*",[[:space:]]*"([^"]+)".*/\1/p')"
 
