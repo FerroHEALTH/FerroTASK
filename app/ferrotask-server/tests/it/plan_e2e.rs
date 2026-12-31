@@ -425,12 +425,7 @@ async fn case() -> Case {
         .await
         .unwrap();
     let adapter = adapter(&cdr);
-    for reads in [point::Reads::Every, point::Reads::Latest] {
-        adapter
-            .register_query(&point::key_query(reads))
-            .await
-            .unwrap();
-    }
+    crate::task_e2e::register_keys(&adapter).await;
     let (template, flat) = crate::task_e2e::template(&adapter).await;
     let ferrotask_engine::cdr::Template::Adl14(opt) = adapter
         .template(&ferrotask_engine::cdr::TemplateId::Adl14(

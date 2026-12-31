@@ -195,6 +195,16 @@ pub(crate) fn work_plan() -> WorkPlan {
     .unwrap()
 }
 
+/// Registers the key queries of the engine's commits and a performer's.
+pub(crate) async fn register_keys(adapter: &ItsRestCdr) {
+    for reads in [point::Reads::Every, point::Reads::Latest] {
+        adapter
+            .register_query(&point::key_query(reads))
+            .await
+            .unwrap();
+    }
+}
+
 /// The commit template the CDR serves, and a FLAT document of it.
 pub(crate) async fn template(adapter: &ItsRestCdr) -> (CommitTemplate, FlatDocument) {
     let Template::Adl14(xml) = adapter
@@ -310,12 +320,7 @@ pub(crate) async fn case() -> Case {
         .await
         .unwrap();
     let adapter = adapter(&cdr);
-    for reads in [point::Reads::Every, point::Reads::Latest] {
-        adapter
-            .register_query(&point::key_query(reads))
-            .await
-            .unwrap();
-    }
+    register_keys(&adapter).await;
     let (template, flat) = template(&adapter).await;
     let stores = stores().await;
     let definition = hex::encode(definition());

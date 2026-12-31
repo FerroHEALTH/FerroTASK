@@ -145,7 +145,7 @@ impl<P: CdrPort<Error = CdrError> + Sync> Committer<P> {
         }))
     }
 
-    /// Asks the CDR for `key` as [`Self::ask`] does, for a point a halt
+    /// Asks the CDR for `key` as `ask` does, for a point a halt
     /// holds, and holds it too when the CDR could not be asked, keeping the
     /// failure (section 25.10).
     pub(super) async fn reconcile(
