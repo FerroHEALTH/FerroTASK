@@ -312,8 +312,10 @@ impl Reevaluator {
                 .map_err(|error| Failed::Cause(Box::new(error)))?;
             let caused_at = cause.newest();
             found = Some(cause);
-            let made = ferrotask_store::commit::key_held(self.store.pool(), &key.value());
-            if made.await.map_err(|error| Failed::Store(Box::new(error)))? {
+            if ferrotask_store::commit::key_held(self.store.pool(), &key.value())
+                .await
+                .map_err(|error| Failed::Store(Box::new(error)))?
+            {
                 continue;
             }
             let prepared = self

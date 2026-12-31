@@ -117,6 +117,7 @@ impl std::fmt::Debug for Ehr {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Ehr")
             .field("entries", &self.candidates.len())
+            .field("basis", &self.basis)
             .finish()
     }
 }
