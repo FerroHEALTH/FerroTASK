@@ -174,6 +174,8 @@ export type RecordsTab = 'items' | 'plans' | 'proposals' | 'holds';
 export type Point = {
     id: string;
     execution: string | null;
+    /** The decision record it came from, `null` for a point of a plan. */
+    decision: string | null;
     template: string;
     attempts: number;
     cdrStatus: number | null;

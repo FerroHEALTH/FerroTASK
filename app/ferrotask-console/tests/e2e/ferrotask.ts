@@ -69,7 +69,6 @@ function definitions(url: URL): string {
 const answers = new Map<string, string>([
     [`GET ${OPERATOR}/execution_count`, 'execution-count.json'],
     [`GET ${OPERATOR}/work_plan_execution`, 'executions-attention.json'],
-    [`GET ${OPERATOR}/queue`, 'queue.json'],
     [`GET ${OPERATOR}/daily_count`, 'daily-count.json'],
 ]);
 
@@ -92,15 +91,28 @@ function matched(method: string, url: URL): string | undefined {
     return undefined;
 }
 
-/** The held points a journey released or discarded, which the held list then leaves out. */
-const decided = new Set<string>();
-
-/** `GET /commit_point?state=held`: the held points no journey has decided yet. */
-function held(): string {
-    const page = JSON.parse(readFileSync(new URL('commit-points-held-three.json', fixtures), 'utf8')) as {
+/** The held points of `commit-points-held-three.json`. */
+const HELD = (
+    JSON.parse(readFileSync(new URL('commit-points-held-three.json', fixtures), 'utf8')) as {
         commit_points: { commit_id: string }[];
+    }
+).commit_points;
+
+/** The points no longer held: every one until a journey asks for them, then those it decided. */
+const decided = new Set(HELD.map((point) => point.commit_id));
+
+/** The held points no journey has decided yet. */
+function held(): { commit_id: string }[] {
+    return HELD.filter((point) => !decided.has(point.commit_id));
+}
+
+/** `GET /queue`: the fixture with the count of the points still held. */
+function queue(): string {
+    const report = JSON.parse(readFileSync(new URL('queue.json', fixtures), 'utf8')) as {
+        commit_points: { held: number };
     };
-    return JSON.stringify({ commit_points: page.commit_points.filter((point) => !decided.has(point.commit_id)) });
+    report.commit_points.held = held().length;
+    return JSON.stringify(report);
 }
 
 const server = createServer((request, response) => {
@@ -139,7 +151,12 @@ const server = createServer((request, response) => {
         url.searchParams.get('state') === 'held'
     ) {
         response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-        response.end(held());
+        response.end(JSON.stringify({ commit_points: held() }));
+        return;
+    }
+    if (request.method === 'GET' && url.pathname === `${OPERATOR}/queue`) {
+        response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.end(queue());
         return;
     }
     if (request.method === 'GET' && url.pathname === '/ferrotask/rest/openehr/v1/definition') {

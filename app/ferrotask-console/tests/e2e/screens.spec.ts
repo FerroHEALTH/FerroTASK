@@ -152,9 +152,9 @@ test.describe('the queues', () => {
         await page.goto('/queues');
         await expect(page.getByRole('heading', { level: 1, name: 'Queues' })).toBeVisible();
         await capture(page, 'queues');
-        await page.getByRole('checkbox', { name: 'Select the commit point 81e2c4d0' }).check();
-        await page.getByRole('button', { name: 'Retry 1 point' }).click();
-        await expect(page.getByText('The points are due now').first()).toBeVisible();
+        await page.getByRole('checkbox', { name: 'Select the document 81e2c4d0' }).check();
+        await page.getByRole('button', { name: 'Retry 1 document' }).click();
+        await expect(page.getByText('The documents are due now').first()).toBeVisible();
     });
 
     test('held points lead to their executions and are released after a look at each record', async ({ page }) => {
@@ -165,18 +165,24 @@ test.describe('the queues', () => {
             '/executions/4f2a91c0-6b1e-4d3a-9f7e-2c8d5b1a0e11',
         );
         await expect(page.getByText('the CDR shows no such document').filter({ visible: true }).first()).toBeVisible();
+        await expect(
+            page.getByText('0b9c8d7e-1a4f-4e6b-8c9d-0f2e3a4b5c63').filter({ visible: true }).first(),
+        ).toBeVisible();
+        await expect(page.getByRole('link', { name: /^Held\s*3$/ })).toBeVisible();
         await capture(page, 'queues-held-points');
         for (const point of HELD) {
-            await page.getByRole('checkbox', { name: `Select the commit point ${point.slice(0, 8)}` }).check();
+            await page.getByRole('checkbox', { name: `Select the document ${point.slice(0, 8)}` }).check();
         }
-        await page.getByRole('textbox', { name: 'Reason, recorded with each point' }).fill('Each record was looked at');
-        await page.getByRole('button', { name: 'Release 3 points' }).click();
+        await page
+            .getByRole('textbox', { name: 'Reason, recorded with each document' })
+            .fill('Each record was looked at');
+        await page.getByRole('button', { name: 'Release 3 documents' }).click();
         await expect(page.getByRole('alertdialog').or(page.getByRole('dialog'))).toContainText(
             'Look at the record of each patient first',
         );
         await capture(page, 'queues-held-release', { fullPage: false });
         await page.getByRole('button', { name: 'Release', exact: true }).click();
-        await expect(page.getByText('No commit point is held')).toBeVisible();
+        await expect(page.getByText('No document is held').filter({ visible: true }).first()).toBeVisible();
     });
 
     test('no point is held', async ({ page }) => {
@@ -185,7 +191,7 @@ test.describe('the queues', () => {
             await page.request.post(`http://127.0.0.1:18080/ferrotask/rest/openehr/v1/held_commit/${point}/decision`);
         }
         await page.goto('/queues/held');
-        await expect(page.getByText('No commit point is held')).toBeVisible();
+        await expect(page.getByText('No document is held').filter({ visible: true }).first()).toBeVisible();
         await capture(page, 'queues-held');
     });
 });

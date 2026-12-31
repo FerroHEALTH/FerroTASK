@@ -17,6 +17,9 @@ import {
     StatCards,
     StatusBadge,
     Textarea,
+    Tooltip,
+    TooltipContent,
+    TooltipTrigger,
     useFormat,
     type DataTableColumn,
     type Stat,
@@ -125,7 +128,10 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
                                   {short(row.original.execution)}
                               </Link>
                           ) : (
-                              <span className="text-muted-foreground">{q.fromScore}</span>
+                              <span className="flex flex-col text-muted-foreground">
+                                  <span>{q.fromDecision}</span>
+                                  <span className="font-mono text-xs break-all">{row.original.decision}</span>
+                              </span>
                           ),
                   },
               ]
@@ -135,7 +141,17 @@ export default function Queues({ page }: Readonly<{ page: QueuesPage }>) {
             header: q.template,
             enableSorting: false,
             meta: { phone: 'under' },
-            cell: ({ row }) => <span className="font-mono text-sm text-muted-foreground">{row.original.template}</span>,
+            cell: ({ row }) => (
+                <Tooltip>
+                    <TooltipTrigger
+                        render={<span tabIndex={0} />}
+                        className="block max-w-[min(18rem,70vw)] truncate font-mono text-sm text-muted-foreground"
+                    >
+                        {row.original.template}
+                    </TooltipTrigger>
+                    <TooltipContent className="font-mono break-all">{row.original.template}</TooltipContent>
+                </Tooltip>
+            ),
         },
         {
             id: 'status',

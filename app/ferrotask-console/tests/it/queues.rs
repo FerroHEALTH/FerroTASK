@@ -265,6 +265,10 @@ async fn a_held_point_names_its_execution_and_no_patient() {
             "page.points.value.0.execution",
             "4f2a91c0-6b1e-4d3a-9f7e-2c8d5b1a0e11",
         )
+        .equals(
+            "page.points.value.2.decision",
+            "0b9c8d7e-1a4f-4e6b-8c9d-0f2e3a4b5c63",
+        )
         .equals("page.points.value.0.refusal", "restored");
     let listed: CommitPointPage =
         serde_json::from_str(&fixture("commit-points-held-three.json").expect("a fixture"))
