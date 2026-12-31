@@ -7,6 +7,7 @@
     "approval_state": "approved",
     "lifecycle_state": "published",
     "uploaded_at": "2026-12-02T11:15:00Z",
+    "not_started": [],
     "definition": {
         "_type": "DECISION_MODULE",
         "id": "org.example.ward::qsofa.v2.0.0",

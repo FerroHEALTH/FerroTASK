@@ -45,7 +45,7 @@ use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 
 use crate::hooks::catalog::{Unloadable, deployable};
 use crate::journal::Lane;
-use crate::unstarted::unstarted;
+use crate::unstarted::{unstarted, warning};
 
 /// One deployment to make: a new deployment, or a new version of one.
 #[derive(Debug)]
@@ -328,7 +328,7 @@ impl Deployer {
                 for part in unstarted(&stored.canonical)
                     .map_err(|error| DefinitionError::Definition(error.to_string()))?
                 {
-                    tracing::warn!(definition = %deployment.definition, "{part}");
+                    tracing::warn!(definition = %deployment.definition, "{}", warning(&part));
                 }
                 deployment
                     .check_parameters(&plan)

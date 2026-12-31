@@ -55,8 +55,22 @@ pub struct Artefact {
     pub uploaded_at: String,
 }
 
+/// One part of a work plan the server does not carry out by itself.
+///
+/// A task waits `available` until a person acts on it, and a variable a
+/// `DECISION_CALL` fills keeps no value.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotStarted {
+    /// Its JSON pointer in the definition.
+    pub path: String,
+    /// Its class: a task's, or `EXTERNAL_VARIABLE`.
+    pub class: String,
+}
+
 /// One artefact as `GET /definition/{id}` answers it: its listing's
-/// members and its definition, the draft's JSON as the server holds it.
+/// members, what the server does not start of it and its definition, the
+/// draft's JSON as the server holds it.
 ///
 /// A reader refuses a member neither names, as [`Artefact`] does.
 #[derive(Debug, Clone, Serialize)]
@@ -64,6 +78,8 @@ pub struct Described {
     /// The artefact's listing.
     #[serde(flatten)]
     pub artefact: Artefact,
+    /// The parts of it the server does not start by itself.
+    pub not_started: Vec<NotStarted>,
     /// The work plan, task definition or decision module, as JSON.
     pub definition: Box<serde_json::value::RawValue>,
 }
@@ -76,8 +92,12 @@ impl<'de> Deserialize<'de> for Described {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         use serde::de::Error as _;
         // NOTE: <https://serde.rs/container-attrs.html#deny_unknown_fields>: it does not
-        // combine with `flatten`, so the listing is read alone once `definition` is out.
+        // combine with `flatten`, so the listing is read alone once the other members are out.
         let mut members = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+        let not_started = members
+            .remove("not_started")
+            .ok_or_else(|| D::Error::missing_field("not_started"))?;
+        let not_started = Vec::<NotStarted>::deserialize(not_started).map_err(D::Error::custom)?;
         let definition = members
             .remove("definition")
             .ok_or_else(|| D::Error::missing_field("definition"))?;
@@ -86,6 +106,7 @@ impl<'de> Deserialize<'de> for Described {
             Artefact::deserialize(serde_json::Value::Object(members)).map_err(D::Error::custom)?;
         Ok(Self {
             artefact,
+            not_started,
             definition,
         })
     }

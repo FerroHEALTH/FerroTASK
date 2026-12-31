@@ -29,10 +29,11 @@ use ferrotask_cds::load::LoadContext;
 use ferrotask_cds::set::{LoadFailure, LoadedModule, ModuleSet};
 use ferrotask_cds::trust::Keyring;
 use ferrotask_engine::expression::proc::ProcExpressions;
+use ferrotask_operator_api::artefact::NotStarted;
 use ferrotask_tp::library::{Library, LoadError, Loaded};
 use openehr_proc::draft::proc_2_0::definition::proc_definition::ProcDefinition;
 
-use crate::unstarted::{Unstarted, unstarted};
+use crate::unstarted::{unstarted, warning};
 
 /// The OPTs a check reads, by the `template_id` each states, with the text
 /// of each file.
@@ -116,7 +117,7 @@ pub enum Finding {
         /// The SHA-256 of its canonical JSON, in lower-case hex.
         sha256: String,
         /// The parts of it this server does not carry out.
-        unstarted: Vec<Unstarted>,
+        unstarted: Vec<NotStarted>,
     },
     /// The file loaded as the CDS 3.0.0 decision module `id`.
     Module {
@@ -152,7 +153,7 @@ impl fmt::Display for Finding {
                 writeln!(f, "loaded the definition {id} (sha256 {sha256})")?;
                 unstarted
                     .iter()
-                    .try_for_each(|part| writeln!(f, "warning: {part}"))
+                    .try_for_each(|part| writeln!(f, "warning: {}", warning(part)))
             }
             Self::Module { id } => writeln!(f, "loaded the decision module {id}"),
             Self::NoClass(_) => writeln!(f, "refused: no JSON object with a `_type`"),

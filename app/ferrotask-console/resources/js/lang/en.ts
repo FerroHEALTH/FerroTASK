@@ -378,6 +378,15 @@ export const en = {
         hash: 'Content hash',
         purpose: 'Purpose',
         misuse: 'Misuse',
+        notStarted: 'Not started by itself',
+        notStartedLine:
+            'This version does not start these tasks: each waits until a person acts on it. A variable keeps no value.',
+        notStartedClasses: {
+            DECISION_TASK: 'Decision tasks',
+            SUB_PLAN_TASK: 'Sub-plan tasks',
+            HAND_OFF_TASK: 'Hand-off tasks',
+            EXTERNAL_VARIABLE: 'Variables of a decision call',
+        } as Record<string, string>,
         noAuthors: 'None named',
         next: {
             title: 'Next step',

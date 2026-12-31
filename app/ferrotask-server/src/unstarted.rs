@@ -7,38 +7,26 @@
 //! `SUB_PLAN_TASK` and a `HAND_OFF_TASK` itself and fill a variable by a
 //! `DECISION_CALL`. The server does none of these, so such a task stays
 //! `available` and such a variable keeps no value. `ferrotask artefact
-//! check` and a deployment name each one, so that nobody learns it from a
-//! plan that waits.
+//! check`, the answer of a deployment and the definition's page name each one,
+//! so that nobody learns it from a plan that waits.
 
-use std::fmt;
+use ferrotask_operator_api::artefact::NotStarted;
 
 /// The task classes no lane starts.
 const TASKS: [&str; 3] = ["DECISION_TASK", "SUB_PLAN_TASK", "HAND_OFF_TASK"];
 
-/// One part of a work plan the server does not carry out.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unstarted {
-    /// Its JSON pointer in the definition.
-    pub path: String,
-    /// Its class: a task's, or `EXTERNAL_VARIABLE`.
-    pub class: String,
-}
-
-impl fmt::Display for Unstarted {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if TASKS.contains(&self.class.as_str()) {
-            write!(
-                f,
-                "the {} at {} is not started by this version and stays available until a person acts on it",
-                self.class, self.path
-            )
-        } else {
-            write!(
-                f,
-                "the {} at {} is filled by a DECISION_CALL, which this version does not make: it keeps no value",
-                self.class, self.path
-            )
-        }
+/// The warning `artefact check` prints and a deployment logs of `part`.
+#[must_use]
+pub fn warning(part: &NotStarted) -> String {
+    let NotStarted { path, class } = part;
+    if TASKS.contains(&class.as_str()) {
+        format!(
+            "the {class} at {path} is not started by this version and stays available until a person acts on it"
+        )
+    } else {
+        format!(
+            "the {class} at {path} is filled by a DECISION_CALL, which this version does not make: it keeps no value"
+        )
     }
 }
 
@@ -53,8 +41,8 @@ impl fmt::Display for Unstarted {
     clippy::disallowed_types,
     reason = "the definition's canonical JSON, the wire seam the tasks are read from"
 )]
-pub fn unstarted(document: &[u8]) -> Result<Vec<Unstarted>, serde_json::Error> {
-    fn walk(value: &serde_json::Value, path: &str, found: &mut Vec<Unstarted>) {
+pub fn unstarted(document: &[u8]) -> Result<Vec<NotStarted>, serde_json::Error> {
+    fn walk(value: &serde_json::Value, path: &str, found: &mut Vec<NotStarted>) {
         match value {
             serde_json::Value::Object(fields) => {
                 let class = |pointer: &str| {
@@ -68,7 +56,7 @@ pub fn unstarted(document: &[u8]) -> Result<Vec<Unstarted>, serde_json::Error> {
                     || (own == "EXTERNAL_VARIABLE"
                         && class("/populating_call/_type") == "DECISION_CALL")
                 {
-                    found.push(Unstarted {
+                    found.push(NotStarted {
                         path: path.to_owned(),
                         class: own.to_owned(),
                     });

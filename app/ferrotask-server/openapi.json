@@ -6112,6 +6112,13 @@
           },
           "definition": {
             "$ref": "#/components/schemas/Definition"
+          },
+          "not_started": {
+            "type": "array",
+            "description": "The parts of the work plan the server does not start by itself, in document order; empty for a decision module.",
+            "items": {
+              "$ref": "#/components/schemas/NotStarted"
+            }
           }
         },
         "required": [
@@ -6122,7 +6129,8 @@
           "authors",
           "approval_state",
           "uploaded_at",
-          "definition"
+          "definition",
+          "not_started"
         ]
       },
       "CallbackBody": {
@@ -6299,13 +6307,21 @@
           },
           "deployment": {
             "$ref": "#/components/schemas/Deploy"
+          },
+          "not_started": {
+            "type": "array",
+            "description": "The parts of the work plan the server does not start by itself, in document order; empty for a decision module.",
+            "items": {
+              "$ref": "#/components/schemas/NotStarted"
+            }
           }
         },
         "required": [
           "uid",
           "version",
           "content_hash",
-          "deployment"
+          "deployment",
+          "not_started"
         ]
       },
       "Digest": {
@@ -7096,6 +7112,29 @@
           "_type",
           "expectation",
           "message"
+        ]
+      },
+      "NotStarted": {
+        "type": "object",
+        "description": "A part of a work plan the server does not carry out by itself: a DECISION_TASK, SUB_PLAN_TASK or HAND_OFF_TASK, which stays available until a person acts on it, or an EXTERNAL_VARIABLE filled by a DECISION_CALL, which keeps no value.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Its JSON pointer in the definition."
+          },
+          "class": {
+            "type": "string",
+            "enum": [
+              "DECISION_TASK",
+              "SUB_PLAN_TASK",
+              "HAND_OFF_TASK",
+              "EXTERNAL_VARIABLE"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "class"
         ]
       }
     }

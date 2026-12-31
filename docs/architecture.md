@@ -893,8 +893,8 @@ completion off a task that commits to an EHR (section 7.3).
 The subtypes are the draft's: `HAND_OFF_TASK`, `EXTERNAL_REQUEST_TASK`,
 `SYSTEM_REQUEST_TASK`, `SUB_PLAN_TASK` and `DECISION_TASK`. The engine
 commences a sub-plan task and a decision task at once. No lane of the server
-starts these two or a hand-off yet, nor makes a `DECISION_CALL` (#1492): the
-task stays `available`, and `artefact check` and a deployment name it.
+starts these two or a hand-off yet, nor makes a `DECISION_CALL` (#1492): the task
+stays `available`, as `artefact check`, the `not_started` of the API and the console say.
 
 A sub-plan or hand-off task ends in the state of the plan it started, by
 the draft's plan status table (section 7.3). `ferrotask_engine::dispatch`

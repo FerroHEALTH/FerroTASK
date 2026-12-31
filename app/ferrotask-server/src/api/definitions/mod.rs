@@ -39,7 +39,9 @@ use axum::extract::{Path, RawQuery};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use ferrotask_engine::automation::load::classify;
-use ferrotask_operator_api::artefact::{ApprovalState, Artefact, Described, LoadReport, Move};
+use ferrotask_operator_api::artefact::{
+    ApprovalState, Artefact, Described, LoadReport, Move, NotStarted,
+};
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::library::{self, StoredArtefact, by_declared_id, lock_declared_id};
 use ferrotask_store::lifecycle;
@@ -58,6 +60,7 @@ use crate::api::approvals::{artefact, family, holding, load_report, refusal};
 use crate::api::binding::{self, Created, Prefer, Return, Tag};
 use crate::api::error::{ApiError, Code, Terminology, proc};
 use crate::api::{Principal, Shared};
+use crate::unstarted::unstarted;
 use ferrotask_operator_api::settings::rights::Role;
 
 pub mod listing;
@@ -398,8 +401,22 @@ fn represented(stored: &StoredArtefact) -> Result<Described, ApiError> {
     .map_err(|error| ApiError::store(&error))?;
     Ok(Described {
         artefact: described(stored)?,
+        not_started: not_started(stored)?,
         definition,
     })
+}
+
+/// The parts of the artefact `stored` the server does not start by itself,
+/// none for a decision module.
+///
+/// # Errors
+///
+/// [`proc::UNAVAILABLE`] for a stored definition that is no JSON.
+pub(crate) fn not_started(stored: &StoredArtefact) -> Result<Vec<NotStarted>, ApiError> {
+    match stored.kind {
+        ArtefactKind::Tp => unstarted(&stored.canonical).map_err(|error| ApiError::store(&error)),
+        ArtefactKind::Cds => Ok(Vec::new()),
+    }
 }
 
 /// The `view` a definition read names and the rest of its query.

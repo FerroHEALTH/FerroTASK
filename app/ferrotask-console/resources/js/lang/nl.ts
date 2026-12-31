@@ -389,6 +389,15 @@ export const nl: ConsoleMessages = {
         hash: 'Inhoudshash',
         purpose: 'Doel',
         misuse: 'Verkeerd gebruik',
+        notStarted: 'Start niet vanzelf',
+        notStartedLine:
+            'Deze versie start deze taken niet: elke taak wacht tot iemand haar oppakt. Een variabele blijft leeg.',
+        notStartedClasses: {
+            DECISION_TASK: 'Beslistaken',
+            SUB_PLAN_TASK: 'Deelplantaken',
+            HAND_OFF_TASK: 'Overdrachtstaken',
+            EXTERNAL_VARIABLE: 'Variabelen van een beslisaanroep',
+        },
         noAuthors: 'Niemand genoemd',
         next: {
             title: 'Volgende stap',

@@ -235,6 +235,8 @@ export type DefinitionHeading = {
     name: string;
     purpose: string | null;
     misuse: string | null;
+    /** The parts of a work plan the server does not start by itself, by class. */
+    notStarted: { class: string; count: number }[];
     next: NextStep;
 };
 
