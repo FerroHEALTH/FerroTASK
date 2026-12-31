@@ -467,10 +467,11 @@ pub async fn open(
     row.map(OpenDispatch::try_from).transpose()
 }
 
-/// Records that a callback for the open dispatch `correlation_id` was
-/// refused with the code `refusal`: an operator sees it on the task that
-/// still waits, the last refusal in place of an earlier one. A dispatch that
-/// closed meanwhile records nothing.
+/// Records on the open dispatch `correlation_id` that its callback was
+/// refused with the code `refusal`.
+///
+/// An operator sees it on the task that still waits, the last refusal in
+/// place of an earlier one. A dispatch that closed meanwhile records nothing.
 ///
 /// # Errors
 ///

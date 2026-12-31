@@ -46,6 +46,7 @@ use openehr_cds::draft::cds_3_0::result::requirement_state::RequirementState;
 use openehr_cds::draft::cds_3_0::result::rule_outcome::RuleOutcome;
 use openehr_cds::draft::cds_3_0::result::table_outcome::TableOutcome;
 use openehr_cds::draft::cds_3_0::result::terminology_answer::TerminologyAnswer;
+use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_lang::v1_1::el::value::ElValue;
 use uuid::Uuid;
 
