@@ -132,6 +132,7 @@ quickstart's own certificate authority, as the header of `compose.yaml` says.
 The console shows an invented work plan and its running rounds on invented
 wards; the header says how two administrators made them, and how to start
 without them. The overlay `compose.caddy.yaml` serves it over HTTPS ([`docs/https.md`](docs/https.md)).
+**Known fault:** FerroEHR has authentication on there and refuses the background work of FerroTASK 0.0.11 (polling with AQL, timers, callbacks and its own commits); [the release page](https://github.com/FerroHEALTH/FerroTASK/releases/tag/v0.0.11) says what you see.
 Without the profile the server runs alone and admits nobody.
 
 `ferrotask config check` validates a configuration without starting the

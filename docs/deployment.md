@@ -529,7 +529,10 @@ signs in at Keycloak, FerroSMART's upstream login at
 FerroSMART lets be granted the console's scopes. The quickstart's second
 invented administrator, `approver`, approves what `operator` proposes, and its
 `demo` service takes both through the first settings and an invented work
-plan; no user holds patient access (the header of `compose.yaml`). [`https.md`](https.md) puts a proxy that ends TLS in front.
+plan. A third invented person, `nurse`, is the one whom FerroSMART lets read and
+write a patient's record, and the `setup` service makes `operator` and `nurse`
+known to FerroEHR and grants the server its rights there (the header of
+`compose.yaml`). [`https.md`](https.md) puts a proxy that ends TLS in front.
 
 ## What each piece of the server runs on
 
