@@ -242,7 +242,7 @@ async fn evaluate_keeps_the_result_and_get_result_returns_it() {
     assert!(
         cdr.calls()
             .iter()
-            .any(|call| matches!(call, Call::Composition(..))),
+            .any(|call| matches!(call, Call::Version(..))),
         "the compositions are read through the caller's port"
     );
 }
