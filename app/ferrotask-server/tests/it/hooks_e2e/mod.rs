@@ -44,7 +44,7 @@ use ferrotask_server::smart::user::CdsUsers;
 use ferrotask_server::user_mapping::UserMappings;
 use ferrotask_store::seal::{Kek, LookupKeys};
 use ferrotask_testkit::containers::cdr;
-use ferrotask_testkit::seed::{SUBJECT_NAMESPACE, TEMPLATE_ID};
+use ferrotask_testkit::seed::{SUBJECT_NAMESPACE, Seeder, TEMPLATE_ID, note};
 use ferrotask_testkit::statements;
 use ferrotask_testkit::timed::{P99_SAMPLES, p99, timed_enabled};
 use serde_json::{Value, json};
@@ -504,6 +504,60 @@ async fn a_hook_call_answers_its_card_kept_with_the_client_the_hook_instance_and
             "a patient with no EHR completes with no card"
         );
     })
+    .await;
+}
+
+// NOTE: docs/architecture.md section 11.2: a call whose evaluation left something out says so on one `info` card.
+#[tokio::test]
+async fn a_draft_is_said_on_one_info_card_alone_and_beside_the_module_s_own() {
+    if !admitted("a_draft_is_said_on_one_info_card_alone_and_beside_the_module_s_own") {
+        return;
+    }
+    // NOTE: EHRbase's EHR answer has no ehr_access (#657), and its stored query name carries the version (#655).
+    deviates_on_ehrbase(
+        &[655, 657],
+        "a_draft_is_said_on_one_info_card_alone_and_beside_the_module_s_own",
+        async move {
+            let cdr = cdr().await.unwrap();
+            let seed = seeded(&cdr, 1, 0).await;
+            let seeder = Seeder::new(cdr.base_url()).unwrap();
+            let ehr = &seed.ehrs[0].ehr_id;
+            let patient = seed.ehrs[0].subject.id().to_owned();
+            let bed = Bed::new(adapter(&cdr), Exchange).await;
+            let called = async || {
+                let instance = Uuid::now_v7().to_string();
+                cards(bed.call(0, &patient, Some(USER), &instance).await).await
+            };
+            assert!(
+                called().await.is_empty(),
+                "nothing recorded, nothing left out"
+            );
+            seeder.draft(ehr, None, &note(1)).await.unwrap();
+            let alone = called().await;
+            assert_eq!(1, alone.len(), "{alone:?}");
+            assert_eq!(
+                json!({
+                    "summary": "No advice could be given: 1 unfinished document was not used",
+                    "detail": "Only finished documents about the patient are used.",
+                    "indicator": "info",
+                    "source": {"label": "Notes"}
+                }),
+                alone[0]
+            );
+            seeder.commit(ehr, &note(2)).await.unwrap();
+            let beside = called().await;
+            assert_eq!(
+                vec![
+                    json!("The record holds notes"),
+                    json!("1 unfinished document was not used")
+                ],
+                beside
+                    .iter()
+                    .map(|card| card["summary"].clone())
+                    .collect::<Vec<_>>()
+            );
+        },
+    )
     .await;
 }
 

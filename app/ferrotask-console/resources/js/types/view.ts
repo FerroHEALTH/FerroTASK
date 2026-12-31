@@ -23,7 +23,13 @@ export type Counts = {
 };
 
 /** What an execution needs attention for (`views::overview::Attention`). */
-export type Attention = { condition: string; since: string | null; task: string | null; due: string | null };
+export type Attention = {
+    condition: string;
+    since: string | null;
+    refusal: string | null;
+    task: string | null;
+    due: string | null;
+};
 
 /** One execution as a list shows it (`views::overview::Execution`). */
 export type Execution = {
@@ -169,6 +175,9 @@ export type RecordsTab = 'items' | 'plans' | 'proposals' | 'holds';
 /** One commit point that waits (`views::queues::Point`). */
 export type Point = {
     id: string;
+    execution: string | null;
+    /** The decision record it came from, `null` for a point of a plan. */
+    decision: string | null;
     template: string;
     attempts: number;
     cdrStatus: number | null;
@@ -230,6 +239,8 @@ export type DefinitionHeading = {
     name: string;
     purpose: string | null;
     misuse: string | null;
+    /** The parts of a work plan the server does not start by itself, by class. */
+    notStarted: { class: string; count: number }[];
     next: NextStep;
 };
 

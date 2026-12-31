@@ -2071,7 +2071,11 @@
           "since": {
             "type": "string",
             "format": "date-time",
-            "description": "Since when the condition holds, in UTC, where the store records it: the creation of the oldest commit point waiting, or the due instant of the oldest overdue timer."
+            "description": "Since when the condition holds, in UTC, where the store records it: the creation of the oldest commit point waiting, the refusal of the callback, or the due instant of the oldest overdue timer."
+          },
+          "refusal": {
+            "type": "string",
+            "description": "The code the refused callback was answered with, such as P-COMMIT, for the condition callback_refused."
           },
           "task": {
             "$ref": "#/components/schemas/AttentionTask"
@@ -2175,10 +2179,11 @@
           "commit_held",
           "commit_pending",
           "task_failed",
+          "callback_refused",
           "timer_overdue",
           "proposal_pending"
         ],
-        "description": "Why the execution needs attention, in the order a listing picks the first that holds: a commit point held by a halt, a commit point in commit pending, a failed task no retry answers, an overdue timer, a pending PROPOSAL."
+        "description": "Why the execution needs attention, in the order a listing picks the first that holds: a commit point held by a halt, a commit point in commit pending, a failed task no retry answers, a refused callback while its task still waits, an overdue timer, a pending PROPOSAL."
       }
     }
   }

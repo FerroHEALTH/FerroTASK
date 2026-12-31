@@ -6,6 +6,7 @@
 //! point, and a decision on held points sends its outcome and reason once
 //! per point.
 
+use ferrotask_operator_api::governance::CommitPointPage;
 use ferrotask_operator_api::halt::{PointDecision, PointOutcome};
 use laravel::testing::MakesHttpRequests as _;
 use serde::Serialize;
@@ -235,4 +236,46 @@ async fn a_decision_without_a_reason_is_refused_before_any_call() {
         .cookie(SESSION_COOKIE, &session)
         .await
         .assert_invalid(&["points.0"]);
+}
+
+#[tokio::test]
+async fn a_held_point_names_its_execution_and_no_patient() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
+    serve_queue(&console).await;
+    Mock::given(method("GET"))
+        .and(path(POINTS))
+        .and(query_param("state", "held"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            fixture("commit-points-held-three.json").expect("a fixture"),
+            "application/json",
+        ))
+        .expect(1)
+        .mount(&console.ferrotask)
+        .await;
+    let page = console
+        .app
+        .get("/queues/held")
+        .cookie(SESSION_COOKIE, &session)
+        .await;
+    page.assert_ok();
+    page.assert_inertia()
+        .has_count("page.points.value", 3)
+        .equals(
+            "page.points.value.0.execution",
+            "4f2a91c0-6b1e-4d3a-9f7e-2c8d5b1a0e11",
+        )
+        .equals(
+            "page.points.value.2.decision",
+            "0b9c8d7e-1a4f-4e6b-8c9d-0f2e3a4b5c63",
+        )
+        .equals("page.points.value.0.refusal", "restored");
+    let listed: CommitPointPage =
+        serde_json::from_str(&fixture("commit-points-held-three.json").expect("a fixture"))
+            .expect("the operator API's type");
+    let shown =
+        serde_json::to_string(&app::views::queues::points(listed)).expect("the view's JSON");
+    for name in ["ehr", "patient", "subject"] {
+        assert!(!shown.contains(name), "the list names `{name}`");
+    }
 }

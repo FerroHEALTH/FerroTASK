@@ -245,6 +245,36 @@ function Overview({ heading, usedBy }: Readonly<{ heading: DefinitionHeading; us
                             },
                             ...(heading.purpose ? [{ id: 'purpose', label: x.purpose, value: heading.purpose }] : []),
                             ...(heading.misuse ? [{ id: 'misuse', label: x.misuse, value: heading.misuse }] : []),
+                            ...(heading.notStarted.length > 0
+                                ? [
+                                      {
+                                          id: 'not-started',
+                                          label: x.notStarted,
+                                          value: (
+                                              <div className="flex flex-col gap-1">
+                                                  <span>
+                                                      {heading.notStarted
+                                                          .map(
+                                                              (part) =>
+                                                                  `${x.notStartedClasses[part.class] ?? part.class}: ${part.count}`,
+                                                          )
+                                                          .join(', ')}
+                                                  </span>
+                                                  {heading.notStarted.some(
+                                                      (part) => part.class !== 'EXTERNAL_VARIABLE',
+                                                  ) ? (
+                                                      <span>{x.notStartedTasks}</span>
+                                                  ) : null}
+                                                  {heading.notStarted.some(
+                                                      (part) => part.class === 'EXTERNAL_VARIABLE',
+                                                  ) ? (
+                                                      <span>{x.notStartedVariables}</span>
+                                                  ) : null}
+                                              </div>
+                                          ),
+                                      },
+                                  ]
+                                : []),
                         ]}
                     />
                 </Section>

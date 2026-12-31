@@ -18,6 +18,7 @@ use ferrotask_cds::evaluate::request::admit;
 use ferrotask_cds::evaluate::retrieve::Ehr;
 use ferrotask_cds::set::LoadedModule;
 use ferrotask_cds::suite;
+use ferrotask_cds_hooks::response::Indicator;
 use ferrotask_engine::cdr::{
     Column, CompositionVersion, EhrId, LifecycleCode, Rows, StoredVersion, VersionContent,
     VersionUid,
@@ -120,7 +121,15 @@ async fn evaluated(histories: Vec<(&str, History)>) -> Evaluation {
 
 /// Evaluates as [`evaluated`] does, with the composition `open` in a form.
 async fn edited(histories: Vec<(&str, History)>, open: Option<Value>) -> Evaluation {
-    let module = loaded(&example());
+    evaluated_by(&loaded(&example()), histories, open).await
+}
+
+/// Evaluates `module` as [`edited`] does.
+async fn evaluated_by(
+    module: &LoadedModule,
+    histories: Vec<(&str, History)>,
+    open: Option<Value>,
+) -> Evaluation {
     let ehr = EhrId::new(EHR);
     let mut cdr = FixtureCdr::default();
     let mut rows = Vec::new();
@@ -155,10 +164,10 @@ async fn edited(histories: Vec<(&str, History)>, open: Option<Value>) -> Evaluat
             );
         }
     }
-    evaluate(&module, cdr, rows, open).await
+    evaluate(module, cdr, rows, open).await
 }
 
-/// Evaluates `module` over `cdr`, whose compiled query answers `rows`, with
+/// Evaluates `module` over `cdr`, whose compiled queries answer `rows`, with
 /// the composition `open` in a form.
 async fn evaluate(
     module: &LoadedModule,
@@ -181,17 +190,19 @@ async fn evaluate(
     }))
     .expect("a request");
     let admitted = admit(module, request, &std::collections::BTreeMap::new()).expect("admitted");
-    let cdr = cdr.with_rows(
-        module.requirements()[0].stored_query().query(),
-        Some(&ehr),
-        Rows {
-            columns: vec![Column {
-                name: "#0".to_owned(),
-                path: None,
-            }],
-            rows,
-        },
-    );
+    let cdr = module.requirements().iter().fold(cdr, |cdr, requirement| {
+        cdr.with_rows(
+            requirement.stored_query().query(),
+            Some(&ehr),
+            Rows {
+                columns: vec![Column {
+                    name: "#0".to_owned(),
+                    path: None,
+                }],
+                rows: rows.clone(),
+            },
+        )
+    });
     let now = "2026-03-31T10:00:00+00:00[UTC]"
         .parse::<jiff::ZonedDateTime>()
         .expect("an instant");
@@ -494,4 +505,211 @@ fn an_element_path_below_the_entry_s_subject_is_refused_at_load() {
         ferrotask_cds::refusal::LoadCode::DataPath,
         "/data_requirements/0/elements/0/path",
     );
+}
+
+/// The diagnoses' second versioned composition of the cases.
+const OTHER: &str = "9a1b4c3e-9d2f-4e61-8a7b-0c1d2e3f4a5b";
+
+/// The summary of the card about what `evaluation` left out, in `language`,
+/// beside the module's own cards.
+fn notice(evaluation: &Evaluation, language: &str) -> Option<String> {
+    let given = evaluation.result.cards.is_some();
+    let card = evaluation
+        .left_out
+        .card("Stroke risk".to_owned(), language, given)?;
+    assert_eq!(Indicator::Info, card.indicator);
+    assert_eq!("Stroke risk", card.source.label);
+    assert_eq!(None, card.uuid, "feedback answers no such card");
+    assert!(card.summary.chars().count() < 140, "{}", card.summary);
+    Some(card.summary)
+}
+
+// NOTE: CDS Hooks 2.0.1, Card Attributes; what the card says is our own design (docs/architecture.md section 11.2).
+#[tokio::test]
+async fn an_evaluation_that_left_nothing_out_gives_no_card_about_it() {
+    let evaluation = evaluated(vec![(OBJECT, vec![("532", Some(diagnoses()))])]).await;
+    assert_eq!(None, notice(&evaluation, "en"));
+    let deleted = evaluated(vec![(
+        OBJECT,
+        vec![("532", Some(diagnoses())), ("523", None)],
+    )])
+    .await;
+    assert_eq!(None, notice(&deleted, "en"));
+}
+
+#[tokio::test]
+async fn a_draft_alone_gives_a_card_that_no_advice_could_be_given_and_why() {
+    let evaluation = evaluated(vec![(OBJECT, vec![("553", Some(diagnoses()))])]).await;
+    assert_eq!(None, evaluation.result.cards, "no rule fired");
+    assert_eq!(
+        Some("No advice could be given: 1 unfinished document was not used".to_owned()),
+        notice(&evaluation, "en")
+    );
+    assert_eq!(
+        Some("Geen advies mogelijk: 1 onvoltooid document is niet gebruikt".to_owned()),
+        notice(&evaluation, "nl")
+    );
+}
+
+#[tokio::test]
+async fn an_abandoned_version_alone_gives_a_card_that_no_advice_could_be_given() {
+    let evaluation = evaluated(vec![(OBJECT, vec![("801", Some(diagnoses()))])]).await;
+    assert_eq!(
+        Some("No advice could be given: 1 unfinished document was not used".to_owned()),
+        notice(&evaluation, "en")
+    );
+}
+
+#[tokio::test]
+async fn an_inactive_version_alone_gives_a_card_that_no_advice_could_be_given() {
+    let evaluation = evaluated(vec![(OBJECT, vec![("800", Some(diagnoses()))])]).await;
+    assert_eq!(
+        Some("No advice could be given: 1 inactive document was not used".to_owned()),
+        notice(&evaluation, "en")
+    );
+}
+
+#[tokio::test]
+async fn entries_about_somebody_else_are_counted_on_the_card_one_by_one() {
+    let mother = about(diagnoses(), &related("10", "mother"));
+    let evaluation = evaluated(vec![(OTHER, vec![("532", Some(mother))])]).await;
+    assert_eq!(
+        Some("2 entries about somebody else were not used".to_owned()),
+        notice(&evaluation, "en")
+    );
+}
+
+#[tokio::test]
+async fn an_entry_about_somebody_else_beside_the_patient_s_own_gives_no_card() {
+    let mother = about(diagnoses(), &related("10", "mother"));
+    let evaluation = evaluated(vec![
+        (OBJECT, vec![("532", Some(diagnoses()))]),
+        (OTHER, vec![("532", Some(mother))]),
+    ])
+    .await;
+    assert!(evaluation.result.cards.is_some(), "the module's own card");
+    assert_eq!(None, notice(&evaluation, "en"));
+}
+
+/// The example with a required input of one value, the latest diagnosis.
+fn of_one_value() -> std::sync::Arc<LoadedModule> {
+    loaded(&crate::fixture::variant(|module| {
+        let mut latest = module["data_requirements"][0].clone();
+        latest["name"] = "latest_problem".into();
+        latest["cardinality"] = "one".into();
+        latest["reduction"] = "latest".into();
+        module["data_requirements"]
+            .as_array_mut()
+            .expect("the requirements")
+            .push(latest);
+        module["inputs"]
+            .as_array_mut()
+            .expect("the inputs")
+            .push(json!({
+                "_type": "INPUT_DEFINITION",
+                "name": "latest_diagnosis",
+                "type": "DV_CODED_TEXT",
+                "min": 1,
+                "data_requirement": "latest_problem",
+                "element": "diagnosis"
+            }));
+        for name in ["latest_problem", "latest_diagnosis"] {
+            crate::fixture::add_term(module, name);
+        }
+    }))
+}
+
+#[tokio::test]
+async fn an_entry_about_somebody_else_is_never_why_no_advice_could_be_given() {
+    let mother = about(diagnoses(), &related("10", "mother"));
+    let histories = vec![(OTHER, vec![("532", Some(mother))])];
+    let evaluation = evaluated_by(&of_one_value(), histories, None).await;
+    assert_eq!(
+        Some(vec!["latest_diagnosis".to_owned()]),
+        evaluation.result.unmet_requirements,
+        "the patient has no value of their own"
+    );
+    assert_eq!(
+        Some("2 entries about somebody else were not used".to_owned()),
+        notice(&evaluation, "en")
+    );
+}
+
+#[tokio::test]
+async fn a_draft_beside_an_entry_about_somebody_else_is_why_no_advice_could_be_given() {
+    let mother = about(diagnoses(), &related("10", "mother"));
+    let histories = vec![
+        (OBJECT, vec![("553", Some(diagnoses()))]),
+        (OTHER, vec![("532", Some(mother))]),
+    ];
+    let evaluation = evaluated_by(&of_one_value(), histories, None).await;
+    assert_eq!(
+        Some(
+            "No advice could be given: 1 unfinished document and 2 entries about somebody else \
+             were not used"
+                .to_owned()
+        ),
+        notice(&evaluation, "en")
+    );
+}
+
+#[tokio::test]
+async fn a_draft_over_a_finished_version_is_on_the_card_beside_the_module_s_own() {
+    let evaluation = evaluated(vec![(
+        OBJECT,
+        vec![
+            ("532", Some(diagnoses())),
+            ("553", Some(diagnoses())),
+            ("553", Some(diagnoses())),
+        ],
+    )])
+    .await;
+    assert!(evaluation.result.cards.is_some(), "the module's own card");
+    assert_eq!(
+        Some("1 unfinished document was not used".to_owned()),
+        notice(&evaluation, "en"),
+        "two drafts of one document are one document"
+    );
+}
+
+#[tokio::test]
+async fn one_card_names_every_kind_with_its_count() {
+    let kinds = ["553", "801", "800"].map(|code| vec![(code, Some(diagnoses()))]);
+    let mother = about(diagnoses(), &related("10", "mother"));
+    let objects = [
+        OBJECT,
+        OTHER,
+        "1c1b4c3e-9d2f-4e61-8a7b-0c1d2e3f4a5b",
+        "2d1b4c3e-9d2f-4e61-8a7b-0c1d2e3f4a5b",
+    ];
+    let histories = objects
+        .into_iter()
+        .zip(kinds.into_iter().chain([vec![("532", Some(mother))]]))
+        .collect();
+    let evaluation = evaluated(histories).await;
+    assert_eq!(
+        Some(
+            "No advice could be given: 2 unfinished documents, 1 inactive document and 2 entries \
+             about somebody else were not used"
+                .to_owned()
+        ),
+        notice(&evaluation, "en")
+    );
+}
+
+#[test]
+fn the_card_s_summary_stays_under_140_characters_with_every_kind() {
+    for language in ["en", "nl", "nl-NL", "de"] {
+        for given in [false, true] {
+            let card = ferrotask_cds::left_out::LeftOut {
+                unfinished: 99_999,
+                inactive: 99_999,
+                other_subject: 99_999,
+                undecided: true,
+            }
+            .card("Stroke risk".to_owned(), language, given)
+            .expect("a card");
+            assert!(card.summary.chars().count() < 140, "{}", card.summary);
+        }
+    }
 }

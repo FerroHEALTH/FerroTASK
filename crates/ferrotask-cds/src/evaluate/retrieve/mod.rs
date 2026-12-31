@@ -36,6 +36,7 @@ use serde_json::Value;
 use crate::evaluate::expr::{Fault, Locals, Reasons, Run, truth};
 use crate::evaluate::time::Point;
 use crate::evaluate::value::{Record, State};
+use crate::left_out::Gathered;
 use crate::set::LoadedModule;
 use ferrotask_tp::canonical::{DigestAlgorithm, jcs_data};
 
@@ -53,6 +54,20 @@ enum Source {
 }
 
 impl Source {
+    /// The document the entry lies in: a composition whatever its version,
+    /// or a draft by its position.
+    fn document(&self) -> String {
+        match self {
+            Self::Committed(version) => {
+                let uid = version.value();
+                uid.split_once("::")
+                    .map_or(uid, |(object, _)| object)
+                    .to_owned()
+            }
+            Self::Draft(_) => self.order(),
+        }
+    }
+
     /// The version identifier the retrieve orders by: a draft's position
     /// orders after every committed version (FerroTASK's own design).
     fn order(&self) -> String {
@@ -478,6 +493,7 @@ pub(crate) struct Retrieved {
     pub(crate) record: RequirementState,
     pub(crate) exclusions: Vec<ExclusionRecord>,
     pub(crate) inputs: Vec<InputRecord>,
+    pub(crate) left_out: Gathered,
 }
 
 /// Runs the retrieve of `requirement` over the run's EHR (master06, "The
@@ -492,6 +508,7 @@ pub(crate) fn retrieve(
 ) -> Result<Retrieved, Fault> {
     let mut built = Vec::new();
     let mut passed = PassedOver::default();
+    let mut left_out = Gathered::default();
     for candidate in run.ehr.candidates.iter().filter(|c| {
         c.entry.get("archetype_node_id").and_then(Value::as_str) == Some(requirement.archetype_id())
             && requirement
@@ -501,7 +518,7 @@ pub(crate) fn retrieve(
         // NOTE: CDS draft master06, Candidates, rows and the anchor: an entry not finished may name no subject yet, and counts as unfinished.
         let unnamed = candidate.standing != Standing::Read
             && candidate.entry.pointer("/subject/_type").is_none();
-        let count = match (
+        let (count, left) = match (
             candidate.standing,
             unnamed || versions::about_subject(&candidate.entry),
         ) {
@@ -509,12 +526,16 @@ pub(crate) fn retrieve(
                 built.extend(rows_of(run, requirement, candidate)?);
                 continue;
             }
-            (Standing::Read, false) => &mut passed.other_subject,
+            (Standing::Read, false) => (&mut passed.other_subject, &mut left_out.other_subject),
             (_, false) => continue,
-            (Standing::Unfinished, true) => &mut passed.unfinished,
-            (Standing::Inactive, true) => &mut passed.inactive,
+            (Standing::Unfinished, true) => (&mut passed.unfinished, &mut left_out.unfinished),
+            (Standing::Inactive, true) => (&mut passed.inactive, &mut left_out.inactive),
         };
         *count = count.saturating_add(1);
+        left.insert((candidate.source.document(), candidate.position));
+    }
+    if !built.is_empty() {
+        left_out.other_subject.clear();
     }
     let retrieved = rows::retrieve(
         requirement,
@@ -580,6 +601,7 @@ pub(crate) fn retrieve(
         state,
         exclusions,
         inputs,
+        left_out,
     })
 }
 

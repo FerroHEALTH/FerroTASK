@@ -46,6 +46,7 @@ use openehr_cds::draft::cds_3_0::result::requirement_state::RequirementState;
 use openehr_cds::draft::cds_3_0::result::rule_outcome::RuleOutcome;
 use openehr_cds::draft::cds_3_0::result::table_outcome::TableOutcome;
 use openehr_cds::draft::cds_3_0::result::terminology_answer::TerminologyAnswer;
+use openehr_cds::draft::cds_3_0::result::value_state::ValueState;
 use openehr_lang::v1_1::el::value::ElValue;
 use uuid::Uuid;
 
@@ -56,6 +57,7 @@ use crate::evaluate::retrieve::{Basis, Ehr, value_state};
 use crate::evaluate::terminology::{Answers, TerminologyServer};
 use crate::evaluate::time::Clock;
 use crate::evaluate::value::State;
+use crate::left_out::{Gathered, LeftOut};
 use crate::set::LoadedModule;
 use ferrotask_engine::retrieve::rows;
 use ferrotask_tp::canonical::DigestAlgorithm;
@@ -106,6 +108,8 @@ pub struct Evaluation {
     pub inputs_present: bool,
     /// The committed versions the evaluation rests on.
     pub basis: Basis,
+    /// What the retrieve left out of what the module asked for.
+    pub left_out: LeftOut,
 }
 
 /// An emitted action or card: its name, the rules that emitted it, and for
@@ -122,6 +126,7 @@ pub(crate) struct Collected {
     requirements: Vec<RequirementState>,
     exclusions: Vec<ExclusionRecord>,
     inputs: Vec<InputRecord>,
+    left_out: Gathered,
 }
 
 /// Evaluates `module` for the admitted request over the subject's `ehr`,
@@ -184,7 +189,8 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
         let mut outcome = run(module, admitted, ehr, &shared);
         let pending = shared.pending.take();
         if pending.is_empty() {
-            let collected = shared.collected.take();
+            let mut collected = shared.collected.take();
+            let gathered = std::mem::take(&mut collected.left_out);
             let messages = shared.messages.take();
             let used = shared.used.take();
             // NOTE: master06, "The composition being edited": a row of a draft is no basis of an unattended act.
@@ -205,6 +211,7 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
             );
             return (
                 Evaluation {
+                    left_out: gathered.of(&result),
                     result,
                     placeholders,
                     inputs_present: present,
@@ -241,6 +248,7 @@ pub(crate) async fn evaluate_reading<T: TerminologyServer + Sync>(
                             placeholders: Placeholders::new(),
                             inputs_present: false,
                             basis: ehr.basis().clone(),
+                            left_out: LeftOut::default(),
                         },
                         false,
                     );
@@ -350,6 +358,12 @@ pub(crate) fn start<'a>(
     {
         let mut collected = shared.collected.borrow_mut();
         for found in retrieved {
+            let mut left = found.left_out;
+            // NOTE: no specification governs this: our own design; an entry about somebody else never answers for the patient, so it is no reason for silence.
+            if left.withholds() && found.record.state != ValueState::Present {
+                left.unread.insert(found.record.requirement.clone());
+            }
+            collected.left_out.extend(left);
             collected.requirements.push(found.record);
             collected.exclusions.extend(found.exclusions);
             collected.inputs.extend(found.inputs);
@@ -369,6 +383,15 @@ pub(crate) fn start<'a>(
                 _ => State::Absent,
             },
         };
+        if !supplied.contains_key(&input.name)
+            && !matches!(state, State::Present(_))
+            && let Some(requirement) = &input.data_requirement
+        {
+            let mut collected = shared.collected.borrow_mut();
+            if collected.left_out.unread.contains(requirement) {
+                collected.left_out.unread.insert(input.name.clone());
+            }
+        }
         run.inputs.insert(input.name.clone(), state);
     }
     Ok(run)

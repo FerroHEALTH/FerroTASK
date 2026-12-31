@@ -82,10 +82,13 @@ pub struct Attention {
     /// The condition.
     pub condition: AttentionCondition,
     /// Since when the condition holds, RFC 3339 in UTC, where the store
-    /// records it: the creation of the oldest commit point waiting, or the
-    /// due instant of the oldest overdue timer.
+    /// records it: the creation of the oldest commit point waiting, the
+    /// refusal of the callback, or the due instant of the oldest overdue timer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<String>,
+    /// The code the refused callback was answered with, for that condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
     /// The task the condition is about, where it is about one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<AttentionTask>,
@@ -102,6 +105,8 @@ pub enum AttentionCondition {
     CommitPending,
     /// A task of it is `failed` and no retry answers it.
     TaskFailed,
+    /// A callback that would have ended the wait of a task was refused.
+    CallbackRefused,
     /// A timer of it is overdue.
     TimerOverdue,
     /// A `PROPOSAL` of it is `pending`.
@@ -110,10 +115,11 @@ pub enum AttentionCondition {
 
 impl AttentionCondition {
     /// Every condition, in the order a listing picks the first that holds.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::CommitHeld,
         Self::CommitPending,
         Self::TaskFailed,
+        Self::CallbackRefused,
         Self::TimerOverdue,
         Self::ProposalPending,
     ];
@@ -125,6 +131,7 @@ impl AttentionCondition {
             Self::CommitHeld => "commit_held",
             Self::CommitPending => "commit_pending",
             Self::TaskFailed => "task_failed",
+            Self::CallbackRefused => "callback_refused",
             Self::TimerOverdue => "timer_overdue",
             Self::ProposalPending => "proposal_pending",
         }

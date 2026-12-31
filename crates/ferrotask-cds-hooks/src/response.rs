@@ -28,8 +28,10 @@ pub struct Response {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Card {
-    /// The card's identifier, which feedback names.
-    pub uuid: Uuid,
+    /// The card's identifier, which feedback names; a card without one draws
+    /// no feedback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<Uuid>,
     /// The summary, under 140 characters.
     pub summary: String,
     /// The detail, as GitHub Flavored Markdown.
@@ -134,7 +136,7 @@ mod tests {
     fn a_response_has_the_card_members_of_cds_hooks_and_no_system_actions() {
         let response = Response {
             cards: vec![Card {
-                uuid: Uuid::nil(),
+                uuid: Some(Uuid::nil()),
                 summary: "Check the dose".to_owned(),
                 detail: Some("A \\*detail\\*".to_owned()),
                 indicator: Indicator::Warning,
