@@ -24,6 +24,7 @@ use ferrotask_engine::cdr::{CdrPort, EhrId, VersionUid};
 use ferrotask_server::audit::AccessLog;
 use ferrotask_server::audit::cdr::{Recorded, Recorder};
 use ferrotask_server::authority::Authority;
+use ferrotask_server::cdr::background_cdr;
 use ferrotask_server::commit::{Committer, UNAUTHORISED};
 use ferrotask_server::declaration::{CdrDeclaration, Declaration};
 use ferrotask_server::hooks::catalog::StoreCatalog;
@@ -31,18 +32,21 @@ use ferrotask_server::reevaluate::{Drained, Parts, Reevaluator};
 use ferrotask_server::settings::snapshot::SettingsCache;
 use ferrotask_store::seal::SubjectKey;
 use ferrotask_store::{decision, history, subject};
-use ferrotask_testkit::containers::cdr;
+use ferrotask_testkit::containers::{CdrOptions, cdr, cdr_with};
+use ferrotask_testkit::issuer::{ISSUER, TestIssuer};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::access::{ORIGIN, memory};
 use crate::deploy_e2e::run_sql;
-use crate::executing::{executing, kek, lookup, switch};
+use crate::executing::{approve_setting, executing, kek, lookup, switch};
 use crate::hooks_e2e::{Bed, deployment, prepared};
 use crate::hooks_module::uploaded;
 use crate::hooks_module::{SCORE_MODULE_ID, SCORE_OUTPUT, SCORE_TEXT, Signed, a2b, signed};
+use crate::poll_identity_e2e::granting;
 use crate::reference_cdr_e2e::{adapter, seeded};
-use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase};
+use crate::settings_e2e::{Stores, admitted, deviates_on_ehrbase, offered};
+use crate::support::read_settings;
 
 const CLIENT: &str = "ferrotask-service";
 
@@ -185,6 +189,55 @@ async fn a_new_task_of_a_marked_subject_gets_the_a2b_score_with_its_act_record()
         );
     })
     .await;
+}
+
+#[tokio::test]
+async fn a_cdr_that_judges_scopes_answers_the_re_evaluation_under_the_scope_it_asks_for() {
+    const CASE: &str =
+        "a_cdr_that_judges_scopes_answers_the_re_evaluation_under_the_scope_it_asks_for";
+    if !admitted(CASE) {
+        return;
+    }
+    let mut cdr = cdr_with(CdrOptions::default()).await.unwrap();
+    if offered(CASE, cdr.grant_system_queries(ISSUER, CLIENT).await).is_none() {
+        return;
+    }
+    let seed = seeded(&cdr, 1, 2).await;
+    let (stores, module, _) = Box::pin(deployed(&adapter(&cdr))).await;
+    let ehr = seed.ehrs[0].ehr_id.as_str();
+    let key = subject::key_for(stores.application.pool(), ehr, &lookup(), &kek())
+        .await
+        .unwrap();
+    Box::pin(executing(&stores, ehr, &key)).await;
+    let issuer = TestIssuer::new().unwrap();
+    cdr.restart_authenticated(&issuer, "", None).await.unwrap();
+    approve_setting(
+        &stores,
+        "cdr",
+        &format!(r#"{{"base_url":"{}"}}"#, cdr.base_url()),
+    )
+    .await;
+    let (_authorization, identity) = granting(issuer, CLIENT).await;
+    let port = background_cdr(
+        &identity,
+        &read_settings(&stores.application).await,
+        &stores.application,
+    )
+    .unwrap()
+    .into_cdr();
+    let reevaluator = reevaluator(&stores, port, module.keyring, memory().0).await;
+    let now = "2026-12-11T10:00:00+00:00[UTC]".parse().unwrap();
+    assert_eq!(
+        Drained {
+            evaluated: 1,
+            proposed: 0,
+            intended: 1,
+            left: 0,
+            full: false
+        },
+        reevaluator.drain(&now).await.unwrap(),
+        "the module reads its data and intends its score"
+    );
 }
 
 /// The unattended act records in the history of `instance`, each opened

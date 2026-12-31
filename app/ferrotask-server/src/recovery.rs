@@ -32,6 +32,7 @@ use std::time::Duration;
 use ferrohealth_smart::scope::{ScopeError, ScopeSet};
 use ferrotask_cdr::adapter::ItsRestCdr;
 use ferrotask_cdr::commit::lost::{self, LostError};
+use ferrotask_engine::cdr::read_scopes;
 use ferrotask_store::done::Done;
 use ferrotask_store::feed::FeedError;
 use ferrotask_store::journal::JournalError;
@@ -72,7 +73,7 @@ pub enum RecoveryLaneError {
     Scope(#[source] ScopeError),
     /// The service identity's CDR client does not build.
     #[error(transparent)]
-    Client(#[from] crate::cdr::ServiceClientError),
+    Client(#[from] ferrotask_cdr::credentials::ServiceClientError),
     /// The query could not be registered.
     #[error("the lost-execution query could not be registered")]
     Register(#[source] ferrotask_cdr::error::CdrError),
@@ -95,13 +96,7 @@ pub enum RecoveryLaneError {
 /// on each of `templates`, the commit point templates and the watched ones.
 #[must_use]
 pub fn scopes(templates: &BTreeSet<String>) -> String {
-    let mut scopes = vec![lost::query().system_scope()];
-    scopes.extend(
-        templates
-            .iter()
-            .map(|template| format!("system/composition-{template}.r")),
-    );
-    scopes.join(" ")
+    read_scopes(Some(lost::query().system_scope()), templates)
 }
 
 /// Replays the journal window of the safe mode in effect from `sink`,
@@ -314,12 +309,12 @@ impl RecoveryLane {
     /// tasks done in the lost window, then recomputes the timers, each once
     /// per safe mode.
     async fn step(&self, marks: &mut Marks) -> Result<(), RecoveryLaneError> {
-        let cdr = self.client(&self.templates().await?)?;
+        let serving = crate::cdr::background_cdr(&self.identity, &self.settings, &self.store)?;
         if let Some(report) = replay_window(
             &self.store,
             self.lane.sink(),
             &self.keyring,
-            &cdr,
+            serving.cdr(),
             &mut marks.replayed,
         )
         .await?

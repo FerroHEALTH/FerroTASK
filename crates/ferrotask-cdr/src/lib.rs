@@ -13,9 +13,9 @@
 //! the reference CDR's EHR existence check the privacy role reconciles
 //! erasures with (section 8.5), [`feed`] the reference CDR's change feed,
 //! an extension of that CDR (section 9.3), [`onward`] a person's identity
-//! on every call through the token exchange (sections 9.5 and 11.3), and
-//! [`error`]
-//! the typed failure every call returns, which carries the upstream status,
+//! on every call through the token exchange (sections 9.5 and 11.3),
+//! [`scoped`] the service identity's tokens for its background reads, one
+//! per scope, and [`error`] the typed failure every call returns, which carries the upstream status,
 //! the refusal class and the request id and never the CDR's error body.
 //!
 //! openEHR is a registered trademark of the openEHR Foundation.
@@ -28,3 +28,4 @@ pub mod error;
 pub mod existence;
 pub mod feed;
 pub mod onward;
+pub mod scoped;

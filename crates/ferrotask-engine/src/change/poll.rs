@@ -23,6 +23,7 @@ use serde_json::value::RawValue;
 
 use crate::cdr::{
     ContributionUid, EhrId, Parameter, QUERY_VERSION, Query, QueryRequest, Rows, StoredQuery,
+    read_scopes,
 };
 use crate::change::{ChangeEvent, ChangedVersion, EventKind, FeedDomain};
 
@@ -80,13 +81,7 @@ pub fn request(since: Timestamp, offset: u32, fetch: u32) -> QueryRequest {
 /// broader.
 #[must_use]
 pub fn scopes(templates: &BTreeSet<String>) -> String {
-    let mut scopes = vec![stored().system_scope()];
-    scopes.extend(
-        templates
-            .iter()
-            .map(|template| format!("system/composition-{template}.r")),
-    );
-    scopes.join(" ")
+    read_scopes(Some(stored().system_scope()), templates)
 }
 
 /// A page of the poller's query.

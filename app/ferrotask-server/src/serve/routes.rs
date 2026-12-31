@@ -71,7 +71,7 @@ pub(super) fn rest_api(parts: &RestApi<'_>) -> Router {
         );
         return Router::new();
     };
-    let Some(service) = service(identity, parts.cache, access) else {
+    let Some(service) = service(identity, (parts.store, parts.cache), access) else {
         return Router::new();
     };
     let built = crate::cdr::service_cdr(identity, parts.cache, None).ok();

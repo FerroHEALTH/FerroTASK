@@ -218,7 +218,7 @@ pub(crate) struct Case {
     pub(crate) template: CommitTemplate,
     pub(crate) flat: FlatDocument,
     pub(crate) plan: WorkPlan,
-    _cdr: Cdr,
+    pub(crate) cdr: Cdr,
 }
 
 impl Case {
@@ -337,7 +337,7 @@ pub(crate) async fn case() -> Case {
         template,
         flat,
         plan: work_plan(),
-        _cdr: cdr,
+        cdr,
     };
     let (caller, at) = (nurse(), at());
     let person = PartyProxy::PartySelf(PartySelf { external_ref: None });

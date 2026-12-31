@@ -207,7 +207,7 @@ fn cdr_lanes(
         stop.subscribe(),
     );
     let dispatcher = identity(
-        cache,
+        (store, cache),
         acting,
         "the dispatch lane's identity does not build; no task is dispatched",
     );
@@ -249,13 +249,13 @@ fn scheduler(
         .service_cdr
         .as_ref()
         .zip(access)
-        .and_then(|(identity, access)| service(identity, cache, access));
+        .and_then(|(identity, access)| service(identity, (store, cache), access));
     // NOTE: docs/architecture.md section 11.3: A2b outputs are evaluated only on inputs read under the service identity.
     let reevaluator = credentials
         .service_cdr
         .as_ref()
         .zip(access)
-        .and_then(|(identity, access)| self::service(identity, cache, access))
+        .and_then(|(identity, access)| self::service(identity, (store, cache), access))
         .zip(kek.as_ref())
         .map(|(own, kek)| {
             crate::reevaluate::Reevaluator::new(crate::reevaluate::Parts {
@@ -297,12 +297,12 @@ fn scheduler(
 /// source or client does not build, so every timer stays due.
 fn service(
     identity: &PrivacyCdr,
-    cache: &Arc<SettingsCache>,
+    (store, cache): (&Store, &Arc<SettingsCache>),
     access: &AccessLog,
 ) -> Option<Service> {
     service_cdr(
         identity,
-        cache,
+        (store, cache),
         "the scheduler's service identity does not build; no timer fires",
     )
     .map(|cdr| {
@@ -328,10 +328,10 @@ fn recorder(identity: &PrivacyCdr, cache: &Arc<SettingsCache>, access: &AccessLo
 /// as `refusal`, when its token source or client does not build.
 fn service_cdr(
     identity: &PrivacyCdr,
-    cache: &Arc<SettingsCache>,
+    (store, cache): (&Store, &Arc<SettingsCache>),
     refusal: &'static str,
 ) -> Option<ServiceCdr> {
-    match crate::cdr::service_cdr(identity, cache, None) {
+    match crate::cdr::background_cdr(identity, cache, store) {
         Ok(cdr) => Some(cdr),
         Err(error) => {
             tracing::error!(error = %error, "{refusal}");
@@ -351,7 +351,7 @@ fn callbacks(
     acting: Acting<'_>,
 ) -> Arc<Callbacks<Recorded<ItsRestCdr>>> {
     let service = identity(
-        cache,
+        (store, cache),
         acting,
         "the callback service's identity does not build; every callback is refused",
     );
@@ -367,7 +367,7 @@ fn callbacks(
 /// `None`, logged as `refusal`, when none is configured or it does not
 /// build.
 fn identity(
-    cache: &Arc<SettingsCache>,
+    (store, cache): (&Store, &Arc<SettingsCache>),
     acting: Acting<'_>,
     refusal: &'static str,
 ) -> Option<Identity<Recorded<ItsRestCdr>>> {
@@ -377,7 +377,7 @@ fn identity(
         .as_ref()
         .zip(acting.access)
         .and_then(|(identity, access)| {
-            service_cdr(identity, cache, refusal).map(|cdr| Identity {
+            service_cdr(identity, (store, cache), refusal).map(|cdr| Identity {
                 client_id: identity.grant.client_id.clone(),
                 cdr: recorder(identity, cache, access).wrap(cdr.into_cdr()),
             })

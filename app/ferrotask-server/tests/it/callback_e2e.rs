@@ -8,7 +8,8 @@
 //! authenticated as the client of a configured system, matched by the
 //! correlation id alone and accepted only from the system the dispatch
 //! went to, and its output committed with the callback that finishes it.
-//! Each case says it skipped and returns at once without `FERROTASK_E2E=1`.
+//! With the CDR's authentication on, a callback's template and entries are
+//! read under the scopes the lane asks for. Each case says it skipped and returns at once without `FERROTASK_E2E=1`.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -37,6 +38,7 @@ use ferrotask_server::task;
 use ferrotask_store::dispatch::{self, Sender, Sending};
 use ferrotask_store::executor;
 use ferrotask_store::subject::Keyring;
+use ferrotask_testkit::seed::{Seeder, TEMPLATE_ID, note};
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::locatable_ref::LocatableRef;
 use openehr_base::v1_3::foundation_types::time::iso8601_date_time::Iso8601DateTime;
@@ -681,4 +683,64 @@ pub(crate) async fn channel_to(
         "https://ferrotask.example/ferrotask/rest/openehr/v1/callback_notification",
     );
     (channel, cache, key)
+}
+
+#[tokio::test]
+async fn a_callback_with_an_entry_and_an_output_is_taken_at_a_cdr_that_judges_scopes() {
+    const CASE: &str =
+        "a_callback_with_an_entry_and_an_output_is_taken_at_a_cdr_that_judges_scopes";
+    if !admitted(CASE) {
+        return;
+    }
+    Box::pin(judged(CASE)).await;
+}
+
+/// The body of the case `name` at a CDR with authentication on.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn judged(name: &str) {
+    let mut case = Box::pin(case()).await;
+    let written = Seeder::new(case.cdr.base_url())
+        .unwrap()
+        .commit(&case.ehr, &note(1))
+        .await
+        .unwrap();
+    configure(&case).await;
+    crate::poll_identity_e2e::deploy(&case.stores).await;
+    let Some((service, authorization)) =
+        crate::service_scope_e2e::judged(name, &case.stores, &mut case.cdr).await
+    else {
+        return;
+    };
+    case.adapter = service.into_cdr();
+    let correlation_id = dispatched(&case).await;
+    let key = ml_dsa("pq-1");
+    let (url, _keys) = serve(&case, &key).await;
+    let entry: LocatableRef = serde_json::from_value(json!({
+        "_type": "LOCATABLE_REF", "namespace": "local", "type": "COMPOSITION",
+        "id": {"_type": "OBJECT_VERSION_ID", "value": written.as_str()}
+    }))
+    .unwrap();
+    let mut finished = notification(&correlation_id.to_string(), CallbackOutcome::Completed);
+    finished.entries = Some(vec![entry.clone()]);
+    let mut finished = body(finished);
+    finished.output = Some(case.flat.clone());
+    assert_eq!(
+        StatusCode::NO_CONTENT,
+        post(&url, &key, Some(LAB), &finished).await
+    );
+    let (_, task, _) = case.task("order").await;
+    assert_eq!(TaskState::Completed, task.state);
+    assert_eq!(Some(vec![entry]), task.reported_entries);
+    assert_eq!("closed", dispatch_state(&case, correlation_id).await);
+    assert_eq!(
+        vec![
+            format!("system/template-{TEMPLATE_ID}.r"),
+            format!("system/composition-{TEMPLATE_ID}.r"),
+        ],
+        crate::service_scope_e2e::asked(&authorization).await,
+        "the template of the output, then the entry"
+    );
 }
