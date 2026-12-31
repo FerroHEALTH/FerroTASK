@@ -892,9 +892,7 @@ completion off a task that commits to an EHR (section 7.3).
 
 The subtypes are the draft's: `HAND_OFF_TASK`, `EXTERNAL_REQUEST_TASK`,
 `SYSTEM_REQUEST_TASK`, `SUB_PLAN_TASK` and `DECISION_TASK`. The engine
-commences a sub-plan task and a decision task at once. No lane of the server
-starts these two or a hand-off yet, nor makes a `DECISION_CALL` (#1492): the task
-stays `available`, as `artefact check`, the `not_started` of the API and the console say.
+commences a sub-plan task and a decision task at once. No lane of the server starts these two or a hand-off yet, nor makes a `DECISION_CALL` (#1492): the task stays `available`, as `artefact check`, the `not_started` of the API and the console say.
 
 A sub-plan or hand-off task ends in the state of the plan it started, by
 the draft's plan status table (section 7.3). `ferrotask_engine::dispatch`
@@ -914,9 +912,7 @@ endpoint the dispatch was sent to, so one configured system cannot report
 on another's dispatch: FerroTASK's own design, since the draft leaves
 authentication to the binding. One whose id names no open dispatch, or that
 comes from another sender, is refused and recorded nowhere in an execution,
-and an accepted one's outcome moves the task as section 7.3 gives. A matched
-one that would have ended the wait and is refused leaves its time and refusal
-code on the dispatch, for the operator (section 12). Entries a callback reports
+and an accepted one's outcome moves the task as section 7.3 gives. A matched one that would have ended the wait and is refused leaves its time and refusal code on the dispatch, for the operator (section 12). Entries a callback reports
 join the task execution's `reported_entries`, held to one EHR.
 
 The binding is FerroTASK's own design. A callback is a `POST` to
@@ -2948,10 +2944,7 @@ cards; discovery is a view of the deployments' `TRIGGER_BINDING`s.
   carries no `actions` unless the deployment renders its openEHR draft as a
   FHIR resource through a mapping outside the draft; FerroTASK acts on an accepted
   suggestion's actions as proposals a person completes (section 10.1).
-- **What was left out.** A call that passed over an unfinished document, or over
-  entries about somebody else where the patient has none, adds one `info` card:
-  counts, no clinical value, the module's title as `source.label`, no `uuid`. Only
-  an unfinished document is said to be why advice is missing. Our own design.
+- **What was left out.** A call that passed over an unfinished document, or over entries about somebody else where the patient has none, adds one `info` card: counts, no clinical value, the module's title as `source.label`, no `uuid`. Only an unfinished document is said to be why advice is missing. Our own design.
 - **No `systemActions`.** The draft's rendering never produces them, since
   CDS Hooks 2.0.1 defines them as "Actions that the CDS Service proposes to
   auto-apply", with no user in the path. FerroTASK returns no

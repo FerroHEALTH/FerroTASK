@@ -14,5 +14,3 @@
   store lacks an entry an earlier replay refused, and names that entry.
 - `ferrotask erasure replay` needs `[keys] journal_certificates_file`, and queues
   every erasure in the sink whose patient the store can still read.
-- The store's tables changed in place: a database made by an earlier version is
-  created again.
