@@ -192,7 +192,7 @@ fn cdr_lanes(
         stop.subscribe(),
     );
     let registering = identity(
-        cache,
+        (store, cache),
         acting,
         "the registration lane's identity does not build; no stored query is registered at the start",
     )
