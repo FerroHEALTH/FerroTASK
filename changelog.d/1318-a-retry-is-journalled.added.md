@@ -1,1 +1,1 @@
-- An operator's retry of a waiting commit is a signed journal entry (`commit_point_retry`) that names the operator, the commit and the time, and the audit page lists it. A refused retry writes nothing, and a retry is refused while the journal cannot be written (#1318).
+- An operator's retry of a waiting commit is a signed journal entry (`commit_point_retry`) that names the operator, the commit and the time. A refused retry writes nothing, and a retry is refused while the journal cannot be written (#1318).
