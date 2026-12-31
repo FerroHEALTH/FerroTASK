@@ -1,0 +1,1 @@
+- A person can finish a task that writes a composition at a CDR where FerroTASK has written nothing by itself yet; it was answered `502`, `P-CDR`. A deployment of a plan that names a template, and a start for each one deployed before, now registers the stored query that every commit asks the CDR first (#1505).

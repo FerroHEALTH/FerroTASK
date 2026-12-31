@@ -17,7 +17,6 @@ use std::sync::Arc;
 use ferrotask_cdr::error::CdrError;
 use ferrotask_engine::backoff::Backoff;
 use ferrotask_engine::cdr::{CdrPort, StoredQuery};
-use ferrotask_engine::change::watch::WatchSpec;
 use ferrotask_operator_api::settings::schema::ArtefactKind;
 use ferrotask_store::deployment;
 use ferrotask_store::library;
@@ -25,7 +24,7 @@ use ferrotask_store::store::Store;
 use openehr_proc::draft::proc_2_0::definition::work_plan::WorkPlan;
 use tokio::sync::watch;
 
-use crate::deploy::{DefinitionError, watches};
+use crate::deploy::{DefinitionError, plan_queries, watches};
 use crate::hooks::catalog::StoreCatalog;
 use crate::settings::snapshot::{SettingsCache, first_read};
 
@@ -49,8 +48,8 @@ fn store(error: impl std::error::Error + Send + Sync + 'static) -> RegistrationE
 /// Returns every stored query the deployed artefacts run.
 ///
 /// They are those of each module that loads and of the modules it imports,
-/// and those of each deployed work plan's watched requirements. An artefact
-/// that does not read is logged and left out.
+/// and those an execution of each deployed work plan runs ([`plan_queries`]).
+/// An artefact that does not read is logged and left out.
 ///
 /// # Errors
 ///
@@ -80,12 +79,7 @@ pub async fn deployed(
             .map_err(|error| DefinitionError::<CdrError>::Definition(error.to_string()))
             .and_then(|plan| watches(&plan, &templates));
         match compiled {
-            Ok(watches) => queries.extend(
-                watches
-                    .iter()
-                    .flat_map(WatchSpec::requirements)
-                    .map(ferrotask_engine::retrieve::compile::CompiledRequirement::stored_query),
-            ),
+            Ok(watches) => queries.extend(plan_queries(&watches, &templates)),
             Err(error) => tracing::error!(
                 artefact = %hex::encode(hash),
                 error = %error,
