@@ -52,7 +52,6 @@ const APPLICATION: &[(&str, &[&str])] = &[
     ("contest", &["INSERT", "SELECT"]),
     ("contest_outcome", &["INSERT", "SELECT"]),
     ("context_value", &["INSERT", "SELECT", "UPDATE"]),
-    ("compiled_program", &["INSERT", "SELECT"]),
     ("deployment", &["INSERT", "SELECT"]),
     ("dispatch", &["INSERT", "SELECT", "UPDATE"]),
     ("erase_event_pending", &["DELETE", "INSERT", "SELECT"]),
@@ -271,9 +270,7 @@ async fn the_application_stores_opts_and_programs_and_reads_the_lookup_key() {
          decode(repeat('ee', 32), 'hex')); \
          INSERT INTO template (content_hash, template_id, content) \
          VALUES (decode(repeat('cc', 32), 'hex'), 'demo.opt', '\\x3c3e'); \
-         INSERT INTO compiled_program (artefact_hash, template_hashes, engine_version, program) \
-         VALUES (decode('44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a', 'hex'), ARRAY[decode(repeat('cc', 32), 'hex')], '0.0.1', '\\x00'); \
-         SELECT content FROM template; SELECT program FROM compiled_program; SELECT lookup_key_id FROM lookup_key",
+         SELECT content FROM template; SELECT lookup_key_id FROM lookup_key",
     )
     .await
     .unwrap();

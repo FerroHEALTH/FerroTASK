@@ -423,10 +423,12 @@ async fn an_outage_backs_off_moves_the_point_to_commit_pending_and_loses_nothing
                 "the wait is bounded by the cap: {wait}"
             );
 
-            assert!(
-                commit::retry_now(pool, id).await.unwrap(),
-                "an operator's retry"
-            );
+            let lane = case.stores.lane(&case.stores.application);
+            let mut tx = pool.begin().await.unwrap();
+            commit::retry::retry_now(&mut tx, lane.signer(), lane.view(), (id, "operator-1"))
+                .await
+                .expect("an operator's retry");
+            tx.commit().await.unwrap();
             let pass = case.committer().pass().await.unwrap();
             assert_eq!(1, pass.len());
             assert!(
