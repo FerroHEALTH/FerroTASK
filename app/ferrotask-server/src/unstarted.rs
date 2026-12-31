@@ -12,6 +12,8 @@
 
 use ferrotask_operator_api::artefact::NotStarted;
 
+use crate::document::each_object;
+
 /// The task classes no lane starts.
 const TASKS: [&str; 3] = ["DECISION_TASK", "SUB_PLAN_TASK", "HAND_OFF_TASK"];
 
@@ -42,39 +44,29 @@ pub fn warning(part: &NotStarted) -> String {
     reason = "the definition's canonical JSON, the wire seam the tasks are read from"
 )]
 pub fn unstarted(document: &[u8]) -> Result<Vec<NotStarted>, serde_json::Error> {
-    fn walk(value: &serde_json::Value, path: &str, found: &mut Vec<NotStarted>) {
-        match value {
-            serde_json::Value::Object(fields) => {
-                let class = |pointer: &str| {
-                    value
-                        .pointer(pointer)
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or_default()
-                };
-                let own = class("/_type");
-                if TASKS.contains(&own)
-                    || (own == "EXTERNAL_VARIABLE"
-                        && class("/populating_call/_type") == "DECISION_CALL")
-                {
-                    found.push(NotStarted {
-                        path: path.to_owned(),
-                        class: own.to_owned(),
-                    });
-                }
-                for (name, member) in fields {
-                    walk(member, &format!("{path}/{name}"), found);
-                }
-            }
-            serde_json::Value::Array(values) => {
-                for (index, member) in values.iter().enumerate() {
-                    walk(member, &format!("{path}/{index}"), found);
-                }
-            }
-            _ => {}
-        }
-    }
     let mut found = Vec::new();
-    walk(&serde_json::from_slice(document)?, "", &mut found);
+    each_object(
+        &serde_json::from_slice(document)?,
+        "",
+        &mut |path, value| {
+            let class = |pointer: &str| {
+                value
+                    .pointer(pointer)
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+            };
+            let own = class("/_type");
+            if TASKS.contains(&own)
+                || (own == "EXTERNAL_VARIABLE"
+                    && class("/populating_call/_type") == "DECISION_CALL")
+            {
+                found.push(NotStarted {
+                    path: path.to_owned(),
+                    class: own.to_owned(),
+                });
+            }
+        },
+    );
     Ok(found)
 }
 
