@@ -232,11 +232,7 @@ async fn a_change_read_twice_writes_one_score() {
     assert_eq!(1, bed.intended(FIRST).await);
     assert_eq!(vec![true], bed.written().await);
     bed.change_read().await;
-    assert_eq!(
-        0,
-        bed.intended(LATER).await,
-        "the same data, the same value"
-    );
+    assert_eq!(0, bed.intended(NOW).await, "the same data, the same value");
     assert_eq!(1, bed.scores().await.len());
 }
 
@@ -281,7 +277,7 @@ async fn another_value_of_the_same_data_is_another_score() {
     assert_eq!(1, bed.intended(FIRST).await);
     assert_eq!(vec![true], bed.written().await);
     bed.change_read().await;
-    assert_eq!(1, bed.intended(LATER).await);
+    assert_eq!(1, bed.intended(NOW).await);
     assert_eq!(vec![true], bed.written().await);
     assert_eq!(2, bed.scores().await.len());
 }
