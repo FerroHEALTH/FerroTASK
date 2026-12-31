@@ -132,7 +132,7 @@ An engine of class *Automation engine* SHALL refuse to act without a person, and
 |`A-NOT-AUTHORISED` |no authorisation of the implementation covers the output, or the one that does names another module identifier, module digest or template digest than the module as loaded.
 |`A-CEILING` |the module's or the implementation's ceiling is `proposal`.
 |`A-VALUE` |the output's value is absent or unknown.
-|`A-INPUTS` |an input or data requirement of the module was absent or unknown in that evaluation, or a row came from a composition being edited (<<_the_composition_being_edited>>).
+|`A-INPUTS` |an input or data requirement of the module was absent or unknown in that evaluation, a requirement of cardinality `many` had no row or a requirement counted an entry as `unfinished` or `inactive`, or a row came from a composition being edited (<<_the_composition_being_edited>>).
 |===
 
 
