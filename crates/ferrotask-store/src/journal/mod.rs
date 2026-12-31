@@ -102,6 +102,9 @@ pub enum EntryType {
     HaltRelease,
     /// An operator's release or discard of a commit point a halt held.
     CommitPointDecision,
+    /// A commit in flight when its subject was erased, which reached the CDR
+    /// or may have.
+    CommitAfterErasure,
     /// Safe mode entered.
     SafeModeEntered,
     /// Safe mode lifted.

@@ -81,7 +81,7 @@ async fn activated() -> (Store, Arc<SubjectKey>, impl Sized) {
     crate::records::artefact(&owner, &plan).await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
     crate::records::definition(&store).await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     create(&store, &plan, &key).await.unwrap();
     activate(&store, &plan, &key).await.unwrap();
     (store, Arc::new(key), (postgres, owner))

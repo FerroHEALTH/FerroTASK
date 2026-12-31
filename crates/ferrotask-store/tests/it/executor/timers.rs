@@ -47,7 +47,7 @@ async fn activation_arms_each_reached_items_timers_and_an_overdue_one_fires_once
     }
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let mut dose = task("dose");
     dose["start"] = json!({
         "_type": "START_SPEC",

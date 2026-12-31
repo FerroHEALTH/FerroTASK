@@ -177,15 +177,15 @@ async fn no_transaction_is_open_while_the_lane_calls_the_cdr() {
 /// finds a commit key in the compositions it keeps, and holds every commit
 /// at a gate the test opens one permit at a time.
 #[derive(Clone)]
-struct Gated {
+pub(crate) struct Gated {
     kept: Arc<std::sync::Mutex<Vec<String>>>,
-    gate: Arc<tokio::sync::Semaphore>,
+    pub(crate) gate: Arc<tokio::sync::Semaphore>,
     held: Arc<std::sync::atomic::AtomicUsize>,
     commits: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Gated {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             kept: Arc::default(),
             gate: Arc::new(tokio::sync::Semaphore::new(0)),
@@ -194,17 +194,17 @@ impl Gated {
         }
     }
 
-    fn held(&self) -> usize {
+    pub(crate) fn held(&self) -> usize {
         self.held.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn commits(&self) -> usize {
+    pub(crate) fn commits(&self) -> usize {
         self.commits.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Waits until `holds` says the stub is in the state the test expects,
     /// at most a minute.
-    async fn until(&self, what: &str, holds: impl Fn(&Self) -> bool) {
+    pub(crate) async fn until(&self, what: &str, holds: impl Fn(&Self) -> bool) {
         tokio::time::timeout(Duration::from_secs(60), async {
             while !holds(self) {
                 tokio::time::sleep(Duration::from_millis(10)).await;

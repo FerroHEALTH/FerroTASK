@@ -93,9 +93,21 @@ pub async fn claim(
     Ok((claimed, until))
 }
 
+/// How a point stands when its attempt has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// The lease holds: the caller records the outcome.
+    Leased,
+    /// The lease ended and the point was claimed again, or its state moved:
+    /// the next claim reconciles it.
+    Passed,
+    /// The point is gone: its subject was erased while the attempt ran.
+    Erased,
+}
+
 /// Locks the point `commit_id` inside `tx` while `lease` holds it, and
-/// returns whether it does; a point whose lease ended and was claimed
-/// again, or whose state moved, is not the caller's to record.
+/// returns how it stands; only a [`Standing::Leased`] point is the caller's
+/// to record. Only an erasure deletes a point.
 ///
 /// # Errors
 ///
@@ -104,7 +116,7 @@ pub async fn leased(
     tx: &mut PgConnection,
     commit_id: Uuid,
     lease: Lease<'_>,
-) -> Result<bool, CommitPointError> {
+) -> Result<Standing, CommitPointError> {
     let held: Option<i32> = sqlx::query_scalar(
         "SELECT 1 FROM commit_point WHERE commit_id = $1 AND claimed_by = $2 \
          AND claimed_until = timestamptz 'epoch' + $3 * interval '1 microsecond' \
@@ -115,5 +127,17 @@ pub async fn leased(
     .bind(lease.until)
     .fetch_optional(&mut *tx)
     .await?;
-    Ok(held.is_some())
+    if held.is_some() {
+        return Ok(Standing::Leased);
+    }
+    let stands: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT FROM commit_point WHERE commit_id = $1)")
+            .bind(commit_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    Ok(if stands {
+        Standing::Passed
+    } else {
+        Standing::Erased
+    })
 }

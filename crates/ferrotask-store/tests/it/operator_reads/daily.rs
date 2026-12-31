@@ -9,7 +9,7 @@ use ferrotask_store::store::Store;
 
 use crate::support::{admitted, login_as, migrated, run};
 
-use super::{MODULE, PLAN, upload};
+use super::{MODULE, PLAN, erase, subject_keys, upload};
 
 /// Writes, invented for the case, an execution created a day ago, one two
 /// days ago, one thirty days ago and one a day ago under a subject key an
@@ -18,6 +18,7 @@ use super::{MODULE, PLAN, upload};
 /// thirty days ago.
 async fn happened(owner: &Store) {
     upload(owner, &PLAN, "tp", "org.example::plan").await;
+    subject_keys(owner).await;
     upload(owner, &MODULE, "cds", "org.example::module").await;
     for (n, kind, ago) in [
         (1, "group", 1),
@@ -49,6 +50,7 @@ async fn happened(owner: &Store) {
         .await
         .unwrap();
     }
+    erase(owner).await;
     for (n, state, uid) in [
         (1, "committed", "decode(repeat('ab', 29), 'hex')"),
         (2, "intent", "NULL"),

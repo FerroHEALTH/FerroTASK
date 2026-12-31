@@ -532,7 +532,7 @@ async fn commit_lane(stores: &Stores, cdr: &Cdr, issuer: TestIssuer) -> (CommitL
         read_settings(&stores.application).await,
         (identity, CdrDeclaration::default()),
         Arc::new(kek_1()),
-        crate::access::memory().0,
+        (crate::access::memory().0, stores.lane(&stores.application)),
     );
     (lane, authorization)
 }

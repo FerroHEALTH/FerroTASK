@@ -102,7 +102,7 @@ async fn activated(
 ) -> (Store, SubjectKey, impl Sized + use<>) {
     let (postgres, owner) = migrated().await;
     let store = login_as(&postgres, &owner, "ferrotask_application").await;
-    let key = crate::support::subject_key();
+    let key = crate::support::subject_key(&store).await;
     let definition = records::definition_of(&store, plan).await;
     let (caller, at) = (nurse(), at());
     let subject = PartyProxy::PartySelf(PartySelf { external_ref: None });

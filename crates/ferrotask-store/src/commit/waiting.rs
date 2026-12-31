@@ -22,6 +22,10 @@ use crate::page::Window;
 pub struct WaitingPoint {
     /// The point's id.
     pub commit_id: Uuid,
+    /// The execution it came from, when a plan made it.
+    pub execution: Option<Uuid>,
+    /// The decision record it came from, when an evaluation made it.
+    pub decision: Option<Uuid>,
     /// The state it waits in.
     pub state: WaitingState,
     /// The content hash of the artefact that generated it.
@@ -63,6 +67,8 @@ pub async fn points(
 ) -> Result<Vec<WaitingPoint>, CommitPointError> {
     type Row = (
         Uuid,
+        Option<Uuid>,
+        Option<Uuid>,
         String,
         Vec<u8>,
         String,
@@ -76,8 +82,8 @@ pub async fn points(
     let rows: Vec<Row> = window
         .bind(
             sqlx::query_as(
-                "SELECT commit_id, commit_state, artefact_hash, template_id, attempts, cdr_status, \
-                 refusal_class, request_id, \
+                "SELECT commit_id, execution_id, decision_uid, commit_state, artefact_hash, template_id, \
+                 attempts, cdr_status, refusal_class, request_id, \
                  CASE WHEN commit_state = 'commit pending' THEN \
                  to_char(next_attempt_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') END \
                  FROM commit_point WHERE commit_state = ANY($3) \
@@ -91,6 +97,8 @@ pub async fn points(
         .map(
             |(
                 commit_id,
+                execution,
+                decision,
                 state,
                 artefact_hash,
                 template_id,
@@ -106,6 +114,8 @@ pub async fn points(
                     .ok_or(CommitPointError::UnknownState)?;
                 Ok(WaitingPoint {
                     commit_id,
+                    execution,
+                    decision,
                     state,
                     artefact_hash,
                     template_id,

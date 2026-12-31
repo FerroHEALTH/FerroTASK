@@ -300,6 +300,8 @@ pub async fn list_commit_points(
         .into_iter()
         .map(|point| WaitingCommit {
             commit_id: point.commit_id.to_string(),
+            execution: point.execution.map(|uid| uid.to_string()),
+            decision: point.decision.map(|uid| uid.to_string()),
             state: point.state,
             artefact: hex::encode(point.artefact_hash),
             template_id: point.template_id,
