@@ -314,8 +314,9 @@ async fn missing(
 }
 
 /// Returns those of `verified`, entries of the sink, whose change is not in
-/// force because a replay refused it; what the safe mode in effect still
-/// replays is left out.
+/// force: a replay refused it, or it stands above the replay window of the
+/// safe mode in effect, as after a restore to a moment inside that safe mode.
+/// What a replay still owes is left out.
 async fn not_in_force(
     tx: &mut PgConnection,
     verified: Vec<Unverified>,
@@ -325,16 +326,16 @@ async fn not_in_force(
         .map(|entry| (entry.seq, entry.entry_hash))
         .collect();
     let mut held_nowhere = not_held(&mut *tx, &entries).await?;
-    let replay_owes = match safe_mode(&mut *tx).await? {
-        Some(mode) => mode.window_store_seq,
-        None => read_head(&mut *tx).await?.seq,
+    let (replay_owes, window_end) = match safe_mode(&mut *tx).await? {
+        Some(mode) => (mode.window_store_seq, mode.window_sink_seq),
+        None => (read_head(&mut *tx).await?.seq, i64::MAX),
     };
     let refused: Vec<i64> =
         sqlx::query_scalar("SELECT DISTINCT seq FROM journal_refused WHERE seq > $1")
             .bind(replay_owes)
             .fetch_all(&mut *tx)
             .await?;
-    held_nowhere.retain(|seq| *seq <= replay_owes || refused.contains(seq));
+    held_nowhere.retain(|seq| *seq <= replay_owes || *seq > window_end || refused.contains(seq));
     Ok(verified
         .into_iter()
         .filter(|entry| held_nowhere.contains(&entry.seq))

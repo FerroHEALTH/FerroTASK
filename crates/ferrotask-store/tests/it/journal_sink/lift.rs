@@ -440,7 +440,7 @@ async fn safe_mode_stays_for_an_erase_event_that_waits_for_the_journal() {
 }
 
 /// A halt or a halt release of every artefact as a journal entry.
-fn global(kind: &str) -> Box<RawValue> {
+pub(super) fn global(kind: &str) -> Box<RawValue> {
     RawValue::from_string(format!(
         r#"{{"type":"{kind}","scope":"global","artefact_hash":null,"set_by":"clinician-1","reason":"a recall of the guideline"}}"#
     ))

@@ -80,6 +80,9 @@ FerroTASK's own design.
    instant is derived again from the definition, the live scopes and the
    instant each record was reached, so no timer of a scope left in the lost
    window is armed again. The recomputed timers fire only after the lift.
+   Let no user in before step 4 is done: until then the API shows patients who
+   were erased after the backup. While the replay waits at an entry, no new
+   erasure can be made either.
 4. **Replay the erasures.** As the privacy role, run `ferrotask erasure
    replay` once the journal replay is complete. It queues again each
    erasure request and confirmation of the lost window, and each erasure the
@@ -127,7 +130,7 @@ the lift again.
 | `N erased patients can be read in this store` | As the privacy role: `ferrotask erasure replay`. If it answers `the erasure replay of this safe mode is complete`: `ferrotask erasure run --pending`. |
 | `entry N of the journal sink is signed under the journal key K, which has no certificate here` | The recovery waits at entry N, and the text says how many patients whose erasure an entry from N on names can still be read. Put the certificate of the key with fingerprint K back in the file of `[keys] journal_certificates_file`. If you no longer have it, accept the entry by name as in [A lost journal](#a-lost-journal). After either, restart every server, wait for its replay and run `ferrotask erasure replay`. |
 | `the journal in the sink does not verify` | See [A lost journal](#a-lost-journal). |
-| `entry N of the journal sink was refused by a replay and is not in force` | An earlier restore refused it, and it verifies now. Accept it by name as in [A lost journal](#a-lost-journal), and make its change again: the command prints its type. |
+| `entry N of the journal sink verifies and is not in force in this store` | It was refused by a replay, or came into the sink after this safe mode began and the store went back behind it. Accept it by name as in [A lost journal](#a-lost-journal), and make its change again: the command prints its type. |
 | `the journal sink lacks entry N` | Put the whole sink back. If you cannot, see [A lost journal](#a-lost-journal). |
 
 A `503` says that the sink's last entry cannot be read: bring the sink back first.
@@ -139,7 +142,7 @@ Nothing then says which patients were erased. Look for the sink first: put a
 whole copy back and the lift goes on as usual. Only when there is none:
 
 1. Point `[journal.sink]` at the empty or older sink; leave it as it is when the
-   sink only holds an entry that does not verify. Run as the signer role:
+   sink only holds an entry that does not verify or is not in force. Run as the signer role:
 
    ```sh
    ferrotask journal accept-gap --by "<name>" --reason "<why>"
@@ -162,7 +165,9 @@ whole copy back and the lift goes on as usual. Only when there is none:
    prints `accepted at entry N`, and the store is in safe mode.
 4. Restart every server, so that none goes on from the old sink.
 5. Run each request of that time again with `ferrotask erasure run --ehr`, and
-   `ferrotask erasure reconcile` for the EHRs the CDR deleted.
+   `ferrotask erasure reconcile` for the EHRs the CDR deleted. When it answers
+   that the store is in safe mode, wait until `ferrotask restore-report` says
+   `journal replay complete`.
 6. Go on with step 2 of [Restoring](#restoring). The restore report names the
    accepted gap.
 

@@ -130,10 +130,11 @@ pub enum LiftError {
     #[error(transparent)]
     UnknownKey(#[from] UnknownKey),
     /// The sink holds an entry that verifies and that the store does not
-    /// hold: a replay refused it when nothing here could read it.
+    /// hold: a replay refused it, or it came into the sink after this safe
+    /// mode began and the store went back behind it.
     #[error(
-        "entry {0} of the journal sink was refused by a replay and is not in force in this store, \
-         although it verifies now; restore the backup once more, or accept the entry by name with \
+        "entry {0} of the journal sink verifies and is not in force in this store: it was refused by \
+         a replay, or came into the sink after this safe mode began; accept the entry by name with \
          `ferrotask journal accept-gap` and make its change again"
     )]
     NotInForce(i64),

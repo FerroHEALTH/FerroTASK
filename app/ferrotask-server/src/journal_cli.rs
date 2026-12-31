@@ -317,7 +317,7 @@ fn gap_lines(gap: &ferrotask_store::journal::gap::Gap) -> Vec<String> {
     }
     for entry in &gap.refused {
         let why = match entry.refusal {
-            Refusal::NotInForce => "was refused by a replay and is not in force".to_owned(),
+            Refusal::NotInForce => "verifies and is not in force in this store".to_owned(),
             other => format!("does not verify ({})", other.name()),
         };
         lines.push(format!(
